@@ -101,6 +101,20 @@ class SchedulingRoom protected constructor(
         return start to end
     }
 
+    // [from, to)와 겹치는 날짜별 조율 시간 범위를 [from, to) 안으로 잘라서 돌려준다
+    // 전날 범위가 자정을 넘어 from 뒤까지 이어질 수 있어서 하루 앞 날짜부터 본다
+    fun windowsIn(from: Instant, to: Instant): List<Pair<Instant, Instant>> {
+        val zone = ZoneId.of(timezone)
+        val first = maxOf(startDate, from.atZone(zone).toLocalDate().minusDays(1))
+        val last = minOf(endDate, to.atZone(zone).toLocalDate())
+        return generateSequence(first) { it.plusDays(1) }
+            .takeWhile { !it.isAfter(last) }
+            .map { windowOn(it) }
+            .filter { (start, end) -> start < to && end > from }
+            .map { (start, end) -> maxOf(start, from) to minOf(end, to) }
+            .toList()
+    }
+
     companion object {
         fun create(
             owner: User,
