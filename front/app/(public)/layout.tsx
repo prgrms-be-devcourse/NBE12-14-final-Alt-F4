@@ -4,7 +4,7 @@ import { AppRail } from "../_components/AppRail";
 
 // 로그인 없이도 볼 화면 묶음 (둘러보기, 공유 페이지, 초대 링크)
 // 왼쪽 아이콘 줄은 로그인한 화면과 같다 (로그인돼 있으면 메뉴·내 메뉴, 아니면 로그인 버튼)
-// 지금 백엔드는 이 API들도 로그인을 요구한다 → 담당자가 익명 GET을 열거나, 화면에서 "로그인 후 보기"로 안내
+// 공유 조회 API(목록·상세·미리보기)는 익명 GET을 허용한다. 초대 링크 화면은 AuthGuard로 로그인을 요구한다
 export default function PublicLayout({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={<Spinner fullScreen />}>
