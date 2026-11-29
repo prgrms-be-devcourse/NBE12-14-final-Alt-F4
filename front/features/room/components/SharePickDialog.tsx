@@ -70,6 +70,8 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
     .filter((group) => group.rows.length > 0);
   // 새로 체크한 일정만 (그사이 공유돼 "공유 중"이 된 것은 뺀다)
   const picked = [...selected].filter((id) => !locked.has(id));
+  const visibleIds = new Set(visibleRows.map((row) => row.event.id));
+  const pickedOutside = picked.filter((id) => !visibleIds.has(id)).length;
 
   function toggle(ids: number[], on: boolean) {
     setSelected((previous) => {
@@ -186,6 +188,8 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
         <div className="flex items-center gap-2 border-t border-line pt-3">
           <span className="text-[13px] text-zinc-600">
             새로 고른 일정 <b className="text-foreground">{picked.length}개</b>
+            {/* 카테고리로 거르기 전에 고른 일정도 함께 공유된다: 화면에 안 보이는 개수를 알린다 */}
+            {pickedOutside > 0 && ` (다른 카테고리 ${pickedOutside}개 포함)`}
           </span>
           <div className="flex-1" />
           <Button variant="ghost" onClick={onClose} disabled={share.isPending}>

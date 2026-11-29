@@ -34,13 +34,16 @@ export function useSharePreview(params: { shareId: string; calendarId: number; f
 }
 
 // 구독하면 사이드바 그룹과 내 달력 일정이 바뀐다
+// 그룹 목록이 다시 올 때까지 기다린 뒤 성공으로 바꾼다 (그 전에 끝나면 방금 구독한 캘린더를 다시 고를 수 있어 409가 난다)
 export function useSubscribeFromShare() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: subscribeFromShare,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups });
-      void queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups }),
+        queryClient.invalidateQueries({ queryKey: eventQueryKeys.all }),
+      ]);
     },
   });
 }

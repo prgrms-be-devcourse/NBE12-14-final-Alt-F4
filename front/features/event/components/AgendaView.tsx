@@ -130,7 +130,8 @@ export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onE
           );
         })}
       </ul>
-      {groups.size === 0 && <p className="px-6 py-10 text-center text-sm text-zinc-500">{emptyText}</p>}
+      {/* 조회가 실패했으면 일정이 없다고 하지 않는다 (위 오류 띠만) */}
+      {!query.isError && groups.size === 0 && <p className="px-6 py-10 text-center text-sm text-zinc-500">{emptyText}</p>}
       <div className="flex flex-col items-center gap-2 px-6 py-6 text-sm text-zinc-500">
         {query.isFetchingNextPage && <Spinner />}
         {query.hasNextPage ? (

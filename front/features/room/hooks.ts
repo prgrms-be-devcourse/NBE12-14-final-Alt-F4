@@ -93,9 +93,15 @@ function useInvalidateAfterJoin() {
   };
 }
 
+// 실패해도 받은 초대를 다시 조회한다: 초대가 없어졌거나 이미 응답했으면 목록·배지에서 빠져야 한다
 export function useAcceptInvitation() {
+  const queryClient = useQueryClient();
   const invalidate = useInvalidateAfterJoin();
-  return useMutation({ mutationFn: acceptInvitation, onSuccess: invalidate });
+  return useMutation({
+    mutationFn: acceptInvitation,
+    onSuccess: invalidate,
+    onError: () => queryClient.invalidateQueries({ queryKey: roomQueryKeys.invitations }),
+  });
 }
 
 export function useIssueInviteLink() {

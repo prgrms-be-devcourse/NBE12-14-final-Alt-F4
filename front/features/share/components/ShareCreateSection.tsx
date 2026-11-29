@@ -89,8 +89,9 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
         )}
         {created && (
           // 비공개 공유는 주소로 열어도 보이지 않아서(404) 링크를 두지 않는다
-          <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-green-700">
-            공유 페이지를 만들었어요.
+          // 상태 알림은 문구에만 둔다 (복사 버튼이 자기 상태 알림을 따로 가진다)
+          <div className="flex flex-wrap items-center gap-2 text-sm text-green-700">
+            <span role="status">공유 페이지를 만들었어요.</span>
             {created.isPublic && (
               <>
                 <Link href={`/shares/${created.shareId}`} className="font-semibold underline underline-offset-2">

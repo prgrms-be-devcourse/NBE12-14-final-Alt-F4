@@ -81,9 +81,19 @@ export function layoutSharedDay(segments: DaySegment[], orderOf: (tag: string) =
     }
     const shown = people.slice(0, SHOWN_WHEN_CROWDED);
     const hidden = cluster.filter((block) => !shown.includes(block.tag));
-    for (const block of cluster) {
-      if (shown.includes(block.tag)) result.push({ ...block, column: shown.indexOf(block.tag), columns: SHOWN_WHEN_CROWDED + 1, span: 1 });
-    }
+    // 사람마다 한 열. 내 공유는 합치지 않아 겹칠 수 있으므로 그 사람 열 안에서 다시 나눈다
+    // (열 수를 블록마다 정하므로, 사람 열 c칸 중 k번째 = 전체 4c칸 중 index·c + k번째)
+    shown.forEach((tag, index) => {
+      const own = cluster.filter((block) => block.tag === tag);
+      for (const segment of layoutDay(own.map((block) => ({ item: block, key: block.key, start: block.start, end: block.end })))) {
+        result.push({
+          ...segment.item,
+          column: index * segment.columns + segment.column,
+          columns: (SHOWN_WHEN_CROWDED + 1) * segment.columns,
+          span: segment.span,
+        });
+      }
+    });
     result.push({
       key: `more-${hidden[0].key}`,
       tag: "",
