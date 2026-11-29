@@ -1,12 +1,14 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import type { CalendarSummary } from "@/features/calendar/types";
 import { errorMessage, fieldError } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
 import { CheckboxField, ErrorText, TextareaField } from "@/shared/ui/fields";
+import { CopyButton } from "@/shared/ui/CopyButton";
 import { TextField } from "@/shared/ui/TextField";
 import { createShare } from "../api";
 
@@ -18,7 +20,7 @@ type FormErrors = { title?: string; calendarIds?: string };
 export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
   const mutation = useMutation({ mutationFn: createShare });
   const [errors, setErrors] = useState<FormErrors>({});
-  const [createdId, setCreatedId] = useState<number | null>(null);
+  const [created, setCreated] = useState<{ shareId: string; isPublic: boolean } | null>(null);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,18 +37,19 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
       mutation.reset();
       return;
     }
+    const isPublic = form.get("isPublic") === "on";
     mutation.mutate(
       {
         title,
         content: String(form.get("content") ?? "").trim() || null,
         calendarIds,
-        isPublic: form.get("isPublic") === "on",
+        isPublic,
       },
       {
         onSuccess: ({ shareId }) => {
-          // 다시 누르면 새 공유 페이지가 하나 더 생기므로 폼을 비운다
+          // 다시 누르면 새 공유 페이지가 하나 더 생기므로 폼을 비운다 (공개 여부는 비우기 전에 읽어 둔다)
           formElement.reset();
-          setCreatedId(shareId);
+          setCreated({ shareId, isPublic });
         },
       },
     );
@@ -59,7 +62,7 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
   return (
     <section className={`${cardClass} flex flex-col gap-3`}>
       <h2 className="text-base font-semibold">공유 페이지 만들기</h2>
-      <p className="text-xs text-muted">내가 만든(OWNER) 캘린더를 묶어 공유 페이지로 등록해요. 공유 페이지를 보는 화면과 구독은 준비 중이에요.</p>
+      <p className="text-xs text-muted">내가 만든(OWNER) 캘린더를 묶어 공유 페이지로 등록해요. 공개하면 둘러보기에 보이고, 다른 사람이 구독할 수 있어요.</p>
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-3">
         <TextField label="제목" name="title" maxLength={255} error={titleError} onChange={() => setErrors((previous) => ({ ...previous, title: undefined }))} />
         <TextareaField label="소개" name="content" />
@@ -84,9 +87,22 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
             {commonError}
           </p>
         )}
-        {createdId !== null && <p className="text-sm text-green-700">공유 페이지를 만들었어요 (번호 {createdId}).</p>}
+        {created && (
+          // 비공개 공유는 주소로 열어도 보이지 않아서(404) 링크를 두지 않는다
+          <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-green-700">
+            공유 페이지를 만들었어요.
+            {created.isPublic && (
+              <>
+                <Link href={`/shares/${created.shareId}`} className="font-semibold underline underline-offset-2">
+                  공유 페이지 보기
+                </Link>
+                <CopyButton text={() => `${window.location.origin}/shares/${created.shareId}`} label="주소 복사" />
+              </>
+            )}
+          </div>
+        )}
         <Button type="submit" variant="secondary" disabled={mutation.isPending} className="self-start">
-          {mutation.isPending ? "만드는 중…" : createdId !== null ? "하나 더 만들기" : "공유 페이지 만들기"}
+          {mutation.isPending ? "만드는 중…" : created ? "하나 더 만들기" : "공유 페이지 만들기"}
         </Button>
       </form>
     </section>

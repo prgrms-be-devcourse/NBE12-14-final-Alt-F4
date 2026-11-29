@@ -10,7 +10,7 @@ export type ShareCreateRequest = {
   isPublic: boolean;
 };
 
-export type ShareCreateResponse = { shareId: number };
+export type ShareCreateResponse = { shareId: string };
 
 // GET /api/v1/shares?keyword=: 공개 공유 목록 (제목·설명에서 찾는다)
 export type ShareSummary = { shareId: string; title: string; content: string | null };
