@@ -11,6 +11,7 @@ import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepository
 import com.team4.live_calendar.domain.calendar.repository.CalendarInvitationRepository
+import com.team4.live_calendar.domain.calendar.repository.CalendarMemberInvitationRepository
 import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.category.repository.CategoryOptionRepository
@@ -58,6 +59,7 @@ class CalendarService(
     private val shareCalendarConnectionRepository: ShareCalendarConnectionRepository,
     // 바뀐 사실만 이벤트로 알리고, 커밋 뒤 SyncSignalListener가 STOMP 신호로 보낸다
     private val eventPublisher: ApplicationEventPublisher,
+    private val calendarMemberInvitationRepository: CalendarMemberInvitationRepository,
 ) {
 
     // 캘린더와 만든 사람의 OWNER 이용 관계를 함께 만든다
@@ -143,6 +145,7 @@ class CalendarService(
         eventCategoryRepository.deleteAllInCalendar(calendarId)
         subscribeRepository.deleteAllInCalendar(calendarId)
         calendarInvitationRepository.deleteAllInCalendar(calendarId)
+        calendarMemberInvitationRepository.deleteAllInCalendar(calendarId)
         shareCalendarConnectionRepository.deleteAllInCalendar(calendarId)
         // 벌크 삭제라 SQL이 바로 나간다 (delete(entity)는 커밋 때 나가서 테스트가 마지막 FK 오류를 못 잡는다)
         // 위에서 불러 둔 캘린더·이용 관계 엔티티는 컨텍스트에 남지만 다시 쓰지 않는다
