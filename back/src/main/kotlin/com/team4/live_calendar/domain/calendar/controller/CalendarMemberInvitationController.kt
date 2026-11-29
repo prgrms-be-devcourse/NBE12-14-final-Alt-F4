@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.calendar.controller
 
+import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationAcceptRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationCreateRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationCreateResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationResponse
@@ -37,4 +38,19 @@ class CalendarMemberInvitationController(
         @CurrentUserId userId: Long,
     ): List<CalendarMemberInvitationResponse> =
         calendarMemberInvitationService.findPendingReceived(userId)
+
+    @PostMapping("/calendar-invitations/{invitationId}/accept")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun accept(
+        @CurrentUserId userId: Long,
+        @PathVariable invitationId: Long,
+        @Valid @RequestBody request: CalendarMemberInvitationAcceptRequest,
+    ) = calendarMemberInvitationService.accept(userId, invitationId, request)
+
+    @PostMapping("/calendar-invitations/{invitationId}/decline")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun decline(
+        @CurrentUserId userId: Long,
+        @PathVariable invitationId: Long,
+    ) = calendarMemberInvitationService.decline(userId, invitationId)
 }

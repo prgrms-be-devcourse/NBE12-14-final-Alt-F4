@@ -65,6 +65,16 @@ class CalendarMemberInvitation protected constructor(
     lateinit var updatedAt: Instant
         protected set
 
+    fun accept(now: Instant) {
+        status = CalendarMemberInvitationStatus.ACCEPTED
+        respondedAt = now
+    }
+
+    fun decline(now: Instant) {
+        status = CalendarMemberInvitationStatus.DECLINED
+        respondedAt = now
+    }
+
     companion object {
         fun create(
             calendar: Calendar,
