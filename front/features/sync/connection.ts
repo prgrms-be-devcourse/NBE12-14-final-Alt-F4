@@ -1,13 +1,13 @@
 import { Client, TickerStrategy, type IMessage, type StompSubscription } from "@stomp/stompjs";
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
-import { calendarQueryKeys } from "@/features/calendar/hooks";
+import { calendarQueryKeys, displayMutationKey } from "@/features/calendar/hooks";
 import type { CalendarGroup } from "@/features/calendar/types";
 import { eventQueryKeys } from "@/features/event/hooks";
 import { refreshSession, session } from "@/shared/api/session";
 import { API_URL } from "@/shared/config/env";
 
 // 실시간 동기화 (백엔드 STOMP /ws). 신호에는 내용이 없다: 받으면 바뀐 것만 조회 API로 다시 불러온다
-// - /user/queue/display: 내 화면 설정(표시·숨김·내 색·그룹·새 캘린더)이 바뀌었다. 내 연결에만 온다
+// - /user/queue/display: 내 화면 설정(표시·숨김·내 색·그룹·알림·새 캘린더)이 바뀌었다. 내 연결에만 온다
 // - /topic/calendars/{id}: 그 캘린더의 일정·캘린더·카테고리가 바뀌었다. 그 캘린더를 이용하는 모두에게 온다
 // 구독할 캘린더는 그룹 목록(GET /groups)을 따른다. 목록이 바뀌면 구독도 늘리고 줄인다
 // (캘린더 만들기·구독 해지·조율방 만들기는 목록을 다시 불러오므로 따로 구독하지 않아도 된다)
@@ -48,8 +48,11 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
     timer = null;
     const { groups, calendarDetail, allEvents, ranges } = pending;
     pending = emptyPending();
-    if (groups) void queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups });
     if (calendarDetail) void queryClient.invalidateQueries({ queryKey: ["calendar", "detail"] });
+    // 내 화면 설정을 바꾸는 중이면 그룹·일정은 다시 부르지 않는다: 중간 응답이 누른 값을 덮어 깜빡인다
+    // (마지막 요청이 끝나면 그 요청이 그룹·일정을 다시 부른다)
+    if (queryClient.isMutating({ mutationKey: displayMutationKey }) > 0) return;
+    if (groups) void queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups });
     if (allEvents) void queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
     else if (ranges.length > 0) void queryClient.invalidateQueries({ queryKey: eventQueryKeys.all, predicate: (query) => touches(query, ranges) });
   }
