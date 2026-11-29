@@ -75,6 +75,9 @@ export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onE
   const todayKey = startOfDay(now).getTime();
   const showToday = todayKey >= fromKey && todayKey < loadedEndKey;
   const dayKeys = [...new Set([...groups.keys(), ...(showToday ? [todayKey] : [])])].sort((a, b) => a - b);
+  // 받은 기간에 일정이 하나도 없으면 오늘 줄이 있어도 알린다. 1년 동안 없는 것처럼 읽히지 않게 받은 끝 날짜를 쓴다
+  const lastLoadedDay = addDays(loadedEnd, -1);
+  const emptyText = `${format(lastLoadedDay, lastLoadedDay.getFullYear() === now.getFullYear() ? "M월 d일" : "yyyy년 M월 d일")}까지 일정이 없어요.`;
 
   if (query.isPending) return <Spinner fullScreen />;
 
@@ -88,7 +91,6 @@ export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onE
           </Button>
         </div>
       )}
-      {dayKeys.length === 0 && <p className="px-6 py-10 text-center text-sm text-zinc-500">이 기간에 일정이 없어요.</p>}
       <ul>
         {dayKeys.map((key) => {
           const day = new Date(key);
@@ -128,6 +130,7 @@ export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onE
           );
         })}
       </ul>
+      {groups.size === 0 && <p className="px-6 py-10 text-center text-sm text-zinc-500">{emptyText}</p>}
       <div className="flex flex-col items-center gap-2 px-6 py-6 text-sm text-zinc-500">
         {query.isFetchingNextPage && <Spinner />}
         {query.hasNextPage ? (
