@@ -4,7 +4,8 @@ import type { EventItem } from "../types";
 // 일정이 걸치는 첫날·마지막 날 (브라우저 시간대의 자정, 마지막 날 포함)
 // - 종일 일정: UTC 날짜 그대로 쓴다. 시간대로 바꾸면 UTC보다 늦은 시간대에서 하루가 밀린다. endAt은 다음 날이라 하루 뺀다
 // - 시간 일정: 브라우저 시간대로 바꾼다. 끝이 자정 정각이면 그 날은 포함하지 않는다
-export function eventDays(event: EventItem): { first: Date; last: Date } {
+// 일정 말고도 같은 규칙의 값(조율방 공유 일정, 공유 미리보기 일정)을 받는다
+export function eventDays(event: Pick<EventItem, "isAllDay" | "startAt" | "endAt">): { first: Date; last: Date } {
   if (event.isAllDay) {
     const first = utcDateAsLocal(event.startAt);
     const last = addDays(utcDateAsLocal(event.endAt), -1);
@@ -16,7 +17,8 @@ export function eventDays(event: EventItem): { first: Date; last: Date } {
   return { first: startOfDay(start), last: startOfDay(lastMoment) };
 }
 
-function utcDateAsLocal(iso: string): Date {
+// 종일 일정의 UTC 날짜를 브라우저 시간대의 같은 날짜 0시로 (시간대로 바꾸지 않는다)
+export function utcDateAsLocal(iso: string): Date {
   const date = new Date(iso);
   return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
