@@ -6,6 +6,7 @@ import { useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { browserTimeZone } from "@/shared/lib/date";
 import { cardClass } from "@/shared/ui/card";
+import { CopyButton } from "@/shared/ui/CopyButton";
 import { Spinner } from "@/shared/ui/Spinner";
 import { roomRangeText } from "../format";
 import { useRoom } from "../hooks";
@@ -36,6 +37,13 @@ export function RoomDetailScreen() {
         <Link href="/rooms" className="ml-auto shrink-0 text-sm text-brand hover:underline">
           목록으로
         </Link>
+      </div>
+      {/* 방 주소: 참여자끼리 방을 열 때 쓴다 (참여 전에는 방 상세가 404라 초대에는 초대 링크를 쓴다) */}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted">방 코드</span>
+        <span className="font-semibold tracking-wide">{room.data.id}</span>
+        <CopyButton text={() => `${window.location.origin}/rooms/${encodeURIComponent(room.data.id)}`} label="방 주소 복사" />
+        <span className="text-xs text-muted">참여자끼리 방을 열 때 쓰는 주소예요. 초대는 초대 링크로 해요.</span>
       </div>
       <p className="text-sm text-zinc-600">{roomRangeText(room.data, myTimeZone)}</p>
       <p className="text-sm">
