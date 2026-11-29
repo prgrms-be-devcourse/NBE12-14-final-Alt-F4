@@ -10,8 +10,9 @@ import { CopyButton } from "@/shared/ui/CopyButton";
 import { Spinner } from "@/shared/ui/Spinner";
 import { roomRangeText } from "../format";
 import { useRoom } from "../hooks";
+import { InviteLinkSection, TagInviteSection } from "./RoomInviteSections";
 
-// /rooms/[roomId]: 조율 범위와 참여자. 공유 일정·빈 시간·확정·채팅·초대는 API가 생기면 붙인다
+// /rooms/[roomId]: 조율 범위, 참여자, (방장) 초대. 공유 일정·빈 시간·확정·채팅은 뒤에 붙인다
 export function RoomDetailScreen() {
   const roomId = useParams<{ roomId: string }>().roomId;
   const room = useRoom(roomId);
@@ -68,8 +69,15 @@ export function RoomDetailScreen() {
         </ul>
       </section>
 
+      {room.data.isOwner && (
+        <>
+          <TagInviteSection roomId={room.data.id} />
+          <InviteLinkSection roomId={room.data.id} />
+        </>
+      )}
+
       <section className={`${cardClass} text-sm text-muted`}>
-        일정 공유, 겹치지 않는 시간, 일정 확정, 채팅, 초대는 준비 중이에요.
+        일정 공유, 겹치지 않는 시간, 일정 확정, 채팅은 준비 중이에요.
       </section>
     </main>
   );
