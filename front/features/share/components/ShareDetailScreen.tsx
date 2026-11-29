@@ -12,9 +12,10 @@ import { cardClass } from "@/shared/ui/card";
 import { Spinner } from "@/shared/ui/Spinner";
 import { useShare } from "../hooks";
 import { ShareMonthPreview } from "./ShareMonthPreview";
+import { ShareSubscribeSection } from "./ShareSubscribeSection";
 
 // /shares/[shareId]: 공개 공유 페이지 (로그인하지 않아도 보인다)
-// 묶인 캘린더를 하나씩 골라 월간 미리보기로 본다
+// 묶인 캘린더를 하나씩 골라 월간 미리보기로 보고, 로그인했으면 내 목록에 구독한다
 export function ShareDetailScreen() {
   useSessionStatus(); // 로그인 상태가 바뀌면 다시 그려 조회를 다시 한다 (hooks.ts 참고)
   const shareId = useParams<{ shareId: string }>().shareId;
@@ -78,7 +79,12 @@ export function ShareDetailScreen() {
               );
             })}
           </div>
-          {calendarId !== null && <ShareMonthPreview shareId={share.data.shareId} calendarId={calendarId} />}
+          <div className="flex flex-wrap items-start gap-5">
+            <div className="min-w-0 flex-[999_1_520px]">{calendarId !== null && <ShareMonthPreview shareId={share.data.shareId} calendarId={calendarId} />}</div>
+            <div className="min-w-0 flex-[1_1_300px] lg:max-w-[360px]">
+              <ShareSubscribeSection share={share.data} />
+            </div>
+          </div>
         </>
       )}
     </main>
