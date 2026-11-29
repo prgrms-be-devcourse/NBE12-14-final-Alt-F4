@@ -1,26 +1,37 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { calendarQueryKeys } from "@/features/calendar/hooks";
+import { hasCode } from "@/shared/api/errors";
 import {
   acceptInvitation,
   acceptInviteLink,
+  changeSharedEventDisplayMode,
   createRoom,
   fetchInvitations,
   fetchInvitePreview,
   fetchRoom,
   fetchRooms,
+  fetchSharedEvents,
   findUserByTag,
   inviteToRoom,
   issueInviteLink,
   revokeInviteLink,
+  shareEvents,
+  unshareEvent,
 } from "./api";
+import { splitRange } from "./period";
+import type { SharedEventDisplayMode } from "./types";
 
 export const roomQueryKeys = {
   list: ["room", "list"] as const,
   detail: (roomId: string) => ["room", "detail", roomId] as const,
   invitations: ["room", "invitations"] as const,
   invitePreview: (token: string) => ["room", "invite-preview", token] as const,
+  // 공유 일정: 이 앞부분으로 무효화하면 보는 주의 조회와 조율 기간 전체 조회가 함께 다시 불린다
+  sharedEvents: (roomId: string) => ["room", "shared-events", roomId] as const,
+  sharedEventsRange: (roomId: string, from: string, to: string) => ["room", "shared-events", roomId, from, to] as const,
+  sharedEventsPeriod: (roomId: string) => ["room", "shared-events", roomId, "period"] as const,
 };
 
 export function useRooms() {
@@ -35,8 +46,9 @@ export function useRoomIdByCalendarId(): { map: ReadonlyMap<number, string>; rea
   return { map, ready: !rooms.isPending };
 }
 
+// 참여자가 바뀌어도 신호가 없어서, 다른 탭에 갔다가 돌아오면 다시 조회한다 (앱 기본값은 false)
 export function useRoom(roomId: string) {
-  return useQuery({ queryKey: roomQueryKeys.detail(roomId), queryFn: () => fetchRoom(roomId) });
+  return useQuery({ queryKey: roomQueryKeys.detail(roomId), queryFn: () => fetchRoom(roomId), refetchOnWindowFocus: true });
 }
 
 // 방을 만들면 공통 캘린더가 내 그룹에 생기므로 사이드바도 다시 조회한다
@@ -108,5 +120,97 @@ export function useAcceptInviteLink() {
       await invalidate();
       await queryClient.invalidateQueries({ queryKey: roomQueryKeys.invitePreview(token) });
     },
+  });
+}
+
+// ===== 공유 일정 =====
+
+// 보는 주(일)의 공유 일정. 공유 일정은 신호가 없어서 다른 탭에 갔다가 돌아오면 다시 조회한다
+export function useSharedEvents(roomId: string, from: Date, to: Date) {
+  const fromIso = from.toISOString();
+  const toIso = to.toISOString();
+  return useQuery({
+    queryKey: roomQueryKeys.sharedEventsRange(roomId, fromIso, toIso),
+    queryFn: () => fetchSharedEvents({ roomId, from: fromIso, to: toIso }),
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: true,
+  });
+}
+
+// 조율 기간 전체의 공유 일정 (90일씩 나눠 받아 합친다). 고르기 창의 "공유 중"과 내 공유 관리 창이 쓴다
+export function useSharedEventsInPeriod(roomId: string, period: { start: Date; end: Date }, enabled: boolean) {
+  const startKey = period.start.getTime();
+  const endKey = period.end.getTime();
+  return useQuery({
+    queryKey: roomQueryKeys.sharedEventsPeriod(roomId),
+    queryFn: async () => {
+      const parts = splitRange(new Date(startKey), new Date(endKey));
+      const pages = await Promise.all(parts.map(({ from, to }) => fetchSharedEvents({ roomId, from: from.toISOString(), to: to.toISOString() })));
+      return pages.flat();
+    },
+    enabled,
+  });
+}
+
+function useInvalidateSharedEvents(roomId: string) {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: roomQueryKeys.sharedEvents(roomId) });
+}
+
+export const SHARE_BATCH_SIZE = 50; // 한 번에 공유할 수 있는 최대 개수 (서버 @Size(max=50))
+
+// 50개씩 차례로 공유한다. 실패한 묶음에서 멈추고, 앞 묶음은 이미 저장돼 있으므로 몇 개를 공유했는지 함께 알려 준다
+export class PartialShareError extends Error {
+  constructor(
+    readonly shared: number,
+    readonly total: number,
+    readonly cause: unknown,
+  ) {
+    super("일부만 공유했어요");
+  }
+}
+
+export function useShareEvents(roomId: string) {
+  const invalidate = useInvalidateSharedEvents(roomId);
+  return useMutation({
+    mutationFn: async (eventIds: number[]) => {
+      let shared = 0;
+      for (let index = 0; index < eventIds.length; index += SHARE_BATCH_SIZE) {
+        const batch = eventIds.slice(index, index + SHARE_BATCH_SIZE);
+        try {
+          await shareEvents({ roomId, eventIds: batch });
+        } catch (error) {
+          throw new PartialShareError(shared, eventIds.length, error);
+        }
+        shared += batch.length;
+      }
+      return shared;
+    },
+    onSettled: invalidate,
+  });
+}
+
+export function useChangeSharedEventDisplayMode(roomId: string) {
+  const invalidate = useInvalidateSharedEvents(roomId);
+  return useMutation({
+    mutationFn: (args: { id: number; displayMode: SharedEventDisplayMode }) => changeSharedEventDisplayMode({ roomId, ...args }),
+    onSettled: invalidate,
+  });
+}
+
+// 일괄 삭제 API가 없어 하나씩 뺀다. 이미 빠진 공유(404)는 넘어간다
+export function useUnshareEvents(roomId: string) {
+  const invalidate = useInvalidateSharedEvents(roomId);
+  return useMutation({
+    mutationFn: async (ids: number[]) => {
+      for (const id of ids) {
+        try {
+          await unshareEvent({ roomId, id });
+        } catch (error) {
+          if (!hasCode(error, "SHARED_EVENT_NOT_FOUND")) throw error;
+        }
+      }
+    },
+    onSettled: invalidate,
   });
 }

@@ -69,3 +69,27 @@ export type InvitePreview = {
 
 // 링크 수락·지정 초대 수락 결과: 이 방으로 이동한다
 export type RoomJoinResponse = { roomId: string };
+
+// ===== 공유 일정 =====
+
+// TIME_ONLY: 시간만 / CALENDAR_NAME_AND_TIME: 캘린더 이름도
+export type SharedEventDisplayMode = "TIME_ONLY" | "CALENDAR_NAME_AND_TIME";
+
+// 공유한 본인에게 돌려주는 응답 (공유, 표시 방식 변경)
+export type MySharedEvent = { id: number; eventId: number; displayMode: SharedEventDisplayMode };
+
+// 방의 공유 일정 한 줄. 반복 일정은 조율 기간 안 회차마다 같은 id로 여러 줄이 온다
+// 다른 참여자의 줄에는 제목·eventId가 없다 (화면에서 숨기는 게 아니라 응답에 없다)
+export type SharedEvent = {
+  id: number; // 공유 id (일정 id 아님). 표시 방식 변경·공유 빼기에 쓴다
+  tag: string; // 공유한 회원의 태그 (방 상세 members[].tag와 같다)
+  nickname: string;
+  isMine: boolean;
+  displayMode: SharedEventDisplayMode;
+  calendarName: string | null; // CALENDAR_NAME_AND_TIME일 때만
+  title: string | null; // 내 공유만
+  eventId: number | null; // 내 공유만
+  startAt: string;
+  endAt: string;
+  isAllDay: boolean;
+};
