@@ -13,6 +13,14 @@ export function useRooms() {
   return useQuery({ queryKey: roomQueryKeys.list, queryFn: fetchRooms });
 }
 
+// 조율방 공통 캘린더인지는 방 목록의 calendarId로 판단한다 (역할 VIEWER로 짐작하지 않는다)
+// ready: 방 목록 조회가 끝남 (실패해도 true, 그때는 빈 Map이라 캘린더 목록은 그대로 보인다)
+export function useRoomIdByCalendarId(): { map: ReadonlyMap<number, string>; ready: boolean } {
+  const rooms = useRooms();
+  const map = new Map((rooms.data ?? []).map((room) => [room.calendarId, room.id]));
+  return { map, ready: !rooms.isPending };
+}
+
 export function useRoom(roomId: string) {
   return useQuery({ queryKey: roomQueryKeys.detail(roomId), queryFn: () => fetchRoom(roomId) });
 }

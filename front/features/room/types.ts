@@ -9,6 +9,7 @@ export type RoomSummary = {
   dailyStartTime: string; // HH:mm(:ss)
   dailyEndTime: string;
   timezone: string;
+  calendarId: number; // 확정 일정이 들어가는 공통 캘린더 (내 사이드바에도 보인다)
   isOwner: boolean;
 };
 
@@ -20,7 +21,6 @@ export type RoomMember = {
 };
 
 export type RoomDetail = RoomSummary & {
-  calendarId: number; // 확정 일정이 들어가는 공통 캘린더 (내 사이드바에도 보인다)
   ownerTag: string;
   members: RoomMember[];
   createdAt: string;

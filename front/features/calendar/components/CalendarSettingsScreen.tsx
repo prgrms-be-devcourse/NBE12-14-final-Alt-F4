@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { useRoomIdByCalendarId } from "@/features/room/hooks";
 import { ShareCreateSection } from "@/features/share/components/ShareCreateSection";
 import { errorMessage, fieldError } from "@/shared/api/errors";
 import { Button, buttonClass } from "@/shared/ui/Button";
@@ -230,18 +231,32 @@ function GroupSection({ calendar, groups }: { calendar: CalendarDetail; groups: 
   );
 }
 
-// OWNER: 캘린더 삭제(모든 사람에게서 사라짐) / SUBSCRIBER: 내 목록에서 빼기(구독 해지) / 그 밖: 안내만
+// OWNER: 캘린더 삭제(모든 사람에게서 사라짐) / SUBSCRIBER: 내 목록에서 빼기(구독 해지) / 조율방 캘린더·그 밖: 안내만
 function DangerSection({ calendar }: { calendar: CalendarDetail }) {
   const router = useRouter();
   const remove = useDeleteCalendar();
   const leave = useLeaveCalendar();
+  const rooms = useRoomIdByCalendarId();
   const [confirming, setConfirming] = useState(false);
   const owner = isOwner(calendar.role);
 
+  // 방 목록이 오기 전에 그리면 안내 문구가 바뀌며 깜빡인다
+  if (!owner && !canLeave(calendar.role) && !rooms.ready) return null;
+
   if (!owner && !canLeave(calendar.role)) {
+    const roomId = rooms.map.get(calendar.id);
     return (
       <p className={`${cardClass} text-sm text-zinc-600`}>
-        {calendar.role === "VIEWER" ? "조율방에서 나가면 목록에서 빠져요." : "이 캘린더는 지금 내 목록에서 뺄 수 없어요."}
+        {roomId ? (
+          <>
+            조율방에서 나가면 목록에서 빠져요.{" "}
+            <Link href={`/rooms/${encodeURIComponent(roomId)}`} className="font-semibold text-brand hover:underline">
+              방으로 가기
+            </Link>
+          </>
+        ) : (
+          "이 캘린더는 지금 내 목록에서 뺄 수 없어요."
+        )}
       </p>
     );
   }
