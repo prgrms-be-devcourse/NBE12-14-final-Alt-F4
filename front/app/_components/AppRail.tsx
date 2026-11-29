@@ -9,6 +9,7 @@ import { NotificationBell } from "@/features/notification/components/Notificatio
 import { useLogout } from "@/features/auth/useLogout";
 import { restoreSession } from "@/shared/api/session";
 import { cn } from "@/shared/lib/cn";
+import { useCopyMessage } from "@/shared/ui/CopyButton";
 import { MenuButton } from "@/shared/ui/MenuButton";
 
 const menus: { href: string; label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }> }[] = [
@@ -31,7 +32,10 @@ export function AppRail() {
     if (status === "unknown") void restoreSession();
   }, [status]);
 
+  const { message: copyMessage, copy } = useCopyMessage("태그를 복사했어요");
+
   const nickname = me.data?.nickname || "";
+  const tag = me.data?.tag || "";
   return (
     <nav aria-label="앱 메뉴" className="flex w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-white py-4">
       <Link
@@ -62,16 +66,35 @@ export function AppRail() {
       {status === "authenticated" ? (
         <>
           <NotificationBell />
-          <MenuButton
-            ariaLabel={nickname ? `${nickname} 메뉴` : "내 메뉴"}
-            label={<span aria-hidden>{nickname.slice(0, 1) || "나"}</span>}
-            className="mt-1.5 h-9 w-9 rounded-full bg-[#dde5ff] text-[13px] font-bold text-brand-ink outline-none hover:brightness-95 focus-visible:ring-[3px] focus-visible:ring-brand/30"
-            items={[
-              { label: nickname ? `${nickname} · 내 설정` : "내 설정", onSelect: () => router.push("/settings") },
-              { type: "separator" },
-              { label: pending ? "로그아웃 중…" : "로그아웃", onSelect: () => void logout() },
-            ]}
-          />
+          <div className="relative mt-1.5">
+            <MenuButton
+              ariaLabel={nickname ? `${nickname} 메뉴` : "내 메뉴"}
+              label={<span aria-hidden>{nickname.slice(0, 1) || "나"}</span>}
+              className="h-9 w-9 rounded-full bg-[#dde5ff] text-[13px] font-bold text-brand-ink outline-none hover:brightness-95 focus-visible:ring-[3px] focus-visible:ring-brand/30"
+              items={[
+                // 내 태그: 다른 사람이 나를 조율방에 초대할 때 쓴다 (복사 값은 태그만)
+                ...(tag
+                  ? [
+                      { type: "heading" as const, label: `${nickname}#${tag}` },
+                      { label: "내 태그 복사", onSelect: () => void copy(tag) },
+                    ]
+                  : []),
+                { label: "내 설정", onSelect: () => router.push("/settings") },
+                { type: "separator" },
+                { label: pending ? "로그아웃 중…" : "로그아웃", onSelect: () => void logout() },
+              ]}
+            />
+            {/* 메뉴는 누르면 닫히므로 복사 결과는 아이콘 옆에 잠깐 보인다 */}
+            <span
+              role="status"
+              className={cn(
+                "pointer-events-none absolute bottom-0 left-full z-50 ml-2 whitespace-nowrap rounded-full bg-foreground px-3 py-2 text-xs font-medium text-white shadow-pop",
+                !copyMessage && "sr-only",
+              )}
+            >
+              {copyMessage?.text ?? ""}
+            </span>
+          </div>
         </>
       ) : status === "anonymous" ? (
         <Link
