@@ -23,6 +23,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import kotlin.test.assertEquals
@@ -154,6 +155,71 @@ class CalendarMemberInvitationControllerTest(
         }
     }
 
+    @Test
+    fun `수신자는 받은 대기 초대를 최신순으로 조회한다`() {
+        val first = persist(CalendarMemberInvitation.create(calendar, owner, invitee, CalendarRole.VIEWER))
+        val anotherCalendar = persist(Calendar.create("공동 작업", null, null))
+        join(owner, CalendarRole.OWNER, anotherCalendar)
+        val latest = persist(CalendarMemberInvitation.create(anotherCalendar, owner, invitee, CalendarRole.EDITOR))
+        em.flush()
+        em.clear()
+
+        getReceivedInvitations(invitee).andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(2) }
+            jsonPath("$[0].id") { value(checkNotNull(latest.id)) }
+            jsonPath("$[0].calendarId") { value(checkNotNull(anotherCalendar.id)) }
+            jsonPath("$[0].calendarName") { value("공동 작업") }
+            jsonPath("$[0].inviterNickname") { value("소유자") }
+            jsonPath("$[0].role") { value("EDITOR") }
+            jsonPath("$[0].status") { value("PENDING") }
+            jsonPath("$[0].createdAt") { exists() }
+            jsonPath("$[1].id") { value(checkNotNull(first.id)) }
+        }
+    }
+
+    @Test
+    fun `초대자와 제3자가 받은 초대를 조회하면 빈 목록을 반환한다`() {
+        val other = persist(User.signUp("other@mail.com", "{bcrypt}hash", "다른 회원"))
+        persist(CalendarMemberInvitation.create(calendar, owner, invitee, CalendarRole.VIEWER))
+
+        listOf(owner, other).forEach { user ->
+            getReceivedInvitations(user).andExpect {
+                status { isOk() }
+                jsonPath("$.length()") { value(0) }
+            }
+        }
+    }
+
+    @Test
+    fun `초대 후 캘린더를 구독하면 받은 초대 목록에서 제외된다`() {
+        persist(CalendarMemberInvitation.create(calendar, owner, invitee, CalendarRole.VIEWER))
+        join(invitee, CalendarRole.SUBSCRIBER)
+
+        getReceivedInvitations(invitee).andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(0) }
+        }
+    }
+
+    @Test
+    fun `거절한 초대는 받은 대기 초대 목록에서 제외된다`() {
+        val invitation = persist(CalendarMemberInvitation.create(calendar, owner, invitee, CalendarRole.VIEWER))
+        em.createQuery(
+            "update CalendarMemberInvitation i set i.status = :status, i.respondedAt = :respondedAt where i.id = :id",
+        )
+            .setParameter("status", CalendarMemberInvitationStatus.DECLINED)
+            .setParameter("respondedAt", invitation.createdAt)
+            .setParameter("id", checkNotNull(invitation.id))
+            .executeUpdate()
+        em.clear()
+
+        getReceivedInvitations(invitee).andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(0) }
+        }
+    }
+
     private fun inviteRequest(
         requester: User = owner,
         calendarId: Long = checkNotNull(calendar.id),
@@ -165,12 +231,16 @@ class CalendarMemberInvitationControllerTest(
         content = """{"inviteeTag": "$tag", "role": "$role"}"""
     }
 
+    private fun getReceivedInvitations(user: User) = mockMvc.get("/api/v1/calendar-invitations") {
+        with(loginAs(user))
+    }
+
     private fun loginAs(user: User) =
         authentication(UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()))
 
-    private fun join(user: User, role: CalendarRole) {
-        val group = persist(CalendarGroup.create(user, "내 그룹", 0))
-        persist(Subscribe.create(user, group, calendar, role, null))
+    private fun join(user: User, role: CalendarRole, target: Calendar = calendar) {
+        val group = persist(CalendarGroup.create(user, target.name, 0))
+        persist(Subscribe.create(user, group, target, role, null))
     }
 
     private fun <T : Any> persist(entity: T): T = entity.also { em.persist(it) }

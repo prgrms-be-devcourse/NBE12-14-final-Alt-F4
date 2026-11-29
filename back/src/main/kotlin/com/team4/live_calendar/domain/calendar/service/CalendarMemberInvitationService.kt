@@ -1,6 +1,7 @@
 package com.team4.live_calendar.domain.calendar.service
 
 import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationCreateRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationResponse
 import com.team4.live_calendar.domain.calendar.entity.CalendarMemberInvitation
 import com.team4.live_calendar.domain.calendar.entity.CalendarMemberInvitationStatus
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -85,4 +86,11 @@ class CalendarMemberInvitationService(
 
         return checkNotNull(saved.id)
     }
+
+    @Transactional(readOnly = true)
+    fun findPendingReceived(userId: Long): List<CalendarMemberInvitationResponse> =
+        calendarMemberInvitationRepository.findReceivedByUserIdAndStatus(
+            userId = userId,
+            status = CalendarMemberInvitationStatus.PENDING,
+        ).map { invitation -> CalendarMemberInvitationResponse.from(invitation) }
 }

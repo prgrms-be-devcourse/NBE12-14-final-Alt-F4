@@ -17,4 +17,23 @@ interface CalendarMemberInvitationRepository : JpaRepository<CalendarMemberInvit
     @Modifying
     @Query("delete from CalendarMemberInvitation i where i.calendar.id = :calendarId")
     fun deleteAllInCalendar(calendarId: Long): Int
+
+    @Query(
+        """
+    select i from CalendarMemberInvitation i
+    join fetch i.calendar
+    join fetch i.inviter
+    where i.invitee.id = :userId
+      and i.status = :status
+      and not exists (
+          select 1 from Subscribe s
+          where s.user.id = :userId and s.calendar = i.calendar
+      )
+    order by i.id desc
+    """,
+    )
+    fun findReceivedByUserIdAndStatus(
+        userId: Long,
+        status: CalendarMemberInvitationStatus,
+    ): List<CalendarMemberInvitation>
 }
