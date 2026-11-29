@@ -1,5 +1,6 @@
 "use client";
 
+import { HiddenEventsSection } from "@/features/event/components/HiddenEventsSection";
 import { errorMessage } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
@@ -7,7 +8,7 @@ import { CopyButton } from "@/shared/ui/CopyButton";
 import { Spinner } from "@/shared/ui/Spinner";
 import { useMe } from "../hooks";
 
-// /settings: 내 정보 (수정·탈퇴 API는 아직 없다)
+// /settings: 내 정보 (수정·탈퇴 API는 아직 없다), 숨긴 일정
 export function SettingsScreen() {
   const me = useMe();
 
@@ -49,6 +50,8 @@ export function SettingsScreen() {
           </dl>
         )}
       </section>
+
+      <HiddenEventsSection />
     </main>
   );
 }
