@@ -412,7 +412,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // 종일: UTC 날짜 그대로(끝은 하루 뺌) / 시간: 브라우저 시간대
-export function periodText(event: EventItem): string {
+export function periodText(event: Pick<EventItem, "isAllDay" | "startAt" | "endAt">): string {
   if (event.isAllDay) {
     const start = new Date(event.startAt);
     const first = new Date(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
