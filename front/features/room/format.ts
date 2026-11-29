@@ -11,8 +11,9 @@ export function crossesMidnight(room: Pick<RoomSummary, "dailyStartTime" | "dail
 }
 
 // "11월 25일 (수) ~ 11월 28일 (토) · 매일 22:00 ~ 02:00 (다음 날)"
-// 방 시간대가 내 브라우저와 다를 때만 시간대를 붙인다
-export function roomRangeText(room: RoomSummary, myTimeZone: string): string {
+// 방 시간대가 내 브라우저와 다를 때만 시간대를 붙인다 (방 목록·상세와 초대 링크 확인이 같이 쓴다)
+type RoomRange = Pick<RoomSummary, "startDate" | "endDate" | "dailyStartTime" | "dailyEndTime" | "timezone">;
+export function roomRangeText(room: RoomRange, myTimeZone: string): string {
   const end = `${time(room.dailyEndTime)}${crossesMidnight(room) ? " (다음 날)" : ""}`;
   const zone = room.timezone === myTimeZone ? "" : ` · ${room.timezone} 기준`;
   return `${day(room.startDate)} ~ ${day(room.endDate)} · 매일 ${time(room.dailyStartTime)} ~ ${end}${zone}`;

@@ -2,11 +2,25 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { calendarQueryKeys } from "@/features/calendar/hooks";
-import { createRoom, fetchRoom, fetchRooms } from "./api";
+import {
+  acceptInvitation,
+  acceptInviteLink,
+  createRoom,
+  fetchInvitations,
+  fetchInvitePreview,
+  fetchRoom,
+  fetchRooms,
+  findUserByTag,
+  inviteToRoom,
+  issueInviteLink,
+  revokeInviteLink,
+} from "./api";
 
 export const roomQueryKeys = {
   list: ["room", "list"] as const,
   detail: (roomId: string) => ["room", "detail", roomId] as const,
+  invitations: ["room", "invitations"] as const,
+  invitePreview: (token: string) => ["room", "invite-preview", token] as const,
 };
 
 export function useRooms() {
@@ -35,6 +49,64 @@ export function useCreateRoom() {
       queryClient.setQueryData(roomQueryKeys.detail(room.id), room);
       await queryClient.invalidateQueries({ queryKey: roomQueryKeys.list });
       await queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups });
+    },
+  });
+}
+
+// ===== 초대 =====
+
+// 태그로 찾기는 버튼을 눌러 한 번 부른다 (결과를 캐시하지 않는다)
+export function useFindUserByTag() {
+  return useMutation({ mutationFn: findUserByTag });
+}
+
+export function useInviteToRoom() {
+  return useMutation({ mutationFn: inviteToRoom });
+}
+
+// 받은 초대는 실시간으로 오지 않는다: 부르는 곳마다 다시 조회 방법을 준다 (종 배지는 60초마다, 서랍은 열 때마다)
+export function useInvitations(options: { refetchInterval?: number; refetchOnMount?: "always" } = {}) {
+  return useQuery({ queryKey: roomQueryKeys.invitations, queryFn: fetchInvitations, ...options });
+}
+
+// 참여하면 내 방 목록과 사이드바(방 캘린더가 내 그룹에 생긴다)가 바뀐다. 참여는 서버 신호가 없어 내 탭에서 직접 다시 조회한다
+function useInvalidateAfterJoin() {
+  const queryClient = useQueryClient();
+  return async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: roomQueryKeys.invitations }),
+      queryClient.invalidateQueries({ queryKey: roomQueryKeys.list }),
+      queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups }),
+    ]);
+  };
+}
+
+export function useAcceptInvitation() {
+  const invalidate = useInvalidateAfterJoin();
+  return useMutation({ mutationFn: acceptInvitation, onSuccess: invalidate });
+}
+
+export function useIssueInviteLink() {
+  return useMutation({ mutationFn: issueInviteLink });
+}
+
+export function useRevokeInviteLink() {
+  return useMutation({ mutationFn: revokeInviteLink });
+}
+
+export function useInvitePreview(token: string) {
+  return useQuery({ queryKey: roomQueryKeys.invitePreview(token), queryFn: () => fetchInvitePreview(token) });
+}
+
+// 참여하면 확인 화면의 alreadyMember도 바뀐다
+export function useAcceptInviteLink() {
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidateAfterJoin();
+  return useMutation({
+    mutationFn: acceptInviteLink,
+    onSuccess: async (_result, { token }) => {
+      await invalidate();
+      await queryClient.invalidateQueries({ queryKey: roomQueryKeys.invitePreview(token) });
     },
   });
 }
