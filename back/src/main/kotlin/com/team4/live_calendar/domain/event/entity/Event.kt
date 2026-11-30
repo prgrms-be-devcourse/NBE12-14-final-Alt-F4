@@ -101,6 +101,16 @@ class Event protected constructor(
     var version: Long = 0
         protected set
 
+    // 휴지통으로 옮긴 시각. null이면 휴지통에 없는 일정
+    @Column(name = "deleted_at")
+    var deletedAt: Instant? = null
+        protected set
+
+    // 휴지통으로 옮긴 회원 id (회원 연관이 아니라 id만, FK 없음)
+    @Column(name = "deleted_by")
+    var deletedBy: Long? = null
+        protected set
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     lateinit var createdAt: Instant
@@ -140,6 +150,18 @@ class Event protected constructor(
     // 수정·회차 변경마다 부른다 (충돌 감지용)
     fun markChanged() {
         version += 1
+    }
+
+    // 휴지통으로 옮긴다. version은 서비스가 markChanged()로 따로 올린다
+    fun moveToTrash(userId: Long, now: Instant) {
+        deletedAt = now
+        deletedBy = userId
+    }
+
+    // 휴지통에서 되돌린다. version은 서비스가 markChanged()로 따로 올린다
+    fun restoreFromTrash() {
+        deletedAt = null
+        deletedBy = null
     }
 
     companion object {

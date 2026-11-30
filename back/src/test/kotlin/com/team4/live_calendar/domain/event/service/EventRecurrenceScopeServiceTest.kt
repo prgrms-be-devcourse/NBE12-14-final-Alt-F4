@@ -297,7 +297,8 @@ class EventRecurrenceScopeServiceTest(
         // then
         val exception = exceptionsOf(event).single()
         assertEquals(EventExceptionType.DELETED, exception.type)
-        assertEquals(null, exception.title)
+        assertEquals("주간 회의", exception.title) // 휴지통 복원용으로 바꾼 내용이 남는다
+        assertEquals(kst("2026-11-25T08:00").toInstant(), exception.startAt)
         assertTrue(findKst("2026-11-23", "2026-11-26").isEmpty())
     }
 

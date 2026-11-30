@@ -555,7 +555,7 @@ class EventRecurrenceFollowingServiceTest(
     }
 
     @Test
-    fun `첫 회차에서 이후 삭제하면 일정과 숨김·공유·예외가 모두 지워진다`() {
+    fun `첫 회차에서 이후 삭제하면 일정이 휴지통으로 옮겨지고 숨김·공유·예외는 남는다`() {
         // given
         val event = createWeekly()
         val ref = eventRepository.getReferenceById(event.id)
@@ -573,10 +573,10 @@ class EventRecurrenceFollowingServiceTest(
         deleteFollowing(event, kst("2026-11-16T08:00"))
 
         // then
-        assertFalse(eventRepository.existsById(event.id))
-        assertTrue(exceptionsOf(event.id).isEmpty())
-        assertTrue(eventOptionRepository.findHiddenByEventId(event.id).isEmpty())
-        assertTrue(roomSharedEventRepository.findAllByEventId(event.id).isEmpty())
+        assertTrue(eventRepository.findById(event.id).get().deletedAt != null)
+        assertEquals(1, exceptionsOf(event.id).size)
+        assertEquals(1, eventOptionRepository.findHiddenByEventId(event.id).size)
+        assertEquals(1, roomSharedEventRepository.findAllByEventId(event.id).size)
     }
 
     // ===== scope 규칙과 오류 =====
@@ -592,7 +592,7 @@ class EventRecurrenceFollowingServiceTest(
 
         // then
         assertEquals("새 이름", response.title)
-        assertFalse(eventRepository.existsById(event.id))
+        assertTrue(eventRepository.findById(event.id).get().deletedAt != null)
     }
 
     @Test

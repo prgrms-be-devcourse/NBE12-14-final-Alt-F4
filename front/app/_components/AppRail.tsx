@@ -80,6 +80,7 @@ export function AppRail() {
                     ]
                   : []),
                 { label: "내 설정", onSelect: () => router.push("/settings") },
+                { label: "휴지통", onSelect: () => router.push("/trash") },
                 { type: "separator" },
                 { label: pending ? "로그아웃 중…" : "로그아웃", onSelect: () => void logout() },
               ]}

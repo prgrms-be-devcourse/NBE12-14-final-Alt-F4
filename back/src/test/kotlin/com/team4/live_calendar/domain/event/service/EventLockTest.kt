@@ -28,6 +28,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -261,5 +262,224 @@ class EventLockTest(
         assertTrue(first.isSuccess, "요청1(캘린더 삭제) 실패: ${first.cause()}")
         assertEquals(ErrorCode.EVENT_NOT_FOUND, (second.cause() as? BusinessException)?.errorCode, "요청2(회차 수정) 결과: ${second.cause()}")
         assertFalse(calendarRepository.existsById(calendar.id!!))
+    }
+
+    // ===== 휴지통 =====
+
+    // 일정을 휴지통에 넣는다 (커밋됨)
+    private fun trashedSingle(): EventResponse = createSingle().also { eventService.delete(owner.id!!, it.id) }
+
+    @Test
+    fun `복원 중에 영구 삭제하면 영구 삭제는 404이고 일정은 복원된다`() {
+        // given
+        val event = trashedSingle()
+
+        // when
+        val (first, second) = race(
+            { eventService.restore(owner.id!!, event.id) },
+            { eventService.deletePermanently(owner.id!!, event.id) },
+        )
+
+        // then
+        assertTrue(first.isSuccess, "요청1(복원) 실패: ${first.cause()}")
+        assertEquals(ErrorCode.EVENT_NOT_FOUND, (second.cause() as? BusinessException)?.errorCode, "요청2(영구 삭제) 결과: ${second.cause()}")
+        assertEquals(null, eventRepository.findById(event.id).get().deletedAt)
+    }
+
+    @Test
+    fun `영구 삭제 중에 복원하면 복원은 404이고 일정은 지워진다`() {
+        // given
+        val event = trashedSingle()
+
+        // when
+        val (first, second) = race(
+            { eventService.deletePermanently(owner.id!!, event.id) },
+            { eventService.restore(owner.id!!, event.id) },
+        )
+
+        // then
+        assertTrue(first.isSuccess, "요청1(영구 삭제) 실패: ${first.cause()}")
+        assertEquals(ErrorCode.EVENT_NOT_FOUND, (second.cause() as? BusinessException)?.errorCode, "요청2(복원) 결과: ${second.cause()}")
+        assertFalse(eventRepository.existsById(event.id))
+    }
+
+    @Test
+    fun `휴지통 이동 중에 수정하면 수정은 404다`() {
+        // given
+        val event = createSingle()
+
+        // when
+        val (first, second) = race(
+            { eventService.delete(owner.id!!, event.id) },
+            { eventService.update(owner.id!!, event.id, request("요청2의 제목", "2026-11-18T14:00", "2026-11-18T16:00", version = 0, rrule = null)) },
+        )
+
+        // then
+        assertTrue(first.isSuccess, "요청1(휴지통 이동) 실패: ${first.cause()}")
+        assertEquals(ErrorCode.EVENT_NOT_FOUND, (second.cause() as? BusinessException)?.errorCode, "요청2(수정) 결과: ${second.cause()}")
+        val saved = eventRepository.findById(event.id).get()
+        assertEquals("팀 회의", saved.title)
+        assertEquals(1, saved.version)
+    }
+
+    // 만료된 휴지통 일정 둘(첫 일정은 숨김 설정 포함)을 두고, 막는 쪽이 숨김 줄을 잠가 캘린더 삭제를 중간에 멈추게 한 사이 purge를 보낸다
+    // 캘린더 삭제는 일정 줄을 잠근 채 event_options 삭제에서 멈추고, purge는 일정 줄 잠금에서 기다린다
+    // 반환: 캘린더 삭제 결과, purge 결과, 두 일정 id
+    private fun <T> raceCalendarDeleteWithPurge(purge: (cutoff: Instant, ids: List<Long>) -> T): Triple<Result<Unit>, Result<T>, List<Long>> {
+        val first = createSingle()
+        eventService.hide(owner.id!!, first.id)
+        eventService.delete(owner.id!!, first.id)
+        val second = trashedSingle()
+        assertEquals(2, jdbcTemplate.update("update events set deleted_at = deleted_at - interval 31 day where id in (?, ?)", first.id, second.id))
+        val cutoff = Instant.now().minus(EventService.TRASH_RETENTION)
+        val ids = listOf(first.id, second.id)
+        val blockerHolding = CountDownLatch(1)
+        val blockerRelease = CountDownLatch(1)
+        val blocker = pool.submit {
+            transactionTemplate.execute {
+                jdbcTemplate.queryForList("select id from event_options where event_id = ? for update", first.id)
+                blockerHolding.countDown()
+                blockerRelease.await(10, TimeUnit.SECONDS)
+            }
+        }
+        val future1: Future<Unit>
+        val future2: Future<T>
+        try {
+            assertTrue(blockerHolding.await(10, TimeUnit.SECONDS), "막는 쪽이 잠금을 잡지 못했다")
+            future1 = pool.submit<Unit> { calendarService.delete(owner.id!!, calendar.id!!) }
+            awaitWaitingQueries(1)
+            future2 = pool.submit<T> { purge(cutoff, ids) }
+            awaitWaitingQueries(2)
+        } finally {
+            blockerRelease.countDown()
+        }
+        blocker.get(10, TimeUnit.SECONDS)
+        val deleteResult = runCatching { future1.get(15, TimeUnit.SECONDS) }
+        val purgeResult = runCatching { future2.get(15, TimeUnit.SECONDS) }
+        return Triple(deleteResult, purgeResult, ids)
+    }
+
+    @Test
+    fun `캘린더 삭제가 중간에 멈춘 사이 자동 삭제가 돌아도 데드락이 없다`() {
+        // given, when: 일정마다 purgeExpired를 부른다 (스케줄러는 예외를 로그로 삼켜서 결과를 직접 확인한다)
+        val (deleteResult, purgeResult, ids) = raceCalendarDeleteWithPurge { cutoff, ids ->
+            ids.map { eventService.purgeExpired(it, cutoff) }
+        }
+
+        // then: 캘린더 삭제는 성공, 자동 삭제는 잠금 뒤 일정이 없어 건너뛴다 (데드락·예외 없음)
+        assertTrue(deleteResult.isSuccess, "요청1(캘린더 삭제) 실패: ${deleteResult.cause()}")
+        assertEquals(listOf(false, false), purgeResult.getOrNull(), "요청2(자동 삭제) 결과: ${purgeResult.cause()}")
+        assertFalse(calendarRepository.existsById(calendar.id!!))
+        ids.forEach { assertFalse(eventRepository.existsById(it)) }
+    }
+
+    @Test
+    fun `캘린더 삭제가 중간에 멈춘 사이 스케줄러가 돌아도 데드락이 없다`() {
+        // given, when: 스케줄러를 직접 만들어 돌린다 (테스트 설정에서는 빈이 없다)
+        // 스케줄러가 한꺼번에 FOR UPDATE로 잠그게 바뀌면 캘린더 삭제와 잠금 순서가 달라 데드락이 나고 둘 중 하나가 실패한다
+        val scheduler = EventTrashPurgeScheduler(eventService)
+        val (deleteResult, purgeResult, ids) = raceCalendarDeleteWithPurge { _, _ -> scheduler.purge() }
+
+        // then
+        assertTrue(deleteResult.isSuccess, "요청1(캘린더 삭제) 실패: ${deleteResult.cause()}")
+        assertTrue(purgeResult.isSuccess, "요청2(스케줄러) 실패: ${purgeResult.cause()}")
+        assertFalse(calendarRepository.existsById(calendar.id!!))
+        ids.forEach { assertFalse(eventRepository.existsById(it)) }
+    }
+
+    // 11/23 회차를 이 일정만 삭제해 휴지통에 넣은 반복 일정
+    private fun weeklyWithTrashedOccurrence(): EventResponse = createWeekly().also {
+        eventService.delete(owner.id!!, it.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+    }
+
+    private fun occurrenceException(eventId: Long) =
+        eventExceptionRepository.findByEventIdAndRecurrenceId(eventId, kst("2026-11-23T08:00").toInstant())
+
+    @Test
+    fun `스케줄러는 트랜잭션 밖에서도 만료된 휴지통 회차를 비운다`() {
+        // given: 11/23 회차를 휴지통에 넣고 31일 전으로 바꿔 만료시킨다 (커밋됨)
+        val event = weeklyWithTrashedOccurrence()
+        val exceptionId = requireNotNull(occurrenceException(event.id)?.id)
+        assertEquals(1, jdbcTemplate.update("update event_exceptions set deleted_at = deleted_at - interval 31 day where id = ?", exceptionId))
+
+        // when: 테스트 트랜잭션 없이 스케줄러를 돌린다
+        // (purgeExpiredOccurrence의 @Transactional이 빠지면 읽기 전용 트랜잭션의 잠금 조회가 MySQL 1792로 실패하고, 스케줄러는 로그만 남긴다)
+        EventTrashPurgeScheduler(eventService).purge()
+
+        // then: DELETED 줄은 남고 휴지통 칸과 내용이 비워진다
+        val exception = occurrenceException(event.id)
+        assertEquals(EventExceptionType.DELETED, exception?.type)
+        assertEquals(null, exception?.deletedAt)
+        assertEquals(null, exception?.deletedBy)
+    }
+
+    @Test
+    fun `회차 복원 중에 회차 영구 삭제하면 영구 삭제는 404이고 회차는 복원된다`() {
+        // given
+        val event = weeklyWithTrashedOccurrence()
+
+        // when
+        val (first, second) = race(
+            { eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00")) },
+            { eventService.deletePermanently(owner.id!!, event.id, kst("2026-11-23T08:00")) },
+        )
+
+        // then
+        assertTrue(first.isSuccess, "요청1(회차 복원) 실패: ${first.cause()}")
+        assertEquals(ErrorCode.OCCURRENCE_NOT_FOUND, (second.cause() as? BusinessException)?.errorCode, "요청2(회차 영구 삭제) 결과: ${second.cause()}")
+        assertEquals(null, occurrenceException(event.id))
+    }
+
+    @Test
+    fun `회차 영구 삭제 중에 회차 복원하면 복원은 404이고 회차는 계속 지워져 있다`() {
+        // given
+        val event = weeklyWithTrashedOccurrence()
+
+        // when
+        val (first, second) = race(
+            { eventService.deletePermanently(owner.id!!, event.id, kst("2026-11-23T08:00")) },
+            { eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00")) },
+        )
+
+        // then
+        assertTrue(first.isSuccess, "요청1(회차 영구 삭제) 실패: ${first.cause()}")
+        assertEquals(ErrorCode.OCCURRENCE_NOT_FOUND, (second.cause() as? BusinessException)?.errorCode, "요청2(회차 복원) 결과: ${second.cause()}")
+        val exception = occurrenceException(event.id)
+        assertEquals(EventExceptionType.DELETED, exception?.type)
+        assertEquals(null, exception?.deletedAt)
+    }
+
+    @Test
+    fun `일정 휴지통 이동 중에 회차를 복원하면 회차 복원은 404다`() {
+        // given
+        val event = weeklyWithTrashedOccurrence()
+
+        // when
+        val (first, second) = race(
+            { eventService.delete(owner.id!!, event.id, RecurrenceScope.ALL) },
+            { eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00")) },
+        )
+
+        // then
+        assertTrue(first.isSuccess, "요청1(휴지통 이동) 실패: ${first.cause()}")
+        assertEquals(ErrorCode.EVENT_NOT_FOUND, (second.cause() as? BusinessException)?.errorCode, "요청2(회차 복원) 결과: ${second.cause()}")
+        assertEquals(EventExceptionType.DELETED, occurrenceException(event.id)?.type)
+    }
+
+    @Test
+    fun `캘린더 삭제가 중간에 멈춘 사이 회차를 복원해도 데드락 없이 404다`() {
+        // given
+        val event = weeklyWithTrashedOccurrence()
+
+        // when
+        val (first, second) = race(
+            { calendarService.delete(owner.id!!, calendar.id!!) },
+            { eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00")) },
+        )
+
+        // then
+        assertTrue(first.isSuccess, "요청1(캘린더 삭제) 실패: ${first.cause()}")
+        assertEquals(ErrorCode.EVENT_NOT_FOUND, (second.cause() as? BusinessException)?.errorCode, "요청2(회차 복원) 결과: ${second.cause()}")
+        assertFalse(eventRepository.existsById(event.id))
     }
 }
