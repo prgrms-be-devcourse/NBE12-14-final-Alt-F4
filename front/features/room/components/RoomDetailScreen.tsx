@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { browserTimeZone } from "@/shared/lib/date";
@@ -21,8 +21,7 @@ import { RoomChatPanel } from "./RoomChatPanel";
 import { InviteLinkSection, TagInviteSection } from "./RoomInviteSections";
 
 // /rooms/[roomId]: 조율 달력, 방 정보, 참여자 채팅
-export function RoomDetailScreen() {
-  const roomId = useParams<{ roomId: string }>().roomId.toUpperCase();
+export function RoomDetailScreen({ roomId }: { roomId: string }) {
   const room = useRoom(roomId);
   const router = useRouter();
   const leaving = useRef(false);
