@@ -2,9 +2,12 @@ package com.team4.live_calendar.domain.room.service
 
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventResponse
+import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
+import com.team4.live_calendar.domain.event.entity.Event
 import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.event.service.EventService
 import com.team4.live_calendar.domain.room.dto.RoomEventRequest
+import com.team4.live_calendar.domain.room.dto.RoomEventUpdateRequest
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -56,6 +59,42 @@ class RoomEventService(
         // 확정 일정은 종일·반복이 없어서 순간끼리 바로 비교한다
         return eventRepository.findSingleOverlapping(listOf(requireNotNull(room.calendar.id)), fromAt, toAt)
             .map(EventResponse::from)
+    }
+
+    // 수정도 조율 범위 안에서만. 확정 일정은 제목·시간만 쓴다 (설명·장소·카테고리는 늘 비어 있다)
+    @Transactional
+    fun update(userId: Long, roomId: String, eventId: Long, request: RoomEventUpdateRequest): EventResponse =
+        eventService.updateWithAuthorization(
+            userId,
+            eventId,
+            EventUpdateRequest(
+                categoryId = null,
+                title = request.title,
+                description = null,
+                location = null,
+                startAt = request.startAt,
+                endAt = request.endAt,
+                version = request.version,
+            ),
+            // 일정을 잠근 다음에 실행된다
+            authorize = { event ->
+                val room = roomOf(userId, roomId, event)
+                checkInRange(room, request.startAt, request.endAt)
+            },
+        )
+
+    // 취소 = 일반 일정 삭제와 같다 (휴지통 이동, 이력·신호는 EventService가 한다)
+    @Transactional
+    fun cancel(userId: Long, roomId: String, eventId: Long) {
+        eventService.deleteWithAuthorization(userId, eventId, authorize = { event -> roomOf(userId, roomId, event) })
+    }
+
+    // 현재 참여자이고, 이 일정이 이 방 공통 캘린더의 일정이어야 한다
+    // 다른 캘린더의 일정 id를 넣어 방 API로 고치지 못하게 한다
+    private fun roomOf(userId: Long, roomId: String, event: Event): SchedulingRoom {
+        val room = roomAccess.currentMember(roomId, userId).room
+        if (event.calendar.id != room.calendar.id) throw BusinessException(ErrorCode.ROOM_EVENT_NOT_FOUND)
+        return room
     }
 
     // 조율 기간 안의 어느 날짜 범위(room.windowOn) 하나에 통째로 들어가야 한다 (방 시간대 기준)
