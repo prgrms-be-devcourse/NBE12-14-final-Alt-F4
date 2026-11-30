@@ -61,7 +61,8 @@ interface EventExceptionRepository : JpaRepository<EventException, Long> {
         """
         select new com.team4.live_calendar.domain.event.repository.ExpiredOccurrence(x.id, x.event.id)
         from EventException x
-        where x.deletedAt < :cutoff
+        where x.type = com.team4.live_calendar.domain.event.entity.EventExceptionType.DELETED
+          and x.deletedAt < :cutoff
         order by x.event.id, x.id
         """,
     )

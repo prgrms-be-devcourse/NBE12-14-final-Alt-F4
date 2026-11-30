@@ -396,6 +396,24 @@ class EventLockTest(
         eventExceptionRepository.findByEventIdAndRecurrenceId(eventId, kst("2026-11-23T08:00").toInstant())
 
     @Test
+    fun `스케줄러는 트랜잭션 밖에서도 만료된 휴지통 회차를 비운다`() {
+        // given: 11/23 회차를 휴지통에 넣고 31일 전으로 바꿔 만료시킨다 (커밋됨)
+        val event = weeklyWithTrashedOccurrence()
+        val exceptionId = requireNotNull(occurrenceException(event.id)?.id)
+        assertEquals(1, jdbcTemplate.update("update event_exceptions set deleted_at = deleted_at - interval 31 day where id = ?", exceptionId))
+
+        // when: 테스트 트랜잭션 없이 스케줄러를 돌린다
+        // (purgeExpiredOccurrence의 @Transactional이 빠지면 읽기 전용 트랜잭션의 잠금 조회가 MySQL 1792로 실패하고, 스케줄러는 로그만 남긴다)
+        EventTrashPurgeScheduler(eventService).purge()
+
+        // then: DELETED 줄은 남고 휴지통 칸과 내용이 비워진다
+        val exception = occurrenceException(event.id)
+        assertEquals(EventExceptionType.DELETED, exception?.type)
+        assertEquals(null, exception?.deletedAt)
+        assertEquals(null, exception?.deletedBy)
+    }
+
+    @Test
     fun `회차 복원 중에 회차 영구 삭제하면 영구 삭제는 404이고 회차는 복원된다`() {
         // given
         val event = weeklyWithTrashedOccurrence()
