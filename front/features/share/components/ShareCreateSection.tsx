@@ -14,11 +14,13 @@ import { createShare } from "../api";
 
 type Props = { calendarId: number; ownedCalendars: CalendarSummary[] };
 
-type FormErrors = { title?: string; calendarIds?: string };
+type FormErrors = { title?: string; calendarIds?: string; image?: string };
 
 // 공유 페이지 만들기: 내가 OWNER인 캘린더를 묶어서 등록한다 (이 캘린더는 기본으로 체크)
 export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
-  const mutation = useMutation({ mutationFn: createShare });
+  const mutation = useMutation({
+    mutationFn: ({ body, image }: { body: Parameters<typeof createShare>[0]; image?: File }) => createShare(body, image),
+  });
   const [errors, setErrors] = useState<FormErrors>({});
   const [created, setCreated] = useState<{ shareId: string; isPublic: boolean } | null>(null);
 
@@ -28,22 +30,30 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
     const form = new FormData(formElement);
     const title = String(form.get("title") ?? "").trim();
     const calendarIds = form.getAll("calendarIds").map(Number);
+    const selectedImage = form.get("image");
+    const image = selectedImage instanceof File && selectedImage.size > 0 ? selectedImage : undefined;
+    const isAllowedImage = image && ["image/jpeg", "image/png", "image/webp"].includes(image.type);
     const nextErrors: FormErrors = {
       ...(!title && { title: "제목을 입력해 주세요." }),
       ...(calendarIds.length === 0 && { calendarIds: "캘린더를 하나 이상 골라 주세요." }),
+      ...(image && !isAllowedImage && { image: "JPEG, PNG, WebP 이미지 파일만 올릴 수 있어요." }),
+      ...(image && image.size > 5 * 1024 * 1024 && { image: "이미지는 5MB 이하로 올려 주세요." }),
     };
     setErrors(nextErrors);
-    if (nextErrors.title || nextErrors.calendarIds) {
+    if (nextErrors.title || nextErrors.calendarIds || nextErrors.image) {
       mutation.reset();
       return;
     }
     const isPublic = form.get("isPublic") === "on";
     mutation.mutate(
       {
-        title,
-        content: String(form.get("content") ?? "").trim() || null,
-        calendarIds,
-        isPublic,
+        body: {
+          title,
+          content: String(form.get("content") ?? "").trim() || null,
+          calendarIds,
+          isPublic,
+        },
+        image,
       },
       {
         onSuccess: ({ shareId }) => {
@@ -57,7 +67,7 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
 
   const titleError = errors.title ?? fieldError(mutation.error, "title");
   const calendarIdsError = errors.calendarIds ?? fieldError(mutation.error, "calendarIds");
-  const commonError = mutation.isError && !titleError && !calendarIdsError ? errorMessage(mutation.error) : null;
+  const commonError = mutation.isError && !titleError && !calendarIdsError && !errors.image ? errorMessage(mutation.error) : null;
 
   return (
     <section className={`${cardClass} flex flex-col gap-3`}>
@@ -66,6 +76,18 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-3">
         <TextField label="제목" name="title" maxLength={255} error={titleError} onChange={() => setErrors((previous) => ({ ...previous, title: undefined }))} />
         <TextareaField label="소개" name="content" />
+        <label className="flex flex-col gap-1 text-[13px] font-medium text-zinc-700">
+          대표 이미지 (선택)
+          <input
+            type="file"
+            name="image"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={() => setErrors((previous) => ({ ...previous, image: undefined }))}
+            aria-describedby={errors.image ? "share-image-error" : undefined}
+          />
+          <span className="text-xs font-normal text-muted">JPEG, PNG, WebP · 최대 5MB</span>
+          {errors.image && <span id="share-image-error" className="text-sm font-normal text-red-600">{errors.image}</span>}
+        </label>
         <fieldset className="flex flex-col gap-1" aria-describedby={calendarIdsError ? "share-calendars-error" : undefined}>
           <legend className="text-[13px] font-medium text-zinc-700">묶을 캘린더</legend>
           {ownedCalendars.map((calendar) => (

@@ -22,15 +22,25 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
+import org.springframework.http.HttpMethod
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.mock.web.MockMultipartFile
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.multipart
 import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.patch
+import org.springframework.test.web.servlet.delete
+import org.springframework.web.multipart.MultipartFile
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import java.time.Instant
+import org.mockito.Mockito
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -43,6 +53,9 @@ class ShareControllerTest(
     @Autowired private val subscribeRepository: SubscribeRepository,
     @Autowired private val publicIds: PublicIds,
 ) {
+
+    @MockitoBean
+    private lateinit var shareImageStorage: com.team4.live_calendar.domain.share.service.ShareImageStorage
 
     @Test
     fun `내 캘린더 두 개를 공유하면 201을 반환하고 요청 순서대로 연결한다`() {
@@ -93,6 +106,192 @@ class ShareControllerTest(
     }
 
     @Test
+    fun `이미지가 없는 기존 JSON 생성 요청도 동작한다`() {
+        val owner = persist(User.signUp("owner-json-share@mail.com", "{bcrypt}hash", "소유자"))
+        val calendarId = createOwnedCalendar(owner, "정기 모임")
+
+        mockMvc.post("/api/v1/shares") {
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+            ))
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title":"JSON 공유","calendarIds":[$calendarId],"isPublic":true}"""
+        }.andExpect {
+            status { isCreated() }
+            jsonPath("$.shareId") { exists() }
+        }
+    }
+
+    @Test
+    fun `이미지를 포함하면 Object Key를 저장한다`() {
+        val owner = persist(User.signUp("owner-image@mail.com", "{bcrypt}hash", "소유자"))
+        val calendarId = createOwnedCalendar(owner, "정기 모임")
+        val imageKey = "share-pages/1/${java.util.UUID.randomUUID()}.png"
+        Mockito.doReturn(imageKey).`when`(shareImageStorage)
+            .upload(Mockito.anyLong(), anyMultipartFile())
+
+        val response = postShare(
+            owner,
+            listOf(calendarId),
+            image = MockMultipartFile("image", "cover.png", "image/png", PNG_BYTES),
+        ).andExpect { status { isCreated() } }
+            .andReturn().response
+
+        val shareId = readInternalShareId(response.contentAsString)
+        em.flush()
+        em.clear()
+        assertEquals(imageKey, checkNotNull(em.find(ShareInfo::class.java, shareId)).imageObjectKey)
+    }
+
+    @Test
+    fun `S3 업로드에 실패하면 공유 페이지 생성도 롤백한다`() {
+        val owner = persist(User.signUp("owner-image-fail@mail.com", "{bcrypt}hash", "소유자"))
+        val calendarId = createOwnedCalendar(owner, "정기 모임")
+        Mockito.doThrow(IllegalStateException("S3 unavailable")).`when`(shareImageStorage)
+            .upload(Mockito.anyLong(), anyMultipartFile())
+
+        postShare(
+            owner,
+            listOf(calendarId),
+            image = MockMultipartFile("image", "cover.png", "image/png", PNG_BYTES),
+        ).andExpect {
+            status { isInternalServerError() }
+        }
+
+        em.flush()
+        val shareWithoutImage = em.createQuery(
+            "select s from ShareInfo s where s.user.id = :userId order by s.id desc",
+            ShareInfo::class.java,
+        ).setParameter("userId", checkNotNull(owner.id))
+            .setMaxResults(1)
+            .singleResult
+        assertNull(shareWithoutImage.imageObjectKey)
+    }
+
+    @Test
+    fun `공유 상세 조회에 Presigned 이미지 URL을 포함한다`() {
+        val owner = persist(User.signUp("owner-image-detail@mail.com", "{bcrypt}hash", "소유자"))
+        val share = persist(ShareInfo.create(owner, "이미지 공유", null, null, isPublic = true))
+        val shareId = checkNotNull(share.id)
+        val objectKey = "share-pages/$shareId/cover.webp"
+        share.assignImageObjectKey(objectKey)
+        Mockito.doReturn("https://s3.example.test/presigned")
+            .`when`(shareImageStorage).presignedGetUrl(objectKey)
+        em.flush()
+
+        getShareDetail(owner, shareId).andExpect {
+            status { isOk() }
+            jsonPath("$.imageUrl") { value("https://s3.example.test/presigned") }
+        }
+    }
+
+    @Test
+    fun `Presigned URL 생성 실패는 내부 오류 응답으로 처리한다`() {
+        val owner = persist(User.signUp("owner-presign-fail@mail.com", "{bcrypt}hash", "소유자"))
+        val share = persist(ShareInfo.create(owner, "이미지 공유", null, null, isPublic = true))
+        val shareId = checkNotNull(share.id)
+        val objectKey = "share-pages/$shareId/cover.webp"
+        share.assignImageObjectKey(objectKey)
+        Mockito.doThrow(IllegalStateException("AWS signer error"))
+            .`when`(shareImageStorage).presignedGetUrl(objectKey)
+
+        getShareDetail(owner, shareId).andExpect {
+            status { isInternalServerError() }
+            jsonPath("$.detail") { value("서버 오류가 발생했습니다.") }
+        }
+    }
+
+    @Test
+    fun `공유 페이지 소유자는 제목 소개 공개 여부를 수정할 수 있다`() {
+        val owner = persist(User.signUp("owner-update@mail.com", "{bcrypt}hash", "소유자"))
+        val share = persist(ShareInfo.create(owner, "이전 제목", null, null, isPublic = false))
+        val shareId = checkNotNull(share.id)
+
+        mockMvc.patch("/api/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+            ))
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title":"수정 제목","content":"소개","isPublic":true}"""
+        }.andExpect { status { isNoContent() } }
+
+        em.flush()
+        em.clear()
+        val updated = checkNotNull(em.find(ShareInfo::class.java, shareId))
+        assertEquals("수정 제목", updated.title)
+        assertEquals("소개", updated.content)
+        assertTrue(updated.isPublic)
+    }
+
+    @Test
+    fun `공유 페이지 소유자는 이미지를 교체할 수 있다`() {
+        val owner = persist(User.signUp("owner-image-replace@mail.com", "{bcrypt}hash", "소유자"))
+        val share = persist(ShareInfo.create(owner, "이미지 공유", null, null, isPublic = true))
+        val shareId = checkNotNull(share.id)
+        share.assignImageObjectKey("share-pages/$shareId/old.png")
+        val newObjectKey = "share-pages/$shareId/new.png"
+        val synchronizationCount = TransactionSynchronizationManager.getSynchronizations().size
+        Mockito.doReturn(newObjectKey).`when`(shareImageStorage)
+            .upload(Mockito.anyLong(), anyMultipartFile())
+
+        mockMvc.multipart(HttpMethod.PUT, "/api/v1/shares/{shareId}/image", publicIds.share.encode(shareId)) {
+            file(MockMultipartFile("image", "new.png", "image/png", PNG_BYTES))
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+            ))
+        }.andExpect { status { isNoContent() } }
+
+        runAfterCommitCallbacksSince(synchronizationCount)
+        Mockito.verify(shareImageStorage).delete("share-pages/$shareId/old.png")
+        assertEquals(newObjectKey, checkNotNull(em.find(ShareInfo::class.java, shareId)).imageObjectKey)
+    }
+
+    @Test
+    fun `공유 페이지 소유자는 이미지를 제거할 수 있다`() {
+        val owner = persist(User.signUp("owner-image-delete@mail.com", "{bcrypt}hash", "소유자"))
+        val share = persist(ShareInfo.create(owner, "이미지 공유", null, null, isPublic = true))
+        val shareId = checkNotNull(share.id)
+        val oldObjectKey = "share-pages/$shareId/old.png"
+        share.assignImageObjectKey(oldObjectKey)
+        val synchronizationCount = TransactionSynchronizationManager.getSynchronizations().size
+
+        mockMvc.delete("/api/v1/shares/{shareId}/image", publicIds.share.encode(shareId)) {
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+            ))
+        }.andExpect { status { isNoContent() } }
+
+        runAfterCommitCallbacksSince(synchronizationCount)
+        Mockito.verify(shareImageStorage).delete(oldObjectKey)
+        assertNull(checkNotNull(em.find(ShareInfo::class.java, shareId)).imageObjectKey)
+    }
+
+    @Test
+    fun `공유 페이지 삭제 시 연결 정보와 페이지를 삭제한다`() {
+        val owner = persist(User.signUp("owner-share-delete@mail.com", "{bcrypt}hash", "소유자"))
+        val calendarId = createOwnedCalendar(owner, "연결 캘린더")
+        val created = postShare(owner, listOf(calendarId)).andReturn().response
+        val shareId = readInternalShareId(created.contentAsString)
+        val share = checkNotNull(em.find(ShareInfo::class.java, shareId))
+        val imageObjectKey = "share-pages/$shareId/cover.png"
+        share.assignImageObjectKey(imageObjectKey)
+        val synchronizationCount = TransactionSynchronizationManager.getSynchronizations().size
+
+        mockMvc.delete("/api/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+            ))
+        }.andExpect { status { isNoContent() } }
+
+        runAfterCommitCallbacksSince(synchronizationCount)
+        Mockito.verify(shareImageStorage).delete(imageObjectKey)
+        em.flush()
+        em.clear()
+        assertEquals(null, em.find(ShareInfo::class.java, shareId))
+        assertEquals(0, findConnections(shareId).size)
+    }
+
+    @Test
     fun `타인 캘린더가 포함되면 403을 반환하고 공유 페이지를 저장하지 않는다`() {
         val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "요청자"))
         val other = persist(User.signUp("other@mail.com", "{bcrypt}hash", "다른 소유자"))
@@ -119,18 +318,32 @@ class ShareControllerTest(
         user: User,
         calendarIds: List<Long>,
         isPublic: Boolean = true,
-    ) = mockMvc.post("/api/v1/shares") {
+        image: MockMultipartFile? = null,
+    ) = mockMvc.multipart("/api/v1/shares") {
+        file(
+            MockMultipartFile(
+                "request",
+                "request.json",
+                "application/json",
+                """
+                {
+                    "title": "동아리 공지",
+                    "calendarIds": [${calendarIds.joinToString()}],
+                    "isPublic": $isPublic
+                }
+                """.trimIndent().toByteArray(),
+            ),
+        )
+        if (image != null) file(image)
         with(authentication(
             UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()),
         ))
-        contentType = MediaType.APPLICATION_JSON
-        content = """
-        {
-            "title": "동아리 공지",
-            "calendarIds": [${calendarIds.joinToString()}],
-            "isPublic": $isPublic
-        }
-    """.trimIndent()
+    }
+
+    companion object {
+        private val PNG_BYTES = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        )
     }
 
     private fun createOwnedCalendar(owner: User, name: String): Long {
@@ -245,6 +458,7 @@ class ShareControllerTest(
             jsonPath("$.calendars[0].name") { value("축구") }
             jsonPath("$.calendars[1].calendarId") { value(firstId) }
             jsonPath("$.calendars[1].name") { value("야구") }
+            jsonPath("$.imageUrl") { value(null) }
         }
     }
 
@@ -276,6 +490,15 @@ class ShareControllerTest(
     private fun readInternalShareId(responseBody: String): Long {
         val shareCode = JsonPath.read<String>(responseBody, "$.shareId")
         return checkNotNull(publicIds.share.decode(shareCode))
+    }
+
+    private fun anyMultipartFile(): MultipartFile =
+        Mockito.any(MultipartFile::class.java) ?: MockMultipartFile("image", byteArrayOf())
+
+    private fun runAfterCommitCallbacksSince(previousCount: Int) {
+        TransactionSynchronizationManager.getSynchronizations()
+            .drop(previousCount)
+            .forEach { it.afterCommit() }
     }
 
     // user가 null이면 로그인하지 않은 요청
@@ -394,6 +617,7 @@ class ShareControllerTest(
             jsonPath("$[0].shareId") { value(publicIds.share.encode(checkNotNull(recent.id))) }
             jsonPath("$[0].title") { value("최근 공유") }
             jsonPath("$[0].content") { value("일정 소개") }
+            jsonPath("$[0].imageUrl") { value(null) }
             jsonPath("$[1].shareId") { value(publicIds.share.encode(checkNotNull(older.id))) }
             jsonPath("$[1].title") { value("이전 공유") }
         }

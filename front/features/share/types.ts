@@ -2,7 +2,7 @@
 // 조회 세 개(목록·상세·캘린더 미리보기)는 로그인하지 않아도 부를 수 있고, 공개 공유만 돌려준다
 // 만들기와 구독은 로그인이 필요하다
 
-// POST /api/v1/shares: 내가 OWNER인 캘린더 여러 개를 묶은 공유 페이지
+// POST /api/v1/shares: 공유 정보 JSON 파트와 선택 이미지 파일로 공유 페이지를 등록한다
 export type ShareCreateRequest = {
   title: string; // 255자 이하
   content: string | null;
@@ -12,8 +12,14 @@ export type ShareCreateRequest = {
 
 export type ShareCreateResponse = { shareId: string };
 
+export type ShareUpdateRequest = {
+  title: string;
+  content: string | null;
+  isPublic: boolean;
+};
+
 // GET /api/v1/shares?keyword=: 공개 공유 목록 (제목·설명에서 찾는다)
-export type ShareSummary = { shareId: string; title: string; content: string | null };
+export type ShareSummary = { shareId: string; title: string; content: string | null; imageUrl: string | null };
 
 // GET /api/v1/shares/{shareId}
 export type ShareDetail = ShareSummary & { calendars: Array<{ calendarId: number; name: string }> };

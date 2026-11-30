@@ -8,6 +8,7 @@ data class ShareDetailResponse(
     val shareId: String,
     val title: String,
     val content: String?,
+    val imageUrl: String?,
     val calendars: List<SharedCalendarResponse>,
 ) {
     data class SharedCalendarResponse(
@@ -19,12 +20,14 @@ data class ShareDetailResponse(
         fun from(
             share: ShareInfo,
             connections: List<ShareCalendarConnection>,
-            publicIds: PublicIds
+            publicIds: PublicIds,
+            imageUrl: String?,
         ): ShareDetailResponse =
             ShareDetailResponse(
                 shareId = publicIds.share.encode(requireNotNull(share.id)),
                 title = share.title,
                 content = share.content,
+                imageUrl = imageUrl,
                 calendars = connections.map { connection ->
                     val calendar = connection.calendar
                     SharedCalendarResponse(
