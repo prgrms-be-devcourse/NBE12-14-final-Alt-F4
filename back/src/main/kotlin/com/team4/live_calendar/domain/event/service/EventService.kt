@@ -275,7 +275,8 @@ class EventService(
         return EventResponse.from(savedEvent)
     }
 
-    // 반복 일정은 scope가 필요하다. THIS면 그 회차만, THIS_AND_FOLLOWING이면 그 회차부터, ALL이면 지난 회차까지 모두 삭제한다
+    // 반복 일정은 scope가 필요하다. THIS면 그 회차만 휴지통으로, THIS_AND_FOLLOWING이면 그 회차부터 바로 지운다
+    // ALL(첫 회차 THIS_AND_FOLLOWING 포함)과 반복 없는 일정은 일정 전체를 휴지통으로 옮긴다 (30일 안에 복원 가능)
     @Transactional
     fun delete(userId: Long, eventId: Long, scope: RecurrenceScope? = null, occurrenceStart: OffsetDateTime? = null) {
         val event = findEventForUpdate(eventId)
@@ -307,16 +308,12 @@ class EventService(
         }
 
         val beforeData = eventHistoryService.captureSnapshot(event)
-
-        // 일정을 참조하는 데이터를 먼저 지운다 (FK)
-        eventOptionRepository.deleteAllByEventId(eventId)
-        eventExceptionRepository.deleteAllByEventId(eventId)
-        roomSharedEventRepository.deleteAllByEventId(eventId)
-
-        // 실제 일정 삭제 전에 이력을 저장한다
         eventHistoryService.recordDeleted(event, userId, beforeData)
 
-        eventRepository.delete(event)
+        // 휴지통으로 옮긴다. 숨김·예외·조율방 공유는 복원 때 그대로 돌아오도록 남기고, 영구 삭제·자동 삭제 때 지운다
+        event.moveToTrash(userId, Instant.now())
+        event.markChanged()
+        eventRepository.saveAndFlush(event)
     }
 
     // 이 회차만 수정: 제목·설명·장소·시간만 바꿀 수 있다 (event_exceptions에 종일 여부·카테고리 칸이 없음)
@@ -438,17 +435,14 @@ class EventService(
         )
     }
 
-    // 이 회차만 삭제: 수정했던 회차면 DELETED로 바꾼다
+    // 이 회차만 삭제: 회차를 휴지통으로 옮긴다 (DELETED). 수정했던 회차면 바꾼 내용은 복원용으로 남긴다
     private fun deleteOccurrence(userId: Long, event: Event, occurrenceStart: OffsetDateTime?) {
         val (recurrenceId, exception) = findOccurrence(event, occurrenceStart)
         val beforeData = eventHistoryService.captureOccurrenceSnapshot(event, recurrenceId, exception)
         event.markChanged()
-        if (exception != null) {
-            exception.markDeleted()
-            eventExceptionRepository.saveAndFlush(exception)
-        } else {
-            eventExceptionRepository.saveAndFlush(EventException.create(event, recurrenceId, EventExceptionType.DELETED))
-        }
+        val trashed = exception ?: EventException.create(event, recurrenceId, EventExceptionType.DELETED)
+        trashed.moveToTrash(userId, Instant.now())
+        eventExceptionRepository.saveAndFlush(trashed)
 
         eventHistoryService.recordOccurrenceDeleted(event, userId, recurrenceId, beforeData)
     }
@@ -508,10 +502,12 @@ class EventService(
         return event
     }
 
+    // 휴지통 일정은 없는 것으로 본다
     private fun findEvent(eventId: Long): Event =
-        eventRepository.findByIdOrNull(eventId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+        eventRepository.findByIdOrNull(eventId)?.takeIf { it.deletedAt == null }
+            ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
 
-    // 수정·삭제할 일정을 잠가 읽는다 (같은 일정의 동시 요청을 차례로 처리)
+    // 수정·삭제할 일정을 잠가 읽는다 (같은 일정의 동시 요청을 차례로 처리). 휴지통 일정은 없는 것으로 본다
     // 트랜잭션의 첫 조회여야 한다. InnoDB REPEATABLE READ는 첫 일반 조회 때 읽기 기준을 정해서, 그 뒤에 잠그면 앞 요청이 넣은 줄을 못 본다
     // 일반 조회로 이미 읽은 일정은 잠금 조회도 그 옛 값을 그대로 돌려준다 (Hibernate). 그래서 findEvent 뒤에 부르면 안 된다
     // 읽기 전용 트랜잭션에서 부르면 MySQL 1792 오류. update·delete의 메서드 @Transactional을 유지한다

@@ -34,6 +34,7 @@ interface EventExceptionRepository : JpaRepository<EventException, Long> {
         join fetch x.event e
         where e.calendar.id in :calendarIds
           and x.type = com.team4.live_calendar.domain.event.entity.EventExceptionType.MODIFIED
+          and e.deletedAt is null
           and x.startAt < :to
           and x.endAt > :from
         """,

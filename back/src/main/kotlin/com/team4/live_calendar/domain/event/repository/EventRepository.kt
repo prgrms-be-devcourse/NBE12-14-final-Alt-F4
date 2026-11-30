@@ -10,12 +10,12 @@ import java.time.Instant
 
 interface EventRepository : JpaRepository<Event, Long> {
 
-    // 일정 수정·삭제: 일정 줄을 잠가 같은 일정의 동시 요청을 차례로 처리한다
+    // 일정 수정·삭제: 일정 줄을 잠가 같은 일정의 동시 요청을 차례로 처리한다. 휴지통 일정은 없는 것으로 본다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select e from Event e where e.id = :id")
+    @Query("select e from Event e where e.id = :id and e.deletedAt is null")
     fun findForUpdate(id: Long): Event?
 
-    // 캘린더 삭제: 이 캘린더의 일정 줄을 id 순으로 잠근다 (일정 수정과 같은 순서로 잠가 데드락을 막는다)
+    // 캘린더 삭제: 이 캘린더의 일정 줄을 id 순으로 잠근다 (일정 수정과 같은 순서로 잠가 데드락을 막는다). 휴지통 일정도 포함
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select e.id from Event e where e.calendar.id = :calendarId order by e.id")
     fun lockAllInCalendar(calendarId: Long): List<Long>
@@ -26,6 +26,7 @@ interface EventRepository : JpaRepository<Event, Long> {
         select e from Event e
         where e.calendar.id in :calendarIds
           and e.rrule is null
+          and e.deletedAt is null
           and e.startAt < :to
           and e.endAt > :from
         order by e.startAt, e.id
@@ -39,18 +40,19 @@ interface EventRepository : JpaRepository<Event, Long> {
         select e from Event e
         where e.calendar.id in :calendarIds
           and e.rrule is not null
+          and e.deletedAt is null
           and e.startAt < :to
           and (e.recurUntil is null or e.recurUntil > :from)
         """,
     )
     fun findRecurringCandidates(calendarIds: Collection<Long>, from: Instant, to: Instant): List<Event>
 
-    // 캘린더 삭제: 이 캘린더의 일정 (카테고리보다 먼저)
+    // 캘린더 삭제: 이 캘린더의 일정 (카테고리보다 먼저). 휴지통 일정도 포함
     @Modifying
     @Query("delete from Event e where e.calendar.id = :calendarId")
     fun deleteAllInCalendar(calendarId: Long): Int
 
-    // 카테고리 삭제: 일정은 남기고 카테고리 칸만 비운다 (반복 일정 포함)
+    // 카테고리 삭제: 일정은 남기고 카테고리 칸만 비운다 (반복 일정 포함). 휴지통 일정도 포함
     // 벌크 update라 Auditing을 거치지 않아 updated_at은 바뀌지 않는다. version은 올린다
     // (열린 수정 폼이 엉뚱한 400 대신 409를 받도록)
     @Modifying
