@@ -23,6 +23,7 @@ interface RoomSharedEventRepository : JpaRepository<RoomSharedEvent, Long> {
         join fetch e.calendar
         where m.room.id = :roomId
           and m.leftAt is null
+          and e.deletedAt is null
           and exists (
               select 1 from Subscribe sub
               where sub.user = m.user and sub.calendar = e.calendar

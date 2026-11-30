@@ -12,6 +12,7 @@ import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.dto.RecurrenceScope
+import com.team4.live_calendar.domain.event.dto.TrashedEventResponse
 import com.team4.live_calendar.domain.event.entity.Event
 import com.team4.live_calendar.domain.event.entity.EventException
 import com.team4.live_calendar.domain.event.entity.EventExceptionType
@@ -22,6 +23,7 @@ import com.team4.live_calendar.domain.event.recurrence.ViewRange
 import com.team4.live_calendar.domain.event.repository.EventExceptionRepository
 import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.event.repository.EventRepository
+import com.team4.live_calendar.domain.event.repository.ExpiredOccurrence
 import com.team4.live_calendar.domain.notification.service.EventHistoryService
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
@@ -275,7 +277,8 @@ class EventService(
         return EventResponse.from(savedEvent)
     }
 
-    // 반복 일정은 scope가 필요하다. THIS면 그 회차만, THIS_AND_FOLLOWING이면 그 회차부터, ALL이면 지난 회차까지 모두 삭제한다
+    // 반복 일정은 scope가 필요하다. THIS면 그 회차만 휴지통으로, THIS_AND_FOLLOWING이면 그 회차부터 바로 지운다
+    // ALL(첫 회차 THIS_AND_FOLLOWING 포함)과 반복 없는 일정은 일정 전체를 휴지통으로 옮긴다 (30일 안에 복원 가능)
     @Transactional
     fun delete(userId: Long, eventId: Long, scope: RecurrenceScope? = null, occurrenceStart: OffsetDateTime? = null) {
         val event = findEventForUpdate(eventId)
@@ -307,15 +310,134 @@ class EventService(
         }
 
         val beforeData = eventHistoryService.captureSnapshot(event)
+        eventHistoryService.recordDeleted(event, userId, beforeData)
 
-        // 일정을 참조하는 데이터를 먼저 지운다 (FK)
+        // 휴지통으로 옮긴다. 숨김·예외·조율방 공유는 복원 때 그대로 돌아오도록 남기고, 영구 삭제·자동 삭제 때 지운다
+        event.moveToTrash(userId, Instant.now())
+        event.markChanged()
+        eventRepository.saveAndFlush(event)
+    }
+
+    // 캘린더 휴지통 목록 (일정 + 회차, 만료 전, 최근 삭제순. 같은 시각이면 일정 먼저, 그다음 id 내림차순)
+    // 캘린더가 없거나 이용 관계·편집 권한이 없으면 404
+    fun findTrash(userId: Long, calendarId: Long): List<TrashedEventResponse> {
+        val calendar = calendarRepository.findByIdOrNull(calendarId)
+            ?: throw BusinessException(ErrorCode.CALENDAR_NOT_FOUND)
+        checkEditableOrNotFound(userId, calendar, ErrorCode.CALENDAR_NOT_FOUND)
+        val cutoff = trashCutoff()
+        val events = eventRepository.findTrashInCalendar(calendarId, cutoff)
+        val occurrences = eventExceptionRepository.findTrashedOccurrencesInCalendar(calendarId, cutoff)
+        val deleterIds = (events.mapNotNull { it.deletedBy } + occurrences.mapNotNull { it.deletedBy }).distinct()
+        val nicknames = userRepository.findAllById(deleterIds).associate { requireNotNull(it.id) to it.nickname }
+        fun deletedBy(id: Long?) = id?.let { nicknames[it]?.let { nickname -> TrashedEventResponse.DeletedBy(id, nickname) } }
+        // 두 목록 모두 deletedAt 내림차순·id 내림차순이고 sortedByDescending은 순서를 지키므로, 같은 시각이면 일정이 먼저다
+        return (
+            events.map { TrashedEventResponse.from(it, TRASH_RETENTION, deletedBy(it.deletedBy)) } +
+                occurrences.map { TrashedEventResponse.from(it, TRASH_RETENTION, deletedBy(it.deletedBy)) }
+            ).sortedByDescending { it.deletedAt }
+    }
+
+    // 휴지통에서 되돌린다. 이력·알림은 남기지 않는다. 휴지통에 없거나 만료됐거나 편집 권한이 없으면 404
+    // occurrenceStart가 없으면 일정 전체: 숨김·예외·조율방 공유는 지우지 않았으므로 그대로 돌아온다
+    // 있으면 그 회차: 시리즈 줄을 잠근 뒤 휴지통 회차인지 확인한다 (시리즈가 휴지통에 있으면 404, 시리즈를 먼저 복원)
+    // 클래스가 읽기 전용이라 메서드 @Transactional이 없으면 잠금 조회가 MySQL 1792 오류다
+    @Transactional
+    fun restore(userId: Long, eventId: Long, occurrenceStart: OffsetDateTime? = null): EventResponse {
+        if (occurrenceStart != null) return restoreOccurrence(userId, eventId, occurrenceStart)
+        val event = findTrashedForUpdate(eventId)
+        checkEditableOrNotFound(userId, event.calendar, ErrorCode.EVENT_NOT_FOUND)
+        publishEventsChanged(event, if (event.rrule != null) null else changedPeriod(event.startAt, event.endAt, event.isAllDay))
+        event.restoreFromTrash()
+        event.markChanged()
+        return EventResponse.from(eventRepository.saveAndFlush(event))
+    }
+
+    // 회차 복원: 바꿔 둔 내용이 있으면 MODIFIED로, 없으면 예외 줄을 지워 원래 회차로 돌린다. 시리즈 version +1
+    private fun restoreOccurrence(userId: Long, eventId: Long, occurrenceStart: OffsetDateTime): EventResponse {
+        val event = findEventForUpdate(eventId)
+        checkEditableOrNotFound(userId, event.calendar, ErrorCode.EVENT_NOT_FOUND)
+        val exception = findTrashedOccurrence(event, occurrenceStart)
+        publishEventsChanged(event, period = null)
+        val modified = exception.restoreFromTrash()
+        if (!modified) eventExceptionRepository.delete(exception)
+        event.markChanged()
+        val savedEvent = eventRepository.saveAndFlush(event)
+        if (modified) return EventResponse.from(savedEvent, exception)
+        val recurrenceId = exception.recurrenceId
+        return EventResponse.from(savedEvent, recurrenceId, recurrenceId.plus(Duration.between(savedEvent.startAt, savedEvent.endAt)))
+    }
+
+    // 휴지통 항목을 영구 삭제한다. 휴지통을 거치지 않은 항목은 404. 이력·알림은 남기지 않는다 (이동 때 남겼다)
+    // 일정 전체: 딸린 줄까지 지운다
+    // 회차: 예외 줄은 DELETED로 남기고(지우면 회차가 되살아난다) 휴지통 칸과 남겨 둔 내용만 비운다. version은 그대로
+    @Transactional
+    fun deletePermanently(userId: Long, eventId: Long, occurrenceStart: OffsetDateTime? = null) {
+        if (occurrenceStart != null) {
+            val event = findEventForUpdate(eventId)
+            checkEditableOrNotFound(userId, event.calendar, ErrorCode.EVENT_NOT_FOUND)
+            val exception = findTrashedOccurrence(event, occurrenceStart)
+            exception.clearTrash()
+            eventExceptionRepository.saveAndFlush(exception)
+            // 화면 일정은 그대로지만 다른 편집자의 휴지통 목록을 갱신한다
+            val recurrenceId = exception.recurrenceId
+            val end = recurrenceId.plus(Duration.between(event.startAt, event.endAt))
+            publishEventsChanged(event, changedPeriod(recurrenceId, end, event.isAllDay))
+            return
+        }
+        val event = findTrashedForUpdate(eventId)
+        checkEditableOrNotFound(userId, event.calendar, ErrorCode.EVENT_NOT_FOUND)
+        publishEventsChanged(event, if (event.rrule != null) null else changedPeriod(event.startAt, event.endAt, event.isAllDay))
+        deleteWithChildren(event)
+    }
+
+    // 만료 전 휴지통 회차 (시리즈 줄을 잠근 뒤 부른다). 아니면 404
+    private fun findTrashedOccurrence(event: Event, occurrenceStart: OffsetDateTime): EventException {
+        val exception = eventExceptionRepository.findByEventIdAndRecurrenceId(requireNotNull(event.id), occurrenceStart.toInstant())
+        val deletedAt = exception?.deletedAt
+        if (exception?.type != EventExceptionType.DELETED || deletedAt == null || deletedAt < trashCutoff()) {
+            throw BusinessException(ErrorCode.OCCURRENCE_NOT_FOUND)
+        }
+        return exception
+    }
+
+    // 자동 삭제 대상 일정 id (잠그지 않는다)
+    fun findExpiredTrashIds(cutoff: Instant): List<Long> = eventRepository.findExpiredTrashIds(cutoff)
+
+    // 만료된 휴지통 일정 하나를 딸린 줄까지 지운다. 스케줄러 빈에서 id마다 불러 호출마다 새 트랜잭션이 된다 (같은 빈 안에서 부르지 않는다)
+    // 잠근 뒤 만료 조건으로 다시 확인한다. 그사이 복원·영구 삭제·캘린더 삭제됐으면 false. 이력·신호는 없다
+    @Transactional
+    fun purgeExpired(eventId: Long, cutoff: Instant): Boolean {
+        val event = eventRepository.findExpiredForUpdate(eventId, cutoff) ?: return false
+        deleteWithChildren(event)
+        return true
+    }
+
+    // 만료 회차 정리 대상 (잠그지 않는다)
+    fun findExpiredTrashedOccurrences(cutoff: Instant): List<ExpiredOccurrence> =
+        eventExceptionRepository.findExpiredTrashedOccurrences(cutoff)
+
+    // 만료된 휴지통 회차 하나를 비운다. 줄은 DELETED로 남기고(지우면 회차가 되살아난다) 휴지통 칸과 남겨 둔 내용만 지운다
+    // 시리즈 줄을 먼저 잠그고(같은 시리즈의 회차 복원·영구 삭제와 차례), 예외를 다시 읽어 확인한다
+    // 그사이 복원·영구 삭제·"모든 일정" 변경으로 사라졌으면 false. 이력·신호는 없다 (화면 일정이 바뀌지 않음)
+    @Transactional
+    fun purgeExpiredOccurrence(exceptionId: Long, eventId: Long, cutoff: Instant): Boolean {
+        eventRepository.lockById(eventId) ?: return false
+        val exception = eventExceptionRepository.findByIdOrNull(exceptionId) ?: return false
+        val deletedAt = exception.deletedAt
+        if (exception.event.id != eventId || exception.type != EventExceptionType.DELETED || deletedAt == null || deletedAt >= cutoff) {
+            return false
+        }
+        exception.clearTrash()
+        eventExceptionRepository.saveAndFlush(exception)
+        return true
+    }
+
+    // 일정과 일정을 참조하는 줄을 지운다 (참조하는 줄 먼저, FK)
+    private fun deleteWithChildren(event: Event) {
+        val eventId = requireNotNull(event.id)
         eventOptionRepository.deleteAllByEventId(eventId)
         eventExceptionRepository.deleteAllByEventId(eventId)
         roomSharedEventRepository.deleteAllByEventId(eventId)
-
-        // 실제 일정 삭제 전에 이력을 저장한다
-        eventHistoryService.recordDeleted(event, userId, beforeData)
-
         eventRepository.delete(event)
     }
 
@@ -438,17 +560,14 @@ class EventService(
         )
     }
 
-    // 이 회차만 삭제: 수정했던 회차면 DELETED로 바꾼다
+    // 이 회차만 삭제: 회차를 휴지통으로 옮긴다 (DELETED). 수정했던 회차면 바꾼 내용은 복원용으로 남긴다
     private fun deleteOccurrence(userId: Long, event: Event, occurrenceStart: OffsetDateTime?) {
         val (recurrenceId, exception) = findOccurrence(event, occurrenceStart)
         val beforeData = eventHistoryService.captureOccurrenceSnapshot(event, recurrenceId, exception)
         event.markChanged()
-        if (exception != null) {
-            exception.markDeleted()
-            eventExceptionRepository.saveAndFlush(exception)
-        } else {
-            eventExceptionRepository.saveAndFlush(EventException.create(event, recurrenceId, EventExceptionType.DELETED))
-        }
+        val trashed = exception ?: EventException.create(event, recurrenceId, EventExceptionType.DELETED)
+        trashed.moveToTrash(userId, Instant.now())
+        eventExceptionRepository.saveAndFlush(trashed)
 
         eventHistoryService.recordOccurrenceDeleted(event, userId, recurrenceId, beforeData)
     }
@@ -508,15 +627,34 @@ class EventService(
         return event
     }
 
+    // 휴지통 일정은 없는 것으로 본다
     private fun findEvent(eventId: Long): Event =
-        eventRepository.findByIdOrNull(eventId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+        eventRepository.findByIdOrNull(eventId)?.takeIf { it.deletedAt == null }
+            ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
 
-    // 수정·삭제할 일정을 잠가 읽는다 (같은 일정의 동시 요청을 차례로 처리)
+    // 수정·삭제할 일정을 잠가 읽는다 (같은 일정의 동시 요청을 차례로 처리). 휴지통 일정은 없는 것으로 본다
     // 트랜잭션의 첫 조회여야 한다. InnoDB REPEATABLE READ는 첫 일반 조회 때 읽기 기준을 정해서, 그 뒤에 잠그면 앞 요청이 넣은 줄을 못 본다
     // 일반 조회로 이미 읽은 일정은 잠금 조회도 그 옛 값을 그대로 돌려준다 (Hibernate). 그래서 findEvent 뒤에 부르면 안 된다
     // 읽기 전용 트랜잭션에서 부르면 MySQL 1792 오류. update·delete의 메서드 @Transactional을 유지한다
     private fun findEventForUpdate(eventId: Long): Event =
         eventRepository.findForUpdate(eventId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+
+    // 복원·영구 삭제할 휴지통 일정을 잠가 읽는다 (만료 전만). 트랜잭션의 첫 조회여야 한다 (findEventForUpdate와 같은 규칙)
+    private fun findTrashedForUpdate(eventId: Long): Event =
+        eventRepository.findTrashedForUpdate(eventId, trashCutoff()) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+
+    // 이보다 먼저 휴지통에 들어간 항목은 만료 (스케줄러가 정리하기 전에도 없는 것으로 본다)
+    private fun trashCutoff(): Instant = Instant.now().minus(TRASH_RETENTION)
+
+    // 휴지통 API는 편집 권한이 없거나 이용 관계가 없으면 403 대신 404 (휴지통이 있는지 알리지 않는다)
+    private fun checkEditableOrNotFound(userId: Long, calendar: Calendar, notFound: ErrorCode) {
+        try {
+            checkEditable(userId, calendar)
+        } catch (e: BusinessException) {
+            if (e.errorCode == ErrorCode.FORBIDDEN) throw BusinessException(notFound)
+            throw e
+        }
+    }
 
     // 수정 폼을 연 뒤 다른 곳에서 먼저 바꿨으면 409 (반복 일정은 범위와 상관없이 시리즈의 version)
     private fun checkVersion(event: Event, request: EventUpdateRequest) {
@@ -629,5 +767,8 @@ class EventService(
         private val MAX_RANGE: Duration = Duration.ofDays(93)
         private val DB_MARGIN: Duration = Duration.ofDays(1)
         private val ONE_DAY: Duration = Duration.ofDays(1)
+
+        // 휴지통 보관 기간. 이보다 오래된 휴지통 항목은 만료 (스케줄러가 정리)
+        internal val TRASH_RETENTION: Duration = Duration.ofDays(30)
     }
 }

@@ -26,6 +26,7 @@ interface EventOptionRepository : JpaRepository<EventOption, Long> {
         """
         select o.event from EventOption o
         where o.subscribe.user.id = :userId and o.isVisible = false
+          and o.event.deletedAt is null
         order by o.event.startAt, o.event.id
         """,
     )

@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
-import { ComingSoon } from "@/shared/ui/ComingSoon";
+import { InviteScreen } from "@/features/room/components/InviteScreen";
 
 export const metadata: Metadata = { title: "초대 확인" };
 
-// 조율 담당: GET /api/v1/invite-links/{token}, POST .../accept (캘린더 초대 링크와 같이 쓸지 정하기)
+// 로그인 확인 전에는 AuthGuard가 로딩을 그린다 (instant 검사 제외)
+export const instant = false;
+
+// 조율방 초대 링크 확인·참여 (캘린더 초대 링크 API가 생기면 같이 쓸지 정한다)
 export default function Page() {
-  return <ComingSoon title="초대 확인" description="초대 확인·수락 화면은 준비 중이에요." />;
+  return <InviteScreen />;
 }

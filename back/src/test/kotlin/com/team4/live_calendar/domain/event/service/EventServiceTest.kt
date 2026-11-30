@@ -26,7 +26,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -387,7 +386,7 @@ class EventServiceTest(
     // ===== 삭제 =====
 
     @Test
-    fun `일정을 삭제하면 숨김 설정과 반복 예외도 함께 지워진다`() {
+    fun `일정을 삭제하면 휴지통으로 옮겨지고 숨김 설정과 반복 예외는 남는다`() {
         // given
         val created = eventService.create(owner.id!!, createRequest())
         val event = eventRepository.getReferenceById(created.id)
@@ -401,9 +400,10 @@ class EventServiceTest(
         em.clear()
 
         // then
-        assertFalse(eventRepository.existsById(created.id))
-        assertEquals(0L, count("EventOption"))
-        assertEquals(0L, count("EventException"))
+        assertTrue(eventRepository.findById(created.id).get().deletedAt != null)
+        assertEquals(1L, count("EventOption"))
+        assertEquals(1L, count("EventException"))
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.get(owner.id!!, created.id) }
     }
 
     @Test

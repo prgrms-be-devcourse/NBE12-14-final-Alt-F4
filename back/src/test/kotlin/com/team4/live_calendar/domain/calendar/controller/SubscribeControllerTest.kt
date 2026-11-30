@@ -21,6 +21,7 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.patch
 import org.springframework.http.MediaType
@@ -85,6 +86,26 @@ class SubscribeControllerTest(
         assertEquals(CalendarRole.SUBSCRIBER, updatedSubscriber?.role)
         assertEquals(false, updatedOwner?.notificationEnabled)
         assertEquals(CalendarRole.OWNER, updatedOwner?.role)
+    }
+
+    @Test
+    fun `알림을 끄면 그룹 조회의 알림 설정 칸이 꺼진다`() {
+        val subscriber = persist(User.signUp("notify-groups@mail.com", "{bcrypt}hash", "구독자"))
+        val calendarId = createSubscribedCalendar(subscriber)
+
+        mockMvc.patch("/api/v1/calendars/$calendarId/notification") {
+            with(loginAs(subscriber))
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"notificationEnabled": false}"""
+        }.andExpect { status { isNoContent() } }
+
+        mockMvc.get("/api/v1/groups") {
+            with(loginAs(subscriber))
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$[0].calendars[0].id") { value(calendarId) }
+            jsonPath("$[0].calendars[0].notificationEnabled") { value(false) }
+        }
     }
 
     @Test

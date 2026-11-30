@@ -28,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import kotlin.test.assertEquals
 
-// 내 화면 설정(표시·숨김·내 색·그룹)을 바꾸면 내 표시 이벤트만 정확히 한 번 발행되는지 본다
+// 내 화면 설정(표시·숨김·내 색·그룹·알림 설정)을 바꾸면 내 표시 이벤트만 정확히 한 번 발행되는지 본다
 @SpringBootTest
 @Transactional
 @RecordApplicationEvents
@@ -37,6 +37,7 @@ class DisplaySyncSignalTest(
     @Autowired private val calendarService: CalendarService,
     @Autowired private val categoryService: CategoryService,
     @Autowired private val calendarGroupService: CalendarGroupService,
+    @Autowired private val subscribeService: SubscribeService,
     @Autowired private val em: EntityManager,
 ) {
 
@@ -77,7 +78,7 @@ class DisplaySyncSignalTest(
     }
 
     @Test
-    fun `내 화면 설정을 바꾸는 10곳은 각각 내 표시 이벤트를 한 번만 발행하고 캘린더 신호는 없다`() {
+    fun `내 화면 설정을 바꾸는 11곳은 각각 내 표시 이벤트를 한 번만 발행하고 캘린더 신호는 없다`() {
         // 이름 to 동작
         val cases = listOf<Pair<String, () -> Unit>>(
             "일정 숨김" to { eventService.hide(me.id!!, event.id!!) },
@@ -90,6 +91,7 @@ class DisplaySyncSignalTest(
             "캘린더 그룹 옮기기" to {
                 calendarService.moveGroup(me.id!!, calendar.id!!, CalendarGroupMoveRequest(groupId = emptyGroup.id))
             },
+            "캘린더 알림 끄기" to { subscribeService.changeNotificationEnabled(me.id!!, calendar.id!!, false) },
             "캘린더 만들기" to { calendarService.create(me.id!!, CalendarCreateRequest(name = "새 캘린더")) },
             "그룹 만들기" to { calendarGroupService.create(me.id!!, CalendarGroupRequest(name = "새 그룹")) },
             "그룹 이름 바꾸기" to { calendarGroupService.rename(me.id!!, group.id!!, CalendarGroupRequest(name = "바꾼 이름")) },
@@ -140,6 +142,7 @@ class DisplaySyncSignalTest(
             calendarService.moveGroup(stranger.id!!, calendar.id!!, CalendarGroupMoveRequest(groupId = emptyGroup.id))
         }
         assertThrows<BusinessException> { calendarGroupService.rename(stranger.id!!, group.id!!, CalendarGroupRequest(name = "남의 것")) }
+        assertThrows<BusinessException> { subscribeService.changeNotificationEnabled(stranger.id!!, calendar.id!!, false) }
 
         // then
         assertEquals(emptyList(), displaySignals())

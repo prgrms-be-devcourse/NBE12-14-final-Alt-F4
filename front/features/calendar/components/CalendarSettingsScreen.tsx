@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { useRoomIdByCalendarId } from "@/features/room/hooks";
 import { ShareCreateSection } from "@/features/share/components/ShareCreateSection";
 import { errorMessage, fieldError } from "@/shared/api/errors";
+import { cn } from "@/shared/lib/cn";
 import { Button, buttonClass } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
@@ -14,9 +16,17 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { TextField } from "@/shared/ui/TextField";
 import { TimezoneCombobox } from "@/shared/ui/TimezoneCombobox";
 import { colorOf } from "../color";
-import { useCalendar, useDeleteCalendar, useGroups, useLeaveCalendar, useMoveCalendarGroup, useUpdateCalendar } from "../hooks";
+import {
+  useCalendar,
+  useChangeCalendarNotification,
+  useDeleteCalendar,
+  useGroups,
+  useLeaveCalendar,
+  useMoveCalendarGroup,
+  useUpdateCalendar,
+} from "../hooks";
 import { canEditEvents, canLeave, isOwner } from "../permissions";
-import type { CalendarDetail, CalendarGroup } from "../types";
+import type { CalendarDetail, CalendarGroup, CalendarSummary } from "../types";
 import { CategorySection } from "./CategorySection";
 
 const roleNames: Record<string, string> = {
@@ -26,7 +36,7 @@ const roleNames: Record<string, string> = {
   SUBSCRIBER: "구독",
 };
 
-// /calendars/[calendarId]/settings: 기본 정보, 내 그룹 위치, 카테고리, 공유 페이지, 삭제·나가기
+// /calendars/[calendarId]/settings: 기본 정보, 내 그룹 위치, 알림, 카테고리, 공유 페이지, 삭제·나가기
 export function CalendarSettingsScreen() {
   const calendarId = Number(useParams<{ calendarId: string }>().calendarId);
   const validId = Number.isInteger(calendarId) && calendarId > 0;
@@ -57,6 +67,7 @@ export function CalendarSettingsScreen() {
 
       <InfoSection key={calendar.data.id} calendar={calendar.data} editable={owner} />
       <GroupSection calendar={calendar.data} groups={groups.data} />
+      {summary && <NotificationSection calendar={summary} />}
       <CategorySection calendarId={calendarId} categories={summary?.categories ?? []} editable={canEditEvents(calendar.data.role)} />
       {owner && <ShareCreateSection calendarId={calendarId} ownedCalendars={ownedCalendars} />}
       <DangerSection calendar={calendar.data} />
@@ -230,18 +241,68 @@ function GroupSection({ calendar, groups }: { calendar: CalendarDetail; groups: 
   );
 }
 
-// OWNER: 캘린더 삭제(모든 사람에게서 사라짐) / SUBSCRIBER: 내 목록에서 빼기(구독 해지) / 그 밖: 안내만
+// 이 캘린더의 일정 알림을 받을지 (내 설정이라 역할과 상관없이 바꾼다). 누르자마자 반영하고 실패하면 되돌린다
+function NotificationSection({ calendar }: { calendar: CalendarSummary }) {
+  const change = useChangeCalendarNotification();
+  const enabled = calendar.notificationEnabled;
+  return (
+    <section className={`${cardClass} flex flex-col gap-2`}>
+      <div className="flex items-center gap-4">
+        <div className="flex flex-1 flex-col gap-1">
+          <h2 id="calendar-notification" className="text-base font-semibold">
+            알림
+          </h2>
+          <p className="text-xs text-muted">이 캘린더의 일정이 바뀌면 알림을 받아요.</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          aria-labelledby="calendar-notification"
+          onClick={() => change.mutate({ id: calendar.id, enabled: !enabled })}
+          className={cn(
+            "flex h-7 w-[46px] shrink-0 items-center rounded-full p-[3px] outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-brand/30",
+            enabled ? "justify-end bg-brand" : "justify-start bg-zinc-300",
+          )}
+        >
+          <span aria-hidden className="h-[22px] w-[22px] rounded-full bg-white shadow-sm" />
+        </button>
+      </div>
+      {change.isError && (
+        <p role="alert" className="text-sm text-red-600">
+          {errorMessage(change.error)}
+        </p>
+      )}
+    </section>
+  );
+}
+
+// OWNER: 캘린더 삭제(모든 사람에게서 사라짐) / SUBSCRIBER: 내 목록에서 빼기(구독 해지) / 조율방 캘린더·그 밖: 안내만
 function DangerSection({ calendar }: { calendar: CalendarDetail }) {
   const router = useRouter();
   const remove = useDeleteCalendar();
   const leave = useLeaveCalendar();
+  const rooms = useRoomIdByCalendarId();
   const [confirming, setConfirming] = useState(false);
   const owner = isOwner(calendar.role);
 
+  // 방 목록이 오기 전에 그리면 안내 문구가 바뀌며 깜빡인다
+  if (!owner && !canLeave(calendar.role) && !rooms.ready) return null;
+
   if (!owner && !canLeave(calendar.role)) {
+    const roomId = rooms.map.get(calendar.id);
     return (
       <p className={`${cardClass} text-sm text-zinc-600`}>
-        {calendar.role === "VIEWER" ? "조율방에서 나가면 목록에서 빠져요." : "이 캘린더는 지금 내 목록에서 뺄 수 없어요."}
+        {roomId ? (
+          <>
+            조율방에서 나가면 목록에서 빠져요.{" "}
+            <Link href={`/rooms/${encodeURIComponent(roomId)}`} className="font-semibold text-brand hover:underline">
+              방으로 가기
+            </Link>
+          </>
+        ) : (
+          "이 캘린더는 지금 내 목록에서 뺄 수 없어요."
+        )}
       </p>
     );
   }

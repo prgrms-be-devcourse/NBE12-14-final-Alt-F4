@@ -3,12 +3,26 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "@/shared/api/errors";
 import { browserTimeZone } from "@/shared/lib/date";
-import { createEvent, deleteEvent, fetchEvent, fetchEvents, updateEvent } from "./api";
+import {
+  createEvent,
+  deleteEvent,
+  deleteEventPermanently,
+  fetchEvent,
+  fetchEvents,
+  fetchHiddenEvents,
+  fetchTrash,
+  hideEvent,
+  restoreEvent,
+  showEvent,
+  updateEvent,
+} from "./api";
 
 export const eventQueryKeys = {
   all: ["event"] as const,
   range: (from: string, to: string) => ["event", "range", from, to] as const,
   detail: (id: number) => ["event", "detail", id] as const,
+  hidden: ["event", "hidden"] as const, // ["event", …] 아래라 일정이 바뀌면(표시 신호 포함) 같이 다시 조회된다
+  trash: (calendarId: number) => ["event", "trash", calendarId] as const, // 일정 삭제·복원 뒤와 실시간 신호(EVENTS_CHANGED)로 같이 다시 조회된다
 };
 
 // 화면에 보이는 기간의 일정 (반복 일정은 서버가 회차로 펼쳐 준다)
@@ -60,10 +74,54 @@ export function useUpdateEvent() {
   });
 }
 
+export function useHiddenEvents() {
+  return useQuery({ queryKey: eventQueryKeys.hidden, queryFn: fetchHiddenEvents });
+}
+
+// 숨기기·다시 보이기 뒤에는 기간 목록과 숨긴 일정 목록을 다시 조회한다
+export function useHideEvent() {
+  const invalidate = useInvalidateEvents();
+  return useMutation({ mutationFn: hideEvent, onSuccess: invalidate });
+}
+
+export function useShowEvent() {
+  const invalidate = useInvalidateEvents();
+  return useMutation({ mutationFn: showEvent, onSuccess: invalidate });
+}
+
 export function useDeleteEvent() {
   const invalidate = useInvalidateEvents();
   return useMutation({
     mutationFn: deleteEvent,
+    onSuccess: invalidate,
+    onError: (error) => {
+      if (isGoneError(error)) void invalidate();
+    },
+  });
+}
+
+// 캘린더 휴지통. 편집 권한이 있는 캘린더만 부른다 (없으면 서버가 404)
+export function useTrash(calendarId: number) {
+  return useQuery({ queryKey: eventQueryKeys.trash(calendarId), queryFn: () => fetchTrash(calendarId) });
+}
+
+// 복원·영구 삭제: 성공하면 휴지통과 달력을 다시 조회한다
+// 404(다른 사람이 먼저 복원·영구 삭제, 30일 지남, 회차의 시리즈가 휴지통에 있음)도 다시 조회해 목록을 맞춘다
+export function useRestoreEvent() {
+  const invalidate = useInvalidateEvents();
+  return useMutation({
+    mutationFn: restoreEvent,
+    onSuccess: invalidate,
+    onError: (error) => {
+      if (isGoneError(error)) void invalidate();
+    },
+  });
+}
+
+export function useDeleteEventPermanently() {
+  const invalidate = useInvalidateEvents();
+  return useMutation({
+    mutationFn: deleteEventPermanently,
     onSuccess: invalidate,
     onError: (error) => {
       if (isGoneError(error)) void invalidate();

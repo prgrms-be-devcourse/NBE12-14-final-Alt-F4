@@ -501,12 +501,77 @@ class ShareControllerTest(
             .forEach { it.afterCommit() }
     }
 
-    private fun getShareDetail(user: User, shareId: Long) =
+    // user가 null이면 로그인하지 않은 요청
+    private fun getShareDetail(user: User?, shareId: Long) =
         mockMvc.get("/api/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
-            with(authentication(
-                UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()),
-            ))
+            if (user != null) {
+                with(authentication(
+                    UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()),
+                ))
+            }
         }
+
+    @Test
+    fun `로그인하지 않아도 공개 공유 목록과 상세를 조회한다`() {
+        val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
+        val calendarId = createOwnedCalendar(owner, "야구")
+        val response = postShare(owner, listOf(calendarId))
+            .andExpect { status { isCreated() } }
+            .andReturn().response
+        val shareId = readInternalShareId(response.contentAsString)
+        persist(ShareInfo.create(owner, "비공개 일정", null, null, isPublic = false))
+
+        getShareList(null).andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(1) }
+            jsonPath("$[0].title") { value("동아리 공지") }
+        }
+        getShareDetail(null, shareId).andExpect {
+            status { isOk() }
+            jsonPath("$.calendars[0].calendarId") { value(calendarId) }
+        }
+    }
+
+    @Test
+    fun `로그인하지 않으면 비공개 공유 상세는 404를 반환한다`() {
+        val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
+        val calendarId = createOwnedCalendar(owner, "비공개 캘린더")
+        val response = postShare(owner, listOf(calendarId), isPublic = false)
+            .andExpect { status { isCreated() } }
+            .andReturn().response
+        val shareId = readInternalShareId(response.contentAsString)
+
+        getShareDetail(null, shareId).andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("SHARE_NOT_FOUND") }
+        }
+    }
+
+    @Test
+    fun `로그인하지 않으면 공유를 만들거나 구독할 수 없다`() {
+        val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
+        val calendarId = createOwnedCalendar(owner, "야구")
+        val response = postShare(owner, listOf(calendarId))
+            .andExpect { status { isCreated() } }
+            .andReturn().response
+        val shareCode = JsonPath.read<String>(response.contentAsString, "$.shareId")
+
+        mockMvc.post("/api/v1/shares") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title": "동아리 공지", "calendarIds": [$calendarId], "isPublic": true}"""
+        }.andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("UNAUTHORIZED") }
+        }
+
+        mockMvc.post("/api/v1/shares/{shareId}/subscriptions", shareCode) {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"groupName": "운동", "calendarIds": [$calendarId]}"""
+        }.andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("UNAUTHORIZED") }
+        }
+    }
 
     @Test
     fun `잘못된 공유 코드는 상세 조회와 구독 등록에서 404를 반환한다`() {
@@ -641,11 +706,14 @@ class ShareControllerTest(
         }
     }
 
-    private fun getShareList(user: User, keyword: String? = null, tag: String? = null) =
+    // user가 null이면 로그인하지 않은 요청
+    private fun getShareList(user: User?, keyword: String? = null, tag: String? = null) =
         mockMvc.get("/api/v1/shares") {
-            with(authentication(
-                UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()),
-            ))
+            if (user != null) {
+                with(authentication(
+                    UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()),
+                ))
+            }
             keyword?.let { param("keyword", it) }
             tag?.let { param("tag", it) }
         }
