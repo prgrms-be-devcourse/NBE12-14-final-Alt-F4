@@ -2,6 +2,7 @@
 
 import { TZDate } from "@date-fns/tz";
 import { addDays, format, isSameDay } from "date-fns";
+import { EyeOff } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { colorOf } from "@/features/calendar/color";
 import { canEditEvents } from "@/features/calendar/permissions";
@@ -12,7 +13,7 @@ import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Modal } from "@/shared/ui/Modal";
 import { Spinner } from "@/shared/ui/Spinner";
-import { isConflictError, isGoneError, useCreateEvent, useDeleteEvent, useEvent, useUpdateEvent } from "../hooks";
+import { isConflictError, isGoneError, useCreateEvent, useDeleteEvent, useEvent, useHideEvent, useUpdateEvent } from "../hooks";
 import { eventToValues, newEventValues } from "../lib/eventForm";
 import { describeRepeat, hasCount, parseRrule } from "../lib/recurrence";
 import type { EventUpdateBody } from "../types";
@@ -282,10 +283,14 @@ function EventDetailDialog({
   const category = calendar?.categories.find((item) => item.id === event.categoryId);
   const canEdit = canEditEvents(calendar?.role);
   const isRecurring = event.rrule !== null;
-  // 반복 일정은 수정·삭제 전에 범위를 고른다. 반복이 아니면 삭제는 확인 창으로 묻는다
+  // 반복 일정은 수정·삭제 전에 범위를 고른다. 삭제는 범위를 고른 뒤(반복이 아니면 바로) 확인 창으로 묻는다
+  // 휴지통으로 가는 삭제: 반복 없음·모든 일정·이 일정만 (이후는 첫 회차일 때만)
   const [choosing, setChoosing] = useState<"edit" | "delete" | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState<{ scope?: RecurrenceScope } | null>(null);
   const deletion = useDeleteEvent();
+  // 내 화면에서만 숨기기: 역할과 상관없이 누구나 (반복 일정은 시리즈 전체)
+  const [confirmingHide, setConfirmingHide] = useState(false);
+  const hiding = useHideEvent();
   const [myTimeZone] = useState(browserTimeZone);
 
   function remove(scope?: RecurrenceScope) {
@@ -316,19 +321,42 @@ function EventDetailDialog({
         {event.description && <Row label="설명">{event.description}</Row>}
       </dl>
 
-      {deletion.isError && !confirmingDelete && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
-          {errorMessage(deletion.error)}
-        </p>
+      {choosing === null && (
+        <div className="mt-5 flex items-center gap-2 border-t border-line pt-3">
+          <Button variant="ghost" size="sm" onClick={() => setConfirmingHide(true)} disabled={deletion.isPending}>
+            <EyeOff className="h-4 w-4" aria-hidden />
+            내 화면에서 숨기기
+          </Button>
+          <div className="flex-1" />
+          {canEdit && (
+            <>
+              <Button variant="danger" onClick={() => (isRecurring ? setChoosing("delete") : setConfirmingDelete({}))} disabled={deletion.isPending}>
+                삭제
+              </Button>
+              <Button onClick={() => (isRecurring ? setChoosing("edit") : onEdit())}>수정</Button>
+            </>
+          )}
+        </div>
       )}
 
-      {canEdit && choosing === null && (
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="danger" onClick={() => (isRecurring ? setChoosing("delete") : setConfirmingDelete(true))} disabled={deletion.isPending}>
-            삭제
-          </Button>
-          <Button onClick={() => (isRecurring ? setChoosing("edit") : onEdit())}>수정</Button>
-        </div>
+      {confirmingHide && (
+        <ConfirmDialog
+          title="이 일정을 숨길까요?"
+          message={
+            <>
+              내 화면에서만 숨겨요. 다른 사람에게는 그대로 보여요. 설정의 숨긴 일정에서 다시 볼 수 있어요.
+              {isRecurring && <span className="mt-2 block rounded-lg bg-field px-3 py-2">반복 일정은 모든 회차가 숨겨져요.</span>}
+            </>
+          }
+          confirmLabel="숨기기"
+          pending={hiding.isPending}
+          error={hiding.isError ? errorMessage(hiding.error) : null}
+          onConfirm={() => hiding.mutate(event.id, { onSuccess: onClose })}
+          onClose={() => {
+            hiding.reset();
+            setConfirmingHide(false);
+          }}
+        />
       )}
 
       {choosing && (
@@ -339,7 +367,7 @@ function EventDetailDialog({
               key={scope}
               variant="secondary"
               disabled={deletion.isPending}
-              onClick={() => (choosing === "edit" ? onEdit(scope) : remove(scope))}
+              onClick={() => (choosing === "edit" ? onEdit(scope) : setConfirmingDelete({ scope }))}
             >
               {scopeLabels[scope]}
             </Button>
@@ -352,21 +380,36 @@ function EventDetailDialog({
 
       {confirmingDelete && (
         <ConfirmDialog
-          title="일정 삭제"
-          message={`'${event.title}' 일정을 삭제할까요?`}
+          {...deleteConfirmText(confirmingDelete.scope, event.title)}
           confirmLabel="삭제"
           danger
           pending={deletion.isPending}
           error={deletion.isError ? errorMessage(deletion.error) : null}
-          onConfirm={() => remove()}
+          onConfirm={() => remove(confirmingDelete.scope)}
           onClose={() => {
             deletion.reset();
-            setConfirmingDelete(false);
+            setConfirmingDelete(null);
           }}
         />
       )}
     </Modal>
   );
+}
+
+// 삭제 확인 창의 제목·문구 (휴지통에 들어가는지 알린다)
+function deleteConfirmText(scope: RecurrenceScope | undefined, title: string): { title: string; message: string } {
+  switch (scope) {
+    case "THIS":
+      return { title: "이 일정만 삭제", message: "이 회차를 삭제할까요? 삭제한 회차는 30일 동안 휴지통에서 되돌릴 수 있어요." };
+    case "THIS_AND_FOLLOWING":
+      // 프론트는 첫 회차인지 모르므로 문구로 알린다
+      return {
+        title: "이 일정과 이후 삭제",
+        message: "이 회차부터는 휴지통에 들어가지 않고 바로 지워져요. 첫 회차를 고르면 모든 일정 삭제와 같아 휴지통으로 옮겨져요. 삭제할까요?",
+      };
+    default:
+      return { title: "일정 삭제", message: `'${title}' 일정을 삭제할까요? 삭제한 일정은 30일 동안 휴지통에서 되돌릴 수 있어요.` };
+  }
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -379,7 +422,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // 종일: UTC 날짜 그대로(끝은 하루 뺌) / 시간: 브라우저 시간대
-export function periodText(event: EventItem): string {
+export function periodText(event: Pick<EventItem, "isAllDay" | "startAt" | "endAt">): string {
   if (event.isAllDay) {
     const start = new Date(event.startAt);
     const first = new Date(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());

@@ -1,5 +1,6 @@
 "use client";
 
+import { Eye, EyeOff } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
@@ -8,7 +9,7 @@ import { cardClass } from "@/shared/ui/card";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { fieldBaseClass } from "@/shared/ui/fields";
 import { colorOf, DEFAULT_COLOR } from "../color";
-import { useCreateCategory, useDeleteCategory, useUpdateCategory } from "../hooks";
+import { useChangeCategoryVisibility, useCreateCategory, useDeleteCategory, useUpdateCategory } from "../hooks";
 import type { CategorySummary } from "../types";
 
 type Props = { calendarId: number; categories: CategorySummary[]; editable: boolean };
@@ -16,6 +17,7 @@ type Props = { calendarId: number; categories: CategorySummary[]; editable: bool
 const nameInputClass = cn(fieldBaseClass, "h-9 min-w-0 flex-1 border-transparent");
 
 // 캘린더의 카테고리 (이 캘린더를 쓰는 모든 사람이 같은 카테고리를 본다). 편집은 OWNER·EDITOR
+// 숨기기(눈 아이콘)는 내 화면에만 적용되어 편집 권한이 없어도 쓸 수 있다
 export function CategorySection({ calendarId, categories, editable }: Props) {
   const create = useCreateCategory();
   const [nameError, setNameError] = useState<string | null>(null);
@@ -37,7 +39,10 @@ export function CategorySection({ calendarId, categories, editable }: Props) {
 
   return (
     <section className={`${cardClass} flex flex-col gap-3`}>
-      <h2 className="text-base font-semibold">카테고리</h2>
+      <div className="flex flex-col gap-1">
+        <h2 className="text-base font-semibold">카테고리</h2>
+        {categories.length > 0 && <p className="text-xs text-muted">눈 아이콘으로 그 카테고리 일정을 내 화면에서만 숨겨요.</p>}
+      </div>
       {categories.length === 0 && <p className="text-sm text-muted">카테고리가 없어요.</p>}
       <ul className="flex flex-col gap-1">
         {categories.map((category) => (
@@ -75,6 +80,7 @@ function CategoryRow({ category, editable }: { category: CategorySummary; editab
   const [nameError, setNameError] = useState<string | null>(null);
   const update = useUpdateCategory();
   const remove = useDeleteCategory();
+  const visibility = useChangeCategoryVisibility();
   // 수정을 끝내면 "수정" 버튼으로 포커스를 돌려준다
   const returnFocus = useRef(false);
 
@@ -138,8 +144,22 @@ function CategoryRow({ category, editable }: { category: CategorySummary; editab
   return (
     <li className="flex flex-col">
       <div className="flex items-center gap-2 rounded-md px-1 py-1 hover:bg-zinc-50">
-        <span className="h-3 w-3 rounded-full" style={{ backgroundColor: colorOf(category.color) }} />
-        <span className="flex-1 text-sm">{category.name}</span>
+        <span className={cn("h-3 w-3 rounded-full", !category.isVisible && "opacity-35")} style={{ backgroundColor: colorOf(category.color) }} />
+        <span className={cn("flex-1 text-sm", !category.isVisible && "text-zinc-400")}>{category.name}</span>
+        {!category.isVisible && <span className="text-xs text-muted">숨김</span>}
+        <button
+          type="button"
+          aria-pressed={!category.isVisible}
+          aria-label={`${category.name} 숨기기`}
+          title={category.isVisible ? "내 화면에서 숨기기" : "다시 보이기"}
+          onClick={() => visibility.mutate({ id: category.id, isVisible: !category.isVisible })}
+          className={cn(
+            "flex h-8 w-8 items-center justify-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30",
+            category.isVisible ? "text-zinc-500 hover:bg-zinc-100" : "bg-brand-soft text-brand-ink",
+          )}
+        >
+          {category.isVisible ? <Eye className="h-4 w-4" aria-hidden /> : <EyeOff className="h-4 w-4" aria-hidden />}
+        </button>
         {editable && (
           <>
             <Button
@@ -160,6 +180,11 @@ function CategoryRow({ category, editable }: { category: CategorySummary; editab
           </>
         )}
       </div>
+      {visibility.isError && (
+        <p role="alert" className="px-1 text-xs text-red-600">
+          {errorMessage(visibility.error)}
+        </p>
+      )}
       {confirming && (
         <ConfirmDialog
           title="카테고리 삭제"

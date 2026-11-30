@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { eventQueryKeys } from "@/features/event/hooks";
 import {
   changeCalendarDisplay,
+  changeCalendarNotification,
+  changeCategoryVisibility,
   createCalendar,
   createCategory,
   createGroup,
@@ -18,7 +20,7 @@ import {
   updateCalendar,
   updateCategory,
 } from "./api";
-import type { CalendarGroup } from "./types";
+import type { CalendarGroup, CalendarSummary } from "./types";
 
 export const calendarQueryKeys = {
   groups: ["calendar", "groups"] as const,
@@ -60,24 +62,26 @@ export const useMoveCalendarGroup = () => useCalendarMutation(moveCalendarGroup,
 export const useDeleteCalendar = () => useCalendarMutation(deleteCalendar, { events: true });
 export const useLeaveCalendar = () => useCalendarMutation(leaveCalendar, { events: true });
 
-const displayMutationKey = ["calendar", "display"] as const;
+// 내 화면 설정(캘린더 표시·카테고리 숨기기·알림)을 바꾸는 요청의 키 앞부분
+// 앞부분이 같아서 isMutating({ mutationKey: displayMutationKey })가 세 종류를 함께 센다 (실시간 동기화도 이 값으로 기다린다)
+export const displayMutationKey = ["calendar", "display"] as const;
 
-// 사이드바 체크박스: 누르자마자 목록에 반영하고(끈 캘린더의 일정은 화면에서 바로 빠진다), 실패하면 되돌린다
-// 끝나면 목록과 일정을 다시 불러온다 (서버가 끈 캘린더의 일정을 빼고 주므로, 다시 켜면 일정을 새로 받아야 한다)
+type CalendarUpdate = (calendar: CalendarSummary) => CalendarSummary;
+
+// 내 화면 설정: 누르자마자 그룹 목록에 반영하고, 실패하면 되돌린다
+// 끝나면 목록과 일정을 다시 불러온다 (서버가 끈 캘린더·숨긴 카테고리의 일정을 빼고 주므로, 다시 켜면 일정을 새로 받아야 한다)
 // 여러 번 빠르게 누르면 마지막 요청이 끝났을 때만 다시 불러온다 (중간 응답으로 체크가 깜빡이지 않게)
-export function useChangeCalendarDisplay() {
+function useMyDisplayMutation<TArgs>(name: string, mutationFn: (args: TArgs) => Promise<void>, apply: (args: TArgs) => CalendarUpdate) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationKey: displayMutationKey,
-    mutationFn: changeCalendarDisplay,
-    onMutate: async ({ id, isVisible }) => {
+    mutationKey: [...displayMutationKey, name],
+    mutationFn,
+    onMutate: async (args: TArgs) => {
       await queryClient.cancelQueries({ queryKey: calendarQueryKeys.groups });
       const previous = queryClient.getQueryData<CalendarGroup[]>(calendarQueryKeys.groups);
+      const update = apply(args);
       queryClient.setQueryData<CalendarGroup[]>(calendarQueryKeys.groups, (groups) =>
-        groups?.map((group) => ({
-          ...group,
-          calendars: group.calendars.map((calendar) => (calendar.id === id ? { ...calendar, isVisible } : calendar)),
-        })),
+        groups?.map((group) => ({ ...group, calendars: group.calendars.map(update) })),
       );
       return { previous };
     },
@@ -91,6 +95,25 @@ export function useChangeCalendarDisplay() {
     },
   });
 }
+
+// 사이드바 체크박스 (끈 캘린더의 일정은 화면에서 바로 빠진다)
+export const useChangeCalendarDisplay = () =>
+  useMyDisplayMutation("calendar", changeCalendarDisplay, ({ id, isVisible }) => (calendar) =>
+    calendar.id === id ? { ...calendar, isVisible } : calendar,
+  );
+
+// 카테고리 숨기기 (캘린더 설정의 카테고리 줄)
+export const useChangeCategoryVisibility = () =>
+  useMyDisplayMutation("category", changeCategoryVisibility, ({ id, isVisible }) => (calendar) => ({
+    ...calendar,
+    categories: calendar.categories.map((category) => (category.id === id ? { ...category, isVisible } : category)),
+  }));
+
+// 캘린더 알림 켜고 끄기 (캘린더 설정)
+export const useChangeCalendarNotification = () =>
+  useMyDisplayMutation("notification", changeCalendarNotification, ({ id, enabled }) => (calendar) =>
+    calendar.id === id ? { ...calendar, notificationEnabled: enabled } : calendar,
+  );
 
 export const useCreateCategory = () => useCalendarMutation(createCategory);
 export const useUpdateCategory = () => useCalendarMutation(updateCategory);

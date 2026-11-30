@@ -1,7 +1,8 @@
 // GET /api/v1/groups 응답: 내 그룹 → 그 그룹에 둔 내 캘린더 → 캘린더의 카테고리
 export type CalendarRole = "OWNER" | "EDITOR" | "VIEWER" | "SUBSCRIBER";
 
-export type CategorySummary = { id: number; name: string; color: string | null };
+// isVisible: 내 화면에 이 카테고리 일정을 보일지 (내가 숨겼으면 false, 서버가 그 일정을 빼고 준다)
+export type CategorySummary = { id: number; name: string; color: string | null; isVisible: boolean };
 
 export type CalendarSummary = {
   id: number; // 캘린더 ID (일정 API의 calendarId)
@@ -10,6 +11,7 @@ export type CalendarSummary = {
   role: CalendarRole;
   isVisible: boolean; // 내 화면에 보일지 (사이드바 체크박스). 끈 캘린더의 일정은 서버가 빼고 준다
   myColor: string | null; // 내가 정한 색 (없으면 null)
+  notificationEnabled: boolean; // 이 캘린더의 일정 알림을 받을지 (기본 true)
   categories: CategorySummary[];
 };
 

@@ -9,6 +9,7 @@ export type RoomSummary = {
   dailyStartTime: string; // HH:mm(:ss)
   dailyEndTime: string;
   timezone: string;
+  calendarId: number; // 확정 일정이 들어가는 공통 캘린더 (내 사이드바에도 보인다)
   isOwner: boolean;
 };
 
@@ -20,7 +21,6 @@ export type RoomMember = {
 };
 
 export type RoomDetail = RoomSummary & {
-  calendarId: number; // 확정 일정이 들어가는 공통 캘린더 (내 사이드바에도 보인다)
   ownerTag: string;
   members: RoomMember[];
   createdAt: string;
@@ -34,4 +34,62 @@ export type RoomCreateRequest = {
   dailyEndTime: string;
   timezone: string;
   groupId: number; // 공통 캘린더를 넣을 내 그룹
+};
+
+// ===== 초대 =====
+
+// 태그로 찾은 회원 (닉네임을 보고 맞는 사람인지 확인한 뒤 초대한다)
+export type UserTag = { tag: string; nickname: string };
+
+// 지정 초대. id는 숫자 그대로, roomId는 방 코드
+export type RoomInvitation = {
+  id: number;
+  roomId: string;
+  roomName: string;
+  inviterNickname: string;
+  status: "PENDING" | "ACCEPTED" | "DECLINED";
+  createdAt: string;
+};
+
+// 초대 링크 발급 결과. token 원문은 이 응답에서만 볼 수 있다 (서버에는 해시만 있다)
+export type InviteLink = { token: string; createdAt: string };
+
+// 초대 링크 확인 (참여 전이라 참여자·공유 일정은 없다). alreadyMember면 "방으로 이동"
+export type InvitePreview = {
+  roomId: string;
+  name: string;
+  ownerNickname: string;
+  startDate: string; // yyyy-MM-dd
+  endDate: string;
+  dailyStartTime: string; // HH:mm:ss
+  dailyEndTime: string;
+  timezone: string;
+  alreadyMember: boolean;
+};
+
+// 링크 수락·지정 초대 수락 결과: 이 방으로 이동한다
+export type RoomJoinResponse = { roomId: string };
+
+// ===== 공유 일정 =====
+
+// TIME_ONLY: 시간만 / CALENDAR_NAME_AND_TIME: 캘린더 이름도
+export type SharedEventDisplayMode = "TIME_ONLY" | "CALENDAR_NAME_AND_TIME";
+
+// 공유한 본인에게 돌려주는 응답 (공유, 표시 방식 변경)
+export type MySharedEvent = { id: number; eventId: number; displayMode: SharedEventDisplayMode };
+
+// 방의 공유 일정 한 줄. 반복 일정은 조율 기간 안 회차마다 같은 id로 여러 줄이 온다
+// 다른 참여자의 줄에는 제목·eventId가 없다 (화면에서 숨기는 게 아니라 응답에 없다)
+export type SharedEvent = {
+  id: number; // 공유 id (일정 id 아님). 표시 방식 변경·공유 빼기에 쓴다
+  tag: string; // 공유한 회원의 태그 (방 상세 members[].tag와 같다)
+  nickname: string;
+  isMine: boolean;
+  displayMode: SharedEventDisplayMode;
+  calendarName: string | null; // CALENDAR_NAME_AND_TIME일 때만
+  title: string | null; // 내 공유만
+  eventId: number | null; // 내 공유만
+  startAt: string;
+  endAt: string;
+  isAllDay: boolean;
 };

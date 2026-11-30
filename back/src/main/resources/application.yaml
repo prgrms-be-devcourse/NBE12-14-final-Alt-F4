@@ -1,6 +1,10 @@
 spring:
   application:
     name: live-calendar
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   profiles:
     default: local
   jpa:
@@ -34,6 +38,14 @@ jwt:
   issuer: live-calendar
   access-token-expiry: 30m
   refresh-token-expiry: 14d
+
+cloud:
+  aws:
+    s3:
+      region: ap-northeast-2
+      bucket: team04-s3-alt-f4
+      presigned-url-expiration: 3600
+      # Default Credentials Provider uses the EC2 role in production and the local AWS credential chain in development.
 
 app:
   sqids:

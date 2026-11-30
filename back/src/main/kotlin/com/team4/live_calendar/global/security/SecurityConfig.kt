@@ -51,6 +51,11 @@ class SecurityConfig(
                 // WebSocket 연결 입구: 브라우저는 여기에 토큰 헤더를 못 붙여서, 인증은 STOMP CONNECT에서 한다
                 authorize("/ws", permitAll)
 
+                // 공개 캘린더 둘러보기: 로그인하지 않아도 본다 (공개 공유만 돌려준다. 공유 만들기·구독은 로그인 필요)
+                authorize(HttpMethod.GET, "/api/v1/shares", permitAll)
+                authorize(HttpMethod.GET, "/api/v1/shares/*", permitAll)
+                authorize(HttpMethod.GET, "/api/v1/shares/*/calendars/*", permitAll)
+
                 authorize(anyRequest, authenticated)
             }
 

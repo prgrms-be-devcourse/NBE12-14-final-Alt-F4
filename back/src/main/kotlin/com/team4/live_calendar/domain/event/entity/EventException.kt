@@ -21,6 +21,8 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener
 import java.time.Instant
 
 // 반복 일정의 특정 회차 예외 (삭제 또는 수정). recurrenceId는 원래 회차의 시작 일시
+// 휴지통: "이 일정만" 삭제한 회차는 DELETED + deletedAt·deletedBy. 바꿔 둔 내용은 복원용으로 남긴다
+// deletedAt이 null인 DELETED는 휴지통에 없는 지운 회차 (V9 전 줄, 영구 삭제한 회차)
 @Entity
 @EntityListeners(AuditingEntityListener::class)
 @Table(
@@ -83,6 +85,16 @@ class EventException protected constructor(
     var endAt: Instant? = endAt
         protected set
 
+    // 휴지통으로 옮긴 시각. null이면 휴지통에 없음
+    @Column(name = "deleted_at")
+    var deletedAt: Instant? = null
+        protected set
+
+    // 휴지통으로 옮긴 회원 id (FK 없음)
+    @Column(name = "deleted_by")
+    var deletedBy: Long? = null
+        protected set
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     lateinit var createdAt: Instant
@@ -103,9 +115,26 @@ class EventException protected constructor(
         this.endAt = endAt
     }
 
-    // 이 회차만 삭제: 바뀐 내용은 비운다
-    fun markDeleted() {
+    // 이 회차만 삭제: 휴지통으로 옮긴다. 바꿔 둔 내용은 복원용으로 그대로 둔다
+    fun moveToTrash(userId: Long, now: Instant) {
         this.type = EventExceptionType.DELETED
+        this.deletedAt = now
+        this.deletedBy = userId
+    }
+
+    // 휴지통에서 되돌린다. 바꿔 둔 내용이 있으면 MODIFIED로 돌리고 true, 없으면 false (서비스가 줄을 지워 원래 회차로 돌린다)
+    fun restoreFromTrash(): Boolean {
+        if (startAt == null) return false
+        this.type = EventExceptionType.MODIFIED
+        this.deletedAt = null
+        this.deletedBy = null
+        return true
+    }
+
+    // 영구 삭제·만료: 휴지통 칸과 남겨 둔 내용을 비운다. DELETED는 그대로라 회차는 계속 지워진 상태다
+    fun clearTrash() {
+        this.deletedAt = null
+        this.deletedBy = null
         this.title = null
         this.description = null
         this.location = null

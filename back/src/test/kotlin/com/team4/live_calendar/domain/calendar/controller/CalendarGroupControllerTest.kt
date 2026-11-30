@@ -271,6 +271,22 @@ class CalendarGroupControllerTest(
     }
 
     @Test
+    fun `그룹 조회의 캘린더에 알림 설정 칸이 나오고 처음에는 켜져 있다`() {
+        // given
+        val calendar = persist(Calendar.create("야구", null, "#FF0000", "Asia/Seoul"))
+        persist(Subscribe.create(me, persist(CalendarGroup.create(me, "운동", 0)), calendar, CalendarRole.OWNER, null))
+
+        // when
+        val result = mockMvc.get("/api/v1/groups") { with(loginAs(me)) }
+
+        // then
+        result.andExpect {
+            status { isOk() }
+            jsonPath("$[0].calendars[0].notificationEnabled") { value(true) }
+        }
+    }
+
+    @Test
     fun `그룹 조회의 카테고리에 isVisible 칸이 그 이름 그대로 나온다`() {
         // given
         val calendar = persist(Calendar.create("야구", null, "#FF0000", "Asia/Seoul"))

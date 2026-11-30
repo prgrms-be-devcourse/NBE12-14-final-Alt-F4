@@ -12,10 +12,12 @@ import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.share.repository.ShareCalendarConnectionRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
+import com.team4.live_calendar.global.websocket.DisplayChangedEvent
 import com.team4.live_calendar.domain.user.entity.User
 import jakarta.persistence.EntityManager
 import jakarta.persistence.LockModeType
 import org.hibernate.exception.ConstraintViolationException
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
@@ -32,6 +34,7 @@ class SubscribeService(
     private val shareCalendarConnectionRepository: ShareCalendarConnectionRepository,
     private val calendarGroupService: CalendarGroupService,
     private val entityManager: EntityManager,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     @Transactional
     fun subscribe(userId: Long, groupId: Long, calendarId: Long): Long {
@@ -80,10 +83,12 @@ class SubscribeService(
         subscribeRepository.delete(subscription)
     }
 
+    // 알림 켜고 끄기도 내 화면 설정이라 내 다른 기기에 표시 신호를 보낸다 (그룹 조회의 notificationEnabled가 바뀐다)
     @Transactional
     fun changeNotificationEnabled(userId: Long, calendarId: Long, enabled: Boolean) {
         val subscription = subscribeRepository.findForUpdate(userId, calendarId)
             ?: throw BusinessException(ErrorCode.SUBSCRIPTION_NOT_FOUND)
+        eventPublisher.publishEvent(DisplayChangedEvent(userId))
         subscription.changeNotificationEnabled(enabled)
     }
 

@@ -11,6 +11,7 @@ import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -59,13 +60,13 @@ class RoomControllerTest(
 
     private fun roomJson(
         startDate: String = "2026-11-24",
-        endDate: String = "2026-11-28",
+        endDate: String? = "2026-11-28",
         dailyStartTime: String = "09:00",
         dailyEndTime: String = "18:00",
         timezone: String = "Asia/Seoul",
         groupId: Long? = ownerGroup.id,
     ) = """
-        {"name": "친구 모임", "startDate": "$startDate", "endDate": "$endDate",
+        {"name": "친구 모임", "startDate": "$startDate", ${endDate?.let { "\"endDate\": \"$it\"," } ?: ""}
          "dailyStartTime": "$dailyStartTime", "dailyEndTime": "$dailyEndTime", "timezone": "$timezone",
          "groupId": $groupId}
     """
@@ -171,6 +172,23 @@ class RoomControllerTest(
         result.andExpect {
             status { isBadRequest() }
             jsonPath("$.code") { value("INVALID_ROOM_PERIOD") }
+        }
+    }
+
+    @Test
+    fun `끝 날짜를 보내지 않으면 끝 없는 방으로 만들어진다`() {
+        // when
+        val result = mockMvc.post("/api/v1/rooms") {
+            with(loginAs(owner))
+            contentType = MediaType.APPLICATION_JSON
+            content = roomJson(endDate = null)
+        }
+
+        // then
+        result.andExpect {
+            status { isCreated() }
+            jsonPath("$.startDate") { value("2026-11-24") }
+            jsonPath("$.endDate") { value(nullValue()) }
         }
     }
 

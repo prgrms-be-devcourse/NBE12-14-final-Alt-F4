@@ -9,32 +9,40 @@ import com.team4.live_calendar.domain.share.dto.ShareCalendarPreviewResponse
 import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
 import com.team4.live_calendar.domain.share.dto.ShareDetailResponse
 import com.team4.live_calendar.domain.share.dto.ShareSummaryResponse
+import com.team4.live_calendar.domain.share.dto.ShareUpdateRequest
 import com.team4.live_calendar.domain.share.entity.ShareCalendarConnection
 import com.team4.live_calendar.domain.share.entity.ShareInfo
 import com.team4.live_calendar.domain.share.repository.ShareCalendarConnectionRepository
 import com.team4.live_calendar.domain.share.repository.ShareInfoRepository
+import com.team4.live_calendar.domain.share.repository.ShareTagConnectionRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
+import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.web.multipart.MultipartFile
 import java.time.OffsetDateTime
 
 @Service
 class ShareService(
     private val shareInfoRepository: ShareInfoRepository,
     private val shareCalendarConnectionRepository: ShareCalendarConnectionRepository,
+    private val shareTagConnectionRepository: ShareTagConnectionRepository,
     private val subscribeRepository: SubscribeRepository,
     private val calendarRepository: CalendarRepository,
     private val userRepository: UserRepository,
     private val publicIds: PublicIds,
     private val eventService: EventService,
     private val eventCategoryRepository: EventCategoryRepository,
+    private val shareImageStorage: ShareImageStorage,
 ) {
     @Transactional
-    fun create(userId: Long, request: ShareCreateRequest): Long {
+    fun create(userId: Long, request: ShareCreateRequest, image: MultipartFile? = null): Long {
         val calendarIds = request.calendarIds.distinct()
         if (calendarIds.isEmpty()) {
             throw BusinessException(ErrorCode.INVALID_INPUT)
@@ -59,6 +67,12 @@ class ShareService(
             ),
         )
 
+        if (image != null) {
+            val objectKey = shareImageStorage.upload(checkNotNull(share.id), image)
+            share.assignImageObjectKey(objectKey)
+            registerImageCompensation(objectKey)
+        }
+
         val connections = calendarIds.mapIndexed { index, calendarId ->
             ShareCalendarConnection.create(
                 share = share,
@@ -71,6 +85,40 @@ class ShareService(
         return checkNotNull(share.id)
     }
 
+    @Transactional
+    fun update(userId: Long, shareId: Long, request: ShareUpdateRequest) {
+        val share = findOwnedShare(userId, shareId)
+        share.update(request.title, request.content, request.isPublic)
+    }
+
+    @Transactional
+    fun replaceImage(userId: Long, shareId: Long, image: MultipartFile) {
+        val share = findOwnedShare(userId, shareId)
+        val previousObjectKey = share.imageObjectKey
+        val newObjectKey = shareImageStorage.upload(shareId, image)
+        share.assignImageObjectKey(newObjectKey)
+        registerImageCompensation(newObjectKey)
+        previousObjectKey?.takeIf { it != newObjectKey }?.let(::deleteImageAfterCommit)
+    }
+
+    @Transactional
+    fun deleteImage(userId: Long, shareId: Long) {
+        val share = findOwnedShare(userId, shareId)
+        val previousObjectKey = share.imageObjectKey
+        share.assignImageObjectKey(null)
+        previousObjectKey?.let(::deleteImageAfterCommit)
+    }
+
+    @Transactional
+    fun delete(userId: Long, shareId: Long) {
+        val share = findOwnedShare(userId, shareId)
+        val imageObjectKey = share.imageObjectKey
+        shareCalendarConnectionRepository.deleteAllByShareId(shareId)
+        shareTagConnectionRepository.deleteAllByShareId(shareId)
+        shareInfoRepository.deleteById(shareId)
+        imageObjectKey?.let(::deleteImageAfterCommit)
+    }
+
     @Transactional(readOnly = true)
     fun getDetail(shareId: Long): ShareDetailResponse {
         val share = shareInfoRepository.findByIdOrNull(shareId)
@@ -78,7 +126,12 @@ class ShareService(
             ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
 
         val connections = shareCalendarConnectionRepository.findAllWithCalendarByShareId(shareId)
-        return ShareDetailResponse.from(share, connections, publicIds)
+        return ShareDetailResponse.from(
+            share,
+            connections,
+            publicIds,
+            share.imageObjectKey?.let(shareImageStorage::presignedGetUrl),
+        )
     }
 
     @Transactional(readOnly = true)
@@ -128,6 +181,47 @@ class ShareService(
         return shareInfoRepository.searchPublicShares(
             keyword = normalizedKeyword,
             tag = normalizedTag,
-        ).map { share -> ShareSummaryResponse.from(share, publicIds) }
+        ).map { share ->
+            ShareSummaryResponse.from(share, publicIds, share.imageObjectKey?.let(shareImageStorage::presignedGetUrl))
+        }
+    }
+
+    private fun registerImageCompensation(objectKey: String) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return
+        TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+            override fun afterCompletion(status: Int) {
+                if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                    deleteImageSafely(objectKey, "transaction rollback")
+                }
+            }
+        })
+    }
+
+    private fun deleteImageAfterCommit(objectKey: String) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deleteImageSafely(objectKey, "completed database update")
+            return
+        }
+        TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+            override fun afterCommit() {
+                deleteImageSafely(objectKey, "completed database update")
+            }
+        })
+    }
+
+    private fun deleteImageSafely(objectKey: String, reason: String) {
+        runCatching { shareImageStorage.delete(objectKey) }
+            .onFailure { logger.error("Failed to delete S3 share image after {}: {}", reason, objectKey, it) }
+    }
+
+    private fun findOwnedShare(userId: Long, shareId: Long): ShareInfo {
+        val share = shareInfoRepository.findByIdOrNull(shareId)
+            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
+        if (share.user.id != userId) throw BusinessException(ErrorCode.FORBIDDEN)
+        return share
+    }
+
+    companion object {
+        private val logger = LoggerFactory.getLogger(ShareService::class.java)
     }
 }
