@@ -15,6 +15,23 @@ interface EventRepository : JpaRepository<Event, Long> {
     @Query("select e from Event e where e.id = :id and e.deletedAt is null")
     fun findForUpdate(id: Long): Event?
 
+    // 휴지통 복원·영구 삭제: 만료 전(deletedAt >= cutoff) 휴지통 일정만 잠가 읽는다
+    // is not null은 읽기 쉽게 둔 중복이다 (SQL에서 NULL >= ?는 거짓)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e from Event e where e.id = :id and e.deletedAt is not null and e.deletedAt >= :cutoff")
+    fun findTrashedForUpdate(id: Long, cutoff: Instant): Event?
+
+    // 캘린더 휴지통 목록: 만료 전 일정, 최근 삭제순
+    @Query(
+        """
+        select e from Event e
+        where e.calendar.id = :calendarId
+          and e.deletedAt >= :cutoff
+        order by e.deletedAt desc, e.id desc
+        """,
+    )
+    fun findTrashInCalendar(calendarId: Long, cutoff: Instant): List<Event>
+
     // 캘린더 삭제: 이 캘린더의 일정 줄을 id 순으로 잠근다 (일정 수정과 같은 순서로 잠가 데드락을 막는다). 휴지통 일정도 포함
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select e.id from Event e where e.calendar.id = :calendarId order by e.id")

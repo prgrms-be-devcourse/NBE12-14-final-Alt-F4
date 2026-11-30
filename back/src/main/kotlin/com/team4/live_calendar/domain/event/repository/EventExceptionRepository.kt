@@ -41,6 +41,21 @@ interface EventExceptionRepository : JpaRepository<EventException, Long> {
     )
     fun findModifiedOverlapping(calendarIds: Collection<Long>, from: Instant, to: Instant): List<EventException>
 
+    // 캘린더 휴지통 목록의 회차: 휴지통에 없는 시리즈의 만료 전 휴지통 회차, 최근 삭제순
+    // 시리즈가 휴지통에 있으면 빼고 시리즈를 먼저 복원하게 한다 (복원하면 다시 나온다)
+    @Query(
+        """
+        select x from EventException x
+        join fetch x.event e
+        where e.calendar.id = :calendarId
+          and e.deletedAt is null
+          and x.type = com.team4.live_calendar.domain.event.entity.EventExceptionType.DELETED
+          and x.deletedAt >= :cutoff
+        order by x.deletedAt desc, x.id desc
+        """,
+    )
+    fun findTrashedOccurrencesInCalendar(calendarId: Long, cutoff: Instant): List<EventException>
+
     // 캘린더 삭제: 이 캘린더 일정의 회차 예외
     @Modifying
     @Query("delete from EventException x where x.event.id in (select e.id from Event e where e.calendar.id = :calendarId)")

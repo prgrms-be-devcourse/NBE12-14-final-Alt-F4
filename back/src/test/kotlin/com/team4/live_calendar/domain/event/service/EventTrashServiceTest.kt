@@ -8,8 +8,13 @@ import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.dto.RecurrenceScope
+import com.team4.live_calendar.domain.calendar.service.CalendarService
+import com.team4.live_calendar.domain.category.entity.EventCategory
+import com.team4.live_calendar.domain.category.service.CategoryService
 import com.team4.live_calendar.domain.event.entity.Event
+import com.team4.live_calendar.domain.event.entity.EventException
 import com.team4.live_calendar.domain.event.entity.EventExceptionType.DELETED
+import com.team4.live_calendar.domain.event.entity.EventExceptionType.MODIFIED
 import com.team4.live_calendar.domain.event.entity.EventOption
 import com.team4.live_calendar.domain.event.repository.EventExceptionRepository
 import com.team4.live_calendar.domain.event.repository.EventOptionRepository
@@ -27,12 +32,17 @@ import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.websocket.CalendarChangedEvent
+import com.team4.live_calendar.global.websocket.SyncType
 import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.event.ApplicationEvents
+import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.time.LocalTime
@@ -44,6 +54,7 @@ import kotlin.test.assertTrue
 
 @SpringBootTest
 @Transactional
+@RecordApplicationEvents
 class EventTrashServiceTest(
     @Autowired private val eventService: EventService,
     @Autowired private val eventRepository: EventRepository,
@@ -53,11 +64,19 @@ class EventTrashServiceTest(
     @Autowired private val roomSharedEventService: RoomSharedEventService,
     @Autowired private val eventHistoryRepository: EventHistoryRepository,
     @Autowired private val publicIds: PublicIds,
+    @Autowired private val calendarService: CalendarService,
+    @Autowired private val categoryService: CategoryService,
+    @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val em: EntityManager,
 ) {
 
+    @Autowired
+    lateinit var events: ApplicationEvents
+
     private lateinit var owner: User
     private lateinit var editor: User
+    private lateinit var viewer: User
+    private lateinit var stranger: User
     private lateinit var calendar: Calendar
     private lateinit var ownerSubscribe: Subscribe
     private lateinit var room: SchedulingRoom
@@ -70,6 +89,9 @@ class EventTrashServiceTest(
         calendar = persist(Calendar.create("팀 캘린더", null, null))
         ownerSubscribe = subscribe(owner, calendar, CalendarRole.OWNER)
         subscribe(editor, calendar, CalendarRole.EDITOR)
+        viewer = persist(User.signUp("trash-viewer@mail.com", "{bcrypt}hash", "조회자"))
+        subscribe(viewer, calendar, CalendarRole.VIEWER)
+        stranger = persist(User.signUp("trash-stranger@mail.com", "{bcrypt}hash", "남"))
         val roomCalendar = persist(Calendar.create("조율방 공통", null, null, "Asia/Seoul"))
         room = persist(
             SchedulingRoom.create(
@@ -150,6 +172,30 @@ class EventTrashServiceTest(
         clear()
         exceptionOf(eventId, occurrence)
     }
+
+    // 휴지통에 넣은 시각을 31일 전으로 바꿔 만료시킨다 (테스트 트랜잭션 안이라 JdbcTemplate도 같은 트랜잭션)
+    private fun expire(id: Long) {
+        em.flush()
+        assertEquals(1, jdbcTemplate.update("update events set deleted_at = deleted_at - interval 31 day where id = ?", id))
+        em.clear()
+    }
+
+    // 회차는 예외 줄의 id로 바꾼다 (event_id·recurrence_id로 찾으면 시간대 차이로 0줄이 바뀌고 오류도 나지 않는다)
+    private fun expireOccurrence(eventId: Long, occurrence: OffsetDateTime) {
+        em.flush()
+        val id = requireNotNull(exceptionOf(eventId, occurrence)?.id)
+        assertEquals(1, jdbcTemplate.update("update event_exceptions set deleted_at = deleted_at - interval 31 day where id = ?", id))
+        em.clear()
+    }
+
+    private fun trashIds(userId: Long = owner.id!!) = eventService.findTrash(userId, calendar.id!!).map { it.id }
+
+    // 숨김·예외·조율방 공유 줄 수
+    private fun childCounts(id: Long) = listOf(
+        eventOptionRepository.findAll().count { it.event.id == id },
+        eventExceptionRepository.findAll().count { it.event.id == id },
+        roomSharedEventRepository.findAllByEventId(id).size,
+    )
 
     private fun moveOccurrence(event: EventResponse, occurrence: String, start: String, end: String, version: Long) =
         eventService.update(
@@ -365,5 +411,433 @@ class EventTrashServiceTest(
         assertErrorCode(ErrorCode.EVENT_NOT_FOUND) {
             roomSharedEventService.share(owner.id!!, roomCode(), SharedEventCreateRequest(listOf(other.id)))
         }
+    }
+
+    // ===== 목록 =====
+
+    @Test
+    fun `휴지통 목록은 최근 삭제순이고 만료·다른 캘린더 일정은 빠지며 지운 사람 닉네임이 나온다`() {
+        // given
+        val first = createSingle("먼저 지움")
+        val second = createSingle("나중에 지움")
+        val expired = createSingle("만료")
+        val otherCalendar = persist(Calendar.create("다른 캘린더", null, null))
+        subscribe(owner, otherCalendar, CalendarRole.OWNER)
+        val other = eventService.create(
+            owner.id!!,
+            EventCreateRequest(otherCalendar.id!!, null, "다른 캘린더 일정", null, null, startAt = kst("2026-11-18T14:00"), endAt = kst("2026-11-18T15:00")),
+        )
+        eventService.delete(owner.id!!, expired.id)
+        expire(expired.id)
+        eventService.delete(owner.id!!, first.id)
+        Thread.sleep(5)
+        eventService.delete(editor.id!!, second.id)
+        eventService.delete(owner.id!!, other.id)
+        em.flush()
+        em.clear()
+
+        // when
+        val result = eventService.findTrash(owner.id!!, calendar.id!!)
+
+        // then
+        assertEquals(listOf(second.id, first.id), result.map { it.id })
+        assertEquals("편집자", result.first().deletedBy?.nickname)
+        assertEquals(editor.id, result.first().deletedBy?.id)
+        assertEquals(calendar.id, result.first().calendarId)
+        assertNotNull(result.first().deletedAt)
+    }
+
+    @Test
+    fun `휴지통 목록은 지운 시각이 같으면 일정이 먼저이고 그다음 id 내림차순이다`() {
+        // given: 일정 둘과 회차 하나를 지운 뒤 지운 시각을 똑같이 맞춘다 (DB 값끼리 복사해 시간대 차이를 피한다)
+        val first = createSingle("먼저 만듦")
+        val second = createSingle("나중에 만듦")
+        val weekly = createWeekly()
+        eventService.delete(owner.id!!, weekly.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, first.id)
+        eventService.delete(owner.id!!, second.id)
+        em.flush()
+        val exceptionId = requireNotNull(exceptionOf(weekly.id, kst("2026-11-23T08:00"))?.id)
+        assertEquals(
+            1,
+            jdbcTemplate.update(
+                "update events set deleted_at = (select d from (select deleted_at d from events where id = ?) t) where id = ?",
+                first.id, second.id,
+            ),
+        )
+        assertEquals(
+            1,
+            jdbcTemplate.update(
+                "update event_exceptions set deleted_at = (select deleted_at from events where id = ?) where id = ?",
+                first.id, exceptionId,
+            ),
+        )
+        em.clear()
+
+        // when
+        val result = eventService.findTrash(owner.id!!, calendar.id!!)
+
+        // then
+        assertEquals(1, result.map { it.deletedAt }.distinct().size)
+        assertEquals(
+            listOf("EVENT" to second.id, "EVENT" to first.id, "OCCURRENCE" to weekly.id),
+            result.map { it.kind.name to it.id },
+        )
+    }
+
+    @Test
+    fun `VIEWER·이용 관계 없음·없는 캘린더의 휴지통 목록은 404다`() {
+        assertErrorCode(ErrorCode.CALENDAR_NOT_FOUND) { eventService.findTrash(viewer.id!!, calendar.id!!) }
+        assertErrorCode(ErrorCode.CALENDAR_NOT_FOUND) { eventService.findTrash(stranger.id!!, calendar.id!!) }
+        assertErrorCode(ErrorCode.CALENDAR_NOT_FOUND) { eventService.findTrash(owner.id!!, Long.MAX_VALUE) }
+    }
+
+    // ===== 복원 =====
+
+    @Test
+    fun `복원하면 일정·예외·숨김·조율방 공유가 그대로 돌아오고 version이 오르며 신호를 보낸다`() {
+        // given
+        val event = createWeekly()
+        attachChildren(event, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.ALL)
+        em.flush()
+        em.clear()
+        val signalsBefore = events.stream(CalendarChangedEvent::class.java).count()
+
+        // when
+        val response = eventService.restore(owner.id!!, event.id)
+
+        // then
+        assertEquals(3, response.version)
+        val saved = reload(event.id)
+        assertNull(saved.deletedAt)
+        assertNull(saved.deletedBy)
+        assertEquals(listOf(1, 1, 1), childCounts(event.id))
+        assertTrue(eventService.findHidden(owner.id!!).any { it.id == event.id })
+        assertEquals(setOf(event.id), roomIds().toSet())
+        // 시리즈가 휴지통에 있는 동안 빠졌던 휴지통 회차가 목록에 다시 나온다
+        assertEquals(listOf("OCCURRENCE"), eventService.findTrash(owner.id!!, calendar.id!!).map { it.kind.name })
+        val signals = events.stream(CalendarChangedEvent::class.java).toList()
+        assertEquals(signalsBefore + 1, signals.size.toLong())
+        assertEquals(SyncType.EVENTS_CHANGED, signals.last().type)
+        assertNull(signals.last().from) // 반복 일정은 전체 기간
+        assertEquals(3, eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size) // 생성·회차 삭제·휴지통 이동뿐
+    }
+
+    @Test
+    fun `휴지통에 없거나 만료됐거나 편집 권한이 없으면 복원은 404다`() {
+        // given
+        val live = createSingle()
+        val expired = createSingle("만료")
+        val trashed = createSingle("휴지통")
+        eventService.delete(owner.id!!, expired.id)
+        expire(expired.id)
+        eventService.delete(owner.id!!, trashed.id)
+
+        // when, then
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.restore(owner.id!!, live.id) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.restore(owner.id!!, expired.id) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.restore(viewer.id!!, trashed.id) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.restore(stranger.id!!, trashed.id) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.restore(owner.id!!, Long.MAX_VALUE) }
+        assertNotNull(reload(trashed.id).deletedAt)
+    }
+
+    // ===== 회차 목록·복원·영구 삭제 =====
+
+    @Test
+    fun `휴지통 목록에 일정과 회차가 최근 삭제순으로 함께 나오고 회차는 바꾼 내용 또는 원래 회차로 보인다`() {
+        // given
+        val single = createSingle()
+        val weekly = createWeekly()
+        moveOccurrence(weekly, "2026-11-30T08:00", "2026-12-01T10:00", "2026-12-01T11:00", 0)
+        eventService.delete(owner.id!!, weekly.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        Thread.sleep(5)
+        eventService.delete(owner.id!!, single.id)
+        Thread.sleep(5)
+        eventService.delete(editor.id!!, weekly.id, RecurrenceScope.THIS, kst("2026-11-30T08:00"))
+        em.flush()
+        em.clear()
+
+        // when
+        val result = eventService.findTrash(owner.id!!, calendar.id!!)
+
+        // then
+        assertEquals(
+            listOf("OCCURRENCE", "EVENT", "OCCURRENCE"),
+            result.map { it.kind.name },
+        )
+        val (modified, event, plain) = result
+        assertEquals(kst("2026-11-30T08:00").toInstant(), modified.occurrenceStart)
+        assertEquals("바꾼 회차", modified.title)
+        assertEquals(kst("2026-12-01T10:00").toInstant(), modified.startAt)
+        assertEquals("편집자", modified.deletedBy?.nickname)
+        assertEquals(single.id, event.id)
+        assertNull(event.occurrenceStart)
+        assertEquals("주간 회의", plain.title)
+        assertEquals(kst("2026-11-23T08:00").toInstant(), plain.startAt)
+        assertEquals(kst("2026-11-23T09:00").toInstant(), plain.endAt)
+        assertEquals("FREQ=WEEKLY;BYDAY=MO", plain.rrule)
+        assertEquals(plain.deletedAt.plus(EventService.TRASH_RETENTION), plain.expiresAt)
+    }
+
+    @Test
+    fun `기존 DELETED 줄·만료된 회차·휴지통 시리즈의 회차는 목록에 안 나온다`() {
+        // given
+        val old = createWeekly()
+        persist(
+            EventException.create(
+                eventRepository.getReferenceById(old.id), kst("2026-11-23T08:00").toInstant(), DELETED,
+            ),
+        )
+        val expired = createWeekly()
+        eventService.delete(owner.id!!, expired.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        expireOccurrence(expired.id, kst("2026-11-23T08:00"))
+        val series = createWeekly()
+        eventService.delete(owner.id!!, series.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, series.id, RecurrenceScope.ALL)
+
+        // when
+        val result = eventService.findTrash(owner.id!!, calendar.id!!)
+
+        // then: 시리즈 일정 한 줄만
+        assertEquals(listOf("EVENT" to series.id), result.map { it.kind.name to it.id })
+    }
+
+    @Test
+    fun `그냥 회차를 복원하면 예외 줄이 사라지고 원래 회차가 다시 보이며 version이 오르고 신호를 보낸다`() {
+        // given
+        val event = createWeekly()
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        em.flush()
+        em.clear()
+        val signalsBefore = events.stream(CalendarChangedEvent::class.java).count()
+
+        // when
+        val response = eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00"))
+
+        // then
+        assertEquals(2, response.version)
+        assertEquals(kst("2026-11-23T08:00").toInstant(), response.startAt)
+        assertEquals(kst("2026-11-23T08:00").toInstant(), response.occurrenceStart)
+        assertNull(reloadException(event.id, kst("2026-11-23T08:00")))
+        assertEquals(listOf("2026-11-15T23:00:00Z", "2026-11-22T23:00:00Z", "2026-11-29T23:00:00Z"), rangeStarts())
+        assertTrue(trashIds().isEmpty())
+        val signals = events.stream(CalendarChangedEvent::class.java).toList()
+        assertEquals(signalsBefore + 1, signals.size.toLong())
+        assertNull(signals.last().from)
+        assertEquals(2, eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size) // 생성·회차 삭제뿐
+    }
+
+    @Test
+    fun `바꿔 둔 회차를 복원하면 MODIFIED로 돌아가 바꾼 내용으로 보인다`() {
+        // given
+        val event = createWeekly()
+        moveOccurrence(event, "2026-11-23T08:00", "2026-11-25T10:00", "2026-11-25T11:00", 0)
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        em.flush()
+        em.clear()
+
+        // when
+        val response = eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00"))
+
+        // then
+        assertEquals("바꾼 회차", response.title)
+        assertEquals(kst("2026-11-25T10:00").toInstant(), response.startAt)
+        assertEquals(kst("2026-11-23T08:00").toInstant(), response.occurrenceStart)
+        assertEquals(3, response.version)
+        val exception = assertNotNull(reloadException(event.id, kst("2026-11-23T08:00")))
+        assertEquals(MODIFIED, exception.type)
+        assertNull(exception.deletedAt)
+        assertNull(exception.deletedBy)
+        assertEquals(listOf("2026-11-15T23:00:00Z", "2026-11-25T01:00:00Z", "2026-11-29T23:00:00Z"), rangeStarts())
+    }
+
+    @Test
+    fun `복원한 회차는 다시 수정하고 다시 휴지통에 넣을 수 있다`() {
+        // given: 그냥 회차와 바꿔 둔 회차를 지웠다가 복원
+        val event = createWeekly()
+        moveOccurrence(event, "2026-11-30T08:00", "2026-12-01T10:00", "2026-12-01T11:00", 0)
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-30T08:00"))
+        eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00"))
+        val restored = eventService.restore(owner.id!!, event.id, kst("2026-11-30T08:00"))
+
+        // when
+        moveOccurrence(event, "2026-11-30T08:00", "2026-12-02T10:00", "2026-12-02T11:00", restored.version)
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-30T08:00"))
+
+        // then
+        em.flush()
+        em.clear()
+        val trash = eventService.findTrash(owner.id!!, calendar.id!!)
+        assertEquals(setOf(kst("2026-11-23T08:00").toInstant(), kst("2026-11-30T08:00").toInstant()), trash.mapNotNull { it.occurrenceStart }.toSet())
+        assertEquals(kst("2026-12-02T10:00").toInstant(), trash.single { it.occurrenceStart == kst("2026-11-30T08:00").toInstant() }.startAt)
+        assertEquals(listOf("2026-11-15T23:00:00Z"), rangeStarts())
+    }
+
+    @Test
+    fun `휴지통 회차가 아니거나 만료됐거나 시리즈가 휴지통이거나 편집 권한이 없으면 회차 복원은 404다`() {
+        // given
+        val event = createWeekly()
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-30T08:00"))
+        expireOccurrence(event.id, kst("2026-11-30T08:00"))
+        val series = createWeekly()
+        eventService.delete(owner.id!!, series.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, series.id, RecurrenceScope.ALL)
+
+        // when, then
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { eventService.restore(owner.id!!, event.id, kst("2026-11-16T08:00")) }
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { eventService.restore(owner.id!!, event.id, kst("2026-11-30T08:00")) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.restore(owner.id!!, series.id, kst("2026-11-23T08:00")) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.restore(viewer.id!!, event.id, kst("2026-11-23T08:00")) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.restore(stranger.id!!, event.id, kst("2026-11-23T08:00")) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.deletePermanently(owner.id!!, series.id, kst("2026-11-23T08:00")) }
+        assertNotNull(reloadException(event.id, kst("2026-11-23T08:00"))?.deletedAt)
+    }
+
+    @Test
+    fun `회차를 영구 삭제하면 DELETED 줄은 남고 휴지통 칸과 내용이 비워지며 회차는 계속 안 보인다`() {
+        // given
+        val event = createWeekly()
+        moveOccurrence(event, "2026-11-23T08:00", "2026-11-25T10:00", "2026-11-25T11:00", 0)
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        em.flush()
+        em.clear()
+        val signalsBefore = events.stream(CalendarChangedEvent::class.java).count()
+
+        // when
+        eventService.deletePermanently(owner.id!!, event.id, kst("2026-11-23T08:00"))
+
+        // then
+        val exception = assertNotNull(reloadException(event.id, kst("2026-11-23T08:00")))
+        assertEquals(DELETED, exception.type)
+        assertNull(exception.deletedAt)
+        assertNull(exception.deletedBy)
+        assertNull(exception.title)
+        assertNull(exception.startAt)
+        assertNull(exception.endAt)
+        assertEquals(2, reload(event.id).version) // 회차 수정·회차 삭제만
+        assertTrue(trashIds().isEmpty())
+        assertEquals(listOf("2026-11-15T23:00:00Z", "2026-11-29T23:00:00Z"), rangeStarts())
+        assertEquals(signalsBefore + 1, events.stream(CalendarChangedEvent::class.java).count())
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { eventService.deletePermanently(owner.id!!, event.id, kst("2026-11-23T08:00")) }
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { eventService.deletePermanently(owner.id!!, event.id, kst("2026-11-30T08:00")) }
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00")) }
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) {
+            eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        }
+    }
+
+    @Test
+    fun `회차를 휴지통에 넣은 뒤 모든 일정으로 시간을 바꾸면 그 휴지통 회차도 사라진다 (알려진 한계)`() {
+        // given
+        val event = createWeekly()
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+
+        // when: 시작 시각을 1시간 늦춘다
+        eventService.update(
+            owner.id!!, event.id, updateRequest(1, "2026-11-16T09:00", "2026-11-16T10:00", "FREQ=WEEKLY;BYDAY=MO"),
+            RecurrenceScope.ALL,
+        )
+
+        // then
+        assertNull(reloadException(event.id, kst("2026-11-23T08:00")))
+        assertTrue(trashIds().isEmpty())
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00")) }
+    }
+
+    // ===== 영구 삭제 =====
+
+    @Test
+    fun `영구 삭제하면 딸린 줄까지 지우고 이력은 남기지 않는다`() {
+        // given
+        val event = createWeekly()
+        attachChildren(event, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.ALL)
+        em.flush()
+        val historiesBefore = eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size
+
+        // when
+        eventService.deletePermanently(editor.id!!, event.id)
+        em.flush()
+        em.clear()
+
+        // then
+        assertTrue(eventRepository.findById(event.id).isEmpty)
+        assertEquals(listOf(0, 0, 0), childCounts(event.id))
+        assertEquals(historiesBefore, eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size)
+    }
+
+    @Test
+    fun `휴지통에 없는 일정은 영구 삭제가 404다 (휴지통 건너뛰기 막힘)`() {
+        // given
+        val event = createSingle()
+
+        // when, then
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.deletePermanently(owner.id!!, event.id) }
+        assertNull(reload(event.id).deletedAt)
+    }
+
+    @Test
+    fun `만료됐거나 편집 권한이 없으면 영구 삭제는 404다`() {
+        // given
+        val expired = createSingle("만료")
+        val trashed = createSingle("휴지통")
+        eventService.delete(owner.id!!, expired.id)
+        expire(expired.id)
+        eventService.delete(owner.id!!, trashed.id)
+
+        // when, then
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.deletePermanently(owner.id!!, expired.id) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.deletePermanently(viewer.id!!, trashed.id) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.deletePermanently(stranger.id!!, trashed.id) }
+        assertTrue(eventRepository.existsById(expired.id))
+        assertTrue(eventRepository.existsById(trashed.id))
+    }
+
+    // ===== 캘린더·카테고리 삭제 =====
+
+    @Test
+    fun `캘린더를 지우면 휴지통 일정과 딸린 줄도 지워진다`() {
+        // given: 조율방이 쓰지 않는 캘린더
+        val event = createSingle()
+        val ref = eventRepository.getReferenceById(event.id)
+        persist(EventOption.create(ownerSubscribe, ref, calendar, isVisible = false))
+        eventService.delete(owner.id!!, event.id)
+        em.flush()
+
+        // when
+        calendarService.delete(owner.id!!, calendar.id!!)
+        em.flush()
+        em.clear()
+
+        // then
+        assertTrue(eventRepository.findById(event.id).isEmpty)
+        assertEquals(0, eventOptionRepository.findAll().count { it.event.id == event.id })
+    }
+
+    @Test
+    fun `휴지통에 있는 동안 카테고리를 지우면 카테고리 없이 복원된다`() {
+        // given
+        val category = persist(EventCategory.create(calendar, "회의", null))
+        val event = eventService.create(
+            owner.id!!,
+            EventCreateRequest(calendar.id!!, category.id, "회의", null, null, startAt = kst("2026-11-18T14:00"), endAt = kst("2026-11-18T15:00")),
+        )
+        eventService.delete(owner.id!!, event.id)
+        em.flush()
+
+        // when
+        categoryService.delete(owner.id!!, category.id!!)
+        em.flush()
+        em.clear()
+        val restored = eventService.restore(owner.id!!, event.id)
+
+        // then
+        assertNull(restored.categoryId)
+        assertEquals(3, restored.version) // 휴지통 이동 +1, 카테고리 삭제 +1, 복원 +1
     }
 }
