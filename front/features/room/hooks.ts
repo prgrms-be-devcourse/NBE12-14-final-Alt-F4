@@ -217,6 +217,16 @@ export function useChangeSharedEventDisplayMode(roomId: string) {
   });
 }
 
+export function useChangeSharedEventModes(roomId: string) {
+  const invalidate = useInvalidateSharedEvents(roomId);
+  return useMutation({
+    mutationFn: async ({ ids, displayMode }: { ids: number[]; displayMode: SharedEventDisplayMode }) => {
+      for (const id of ids) await changeSharedEventDisplayMode({ roomId, id, displayMode });
+    },
+    onSettled: invalidate,
+  });
+}
+
 // 일괄 삭제 API가 없어 하나씩 뺀다. 이미 빠진 공유(404)는 넘어간다
 export function useUnshareEvents(roomId: string) {
   const invalidate = useInvalidateSharedEvents(roomId);
