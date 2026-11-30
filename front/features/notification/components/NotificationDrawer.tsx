@@ -2,6 +2,9 @@
 
 import { CheckCheck, X } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
+import { ReceivedInvitations } from "@/features/room/components/ReceivedInvitations";
+import { useInvitations } from "@/features/room/hooks";
+import type { RoomInvitation } from "@/features/room/types";
 import { errorMessage } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -25,14 +28,19 @@ const notificationLabels: Record<NotificationType, string> = {
 
 type Props = {
   unreadCount: number;
+  onAcceptInvitation: (invitation: RoomInvitation) => void; // 받은 초대의 [수락] (수락 창은 서랍 바깥에 그린다)
   onClose: () => void;
 };
 
-export function NotificationDrawer({ unreadCount, onClose }: Props) {
+export function NotificationDrawer({ unreadCount, onAcceptInvitation, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
   const titleId = useId();
   const query = useNotifications(true);
+  // 받은 조율방 초대: 서랍을 열 때마다 다시 조회한다 (실시간으로 오지 않는다)
+  const invitations = useInvitations({ refetchOnMount: "always" });
+  const invitationCount = invitations.data?.length ?? 0;
+  const noInvitations = invitations.isSuccess && invitationCount === 0;
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
 
@@ -79,7 +87,9 @@ export function NotificationDrawer({ unreadCount, onClose }: Props) {
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-4">
         <div className="min-w-0">
           <h2 id={titleId} className="text-lg font-semibold">알림</h2>
-          <p className="mt-0.5 text-xs text-muted">읽지 않은 알림 {unreadCount}개</p>
+          <p className="mt-0.5 text-xs text-muted">
+            읽지 않은 알림 {unreadCount}개{invitationCount > 0 && ` · 받은 초대 ${invitationCount}개`}
+          </p>
         </div>
         <div className="flex items-center gap-1">
           <IconButton
@@ -99,6 +109,12 @@ export function NotificationDrawer({ unreadCount, onClose }: Props) {
       {actionError && <p role="alert" className="border-b border-red-200 bg-red-50 px-5 py-2 text-sm text-red-700">{errorMessage(actionError)}</p>}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <ReceivedInvitations
+          invitations={invitations.data}
+          isError={invitations.isError}
+          onRetry={() => void invitations.refetch()}
+          onAccept={onAcceptInvitation}
+        />
         {query.isPending ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : query.isError ? (
@@ -107,7 +123,8 @@ export function NotificationDrawer({ unreadCount, onClose }: Props) {
             <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>다시 불러오기</Button>
           </div>
         ) : items.length === 0 ? (
-          <p className="px-5 py-12 text-center text-sm text-muted">새 알림이 없습니다.</p>
+          // 알림과 받은 초대가 둘 다 없을 때만
+          noInvitations && <p className="px-5 py-12 text-center text-sm text-muted">새 알림이 없습니다.</p>
         ) : (
           <ul>
             {items.map((item) => (

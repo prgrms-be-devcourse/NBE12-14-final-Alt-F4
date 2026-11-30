@@ -155,11 +155,12 @@ Next 16의 React Compiler 규칙이 켜져 있습니다.
 | 화면 | 경로 | API | 상태 |
 |---|---|---|---|
 | 첫 화면 | `/` | `POST /api/v1/auth/refresh` | 로그인돼 있으면 `/calendar` |
-| 로그인 / 회원가입 | `/login`, `/signup` | `/api/v1/auth/login`, `/signup` | ✅ |
-| 캘린더 (월간) + 사이드바 | `/calendar?view=month&date=yyyy-MM-dd` | `GET /groups`, `GET /events`, `POST /calendars`, 그룹 `POST`·`PATCH`·`DELETE /groups` | ✅ 일·주·월·연도·일정 보기, 미니 달력, 만들기 메뉴, 단축키, 캘린더 만들기(그룹·색·설명), 그룹 추가·이름·삭제, 숨김 기억 |
-| 일정 만들기·보기·수정·삭제 | 캘린더 화면의 창 | `POST /events`, `GET /events/{id}`, `PATCH`·`DELETE /events/{id}?scope&occurrenceStart` | ✅ 반복 범위(이 일정만·이후·전체), 구글식 폼, 일정 시간대, 날짜에 맞춘 반복 목록·맞춤 반복 |
-| 캘린더 설정 | `/calendars/[calendarId]/settings` | `GET`·`PATCH`·`DELETE /calendars/{id}`, `PATCH /calendars/{id}/group`, `DELETE /calendars/{id}/subscription`, 카테고리 `POST`·`PATCH`·`DELETE /categories`, `POST /shares` | ✅ 정보 수정(시간대 목록), 그룹 옮기기, 카테고리, 공유 페이지 만들기, 삭제·나가기(구독만) |
-| 둘러보기, 공유 상세 | `/explore`, `/shares/[shareId]` | shares (API 없음) | 준비 중 |
-| 일정 조율 | `/rooms`, `/rooms/new`, `/rooms/[roomId]` | `GET`·`POST /rooms`, `GET /rooms/{roomId}` | ✅ 목록·만들기·상세 (공유 일정·빈 시간·확정·채팅·초대는 API 없음) |
-| 초대 확인 | `/invite/[token]` | invite-links (API 없음) | 준비 중 |
-| 내 설정 | `/settings` | users (수정·탈퇴 API 없음) | 준비 중 |
+| 로그인 / 회원가입 | `/login`, `/signup` | `/api/v1/auth/login`, `/signup` | ✅ 닉네임 규칙 안내, 로그인 뒤 `?next=`로 돌아가기 |
+| 캘린더 (월간) + 사이드바 | `/calendar?view=month&date=yyyy-MM-dd` | `GET /groups`, `GET /events`, `POST /calendars`, 그룹 `POST`·`PATCH`·`DELETE /groups`, `PATCH /calendars/{id}/display` | ✅ 일·주·월·연도·일정 보기, 미니 달력, 만들기 메뉴, 단축키, 캘린더 만들기(그룹·색·설명), 그룹 추가·이름·삭제, 보이기·숨기기(서버 저장), 조율방 캘린더 아이콘, 일정 0개 안내 |
+| 일정 만들기·보기·수정·삭제 | 캘린더 화면의 창 | `POST /events`, `GET /events/{id}`, `PATCH`·`DELETE /events/{id}?scope&occurrenceStart`, `PUT`·`DELETE /events/{id}/hidden` | ✅ 반복 범위(이 일정만·이후·전체), 구글식 폼, 일정 시간대, 날짜에 맞춘 반복 목록·맞춤 반복, 일정 숨기기 |
+| 캘린더 설정 | `/calendars/[calendarId]/settings` | `GET`·`PATCH`·`DELETE /calendars/{id}`, `PATCH /calendars/{id}/group`, `PATCH /calendars/{id}/notification`, `DELETE /calendars/{id}/subscription`, 카테고리 `POST`·`PATCH`·`DELETE /categories`, `PUT`·`DELETE /categories/{id}/hidden`, `POST /shares` | ✅ 정보 수정(시간대 목록), 그룹 옮기기, 알림 켜고 끄기, 카테고리·카테고리 숨기기, 공유 페이지 만들기(공개면 주소·복사), 삭제·나가기(구독만) |
+| 둘러보기, 공유 상세 | `/explore?q=`, `/shares/[shareId]` | `GET /shares?keyword`, `GET /shares/{shareId}`, `GET /shares/{shareId}/calendars/{calendarId}`, `POST /shares/{shareId}/subscriptions` | ✅ 로그인 없이 보기, 검색, 캘린더별 월간 미리보기, 구독(로그인 필요, 이미 있는 캘린더는 막음) |
+| 일정 조율 | `/rooms`, `/rooms/new`, `/rooms/[roomId]?view&date` | `GET`·`POST /rooms`, `GET /rooms/{roomId}`, `GET /users/tags/{tag}`, `POST /rooms/{roomId}/invitations`, `POST`·`DELETE /rooms/{roomId}/invite-links`, `GET`·`POST /rooms/{roomId}/shared-events`, `PATCH`·`DELETE /rooms/{roomId}/shared-events/{id}` | ✅ 목록·만들기(그룹 고르기·새 그룹)·상세, 방 주소 복사, 태그 초대·초대 링크(방장), 공유 일정 달력(주·일)·공유하기·표시 방식·공유 빼기 (빈 시간·확정·채팅은 아직) |
+| 초대 확인 | `/invite/[token]` | `GET /invite-links/{token}`, `POST /invite-links/{token}/accept` | ✅ 로그인·가입 뒤 돌아와 참여, 이미 참여한 방은 바로 열기 |
+| 알림 서랍 | 왼쪽 아래 종 | `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/{id}`, `PATCH /notifications`, `GET /invitations`, `POST /invitations/{id}/accept` | ✅ 알림 목록·읽음, 맨 위 받은 초대(수락), 배지는 안 읽은 알림 + 받은 초대 |
+| 내 설정 | `/settings` | `GET /users/me`, `GET /events/hidden` | ✅ 닉네임·태그(복사)·이메일, 숨긴 일정 다시 보이기 (수정·탈퇴는 API 없음) |

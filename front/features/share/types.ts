@@ -1,5 +1,8 @@
+// 공유 페이지: 캘린더 여러 개를 묶어 공개한 페이지. shareId는 숫자가 아닌 공개 코드다
+// 조회 세 개(목록·상세·캘린더 미리보기)는 로그인하지 않아도 부를 수 있고, 공개 공유만 돌려준다
+// 만들기와 구독은 로그인이 필요하다
+
 // POST /api/v1/shares: 내가 OWNER인 캘린더 여러 개를 묶은 공유 페이지
-// 공유 페이지를 보는 API(탐색·검색·상세)와 구독 등록은 아직 없다 (공유 담당)
 export type ShareCreateRequest = {
   title: string; // 255자 이하
   content: string | null;
@@ -7,4 +10,29 @@ export type ShareCreateRequest = {
   isPublic: boolean;
 };
 
-export type ShareCreateResponse = { shareId: number };
+export type ShareCreateResponse = { shareId: string };
+
+// GET /api/v1/shares?keyword=: 공개 공유 목록 (제목·설명에서 찾는다)
+export type ShareSummary = { shareId: string; title: string; content: string | null };
+
+// GET /api/v1/shares/{shareId}
+export type ShareDetail = ShareSummary & { calendars: Array<{ calendarId: number; name: string }> };
+
+// GET /api/v1/shares/{shareId}/calendars/{calendarId}?from&to&timezone: 구독 전 미리보기
+// 반복 일정은 회차마다 한 줄이다 (occurrenceStart로 구분). 카테고리는 기간에 일정이 없어도 모두 온다
+export type SharePreviewCategory = { id: number; name: string; color: string | null };
+export type SharePreviewEvent = {
+  id: number;
+  categoryId: number | null;
+  title: string;
+  startAt: string;
+  endAt: string;
+  isAllDay: boolean;
+  occurrenceStart: string;
+};
+export type SharePreview = { calendarId: number; categories: SharePreviewCategory[]; events: SharePreviewEvent[] };
+
+// POST /api/v1/shares/{shareId}/subscriptions: 고른 캘린더를 이름이 같은 내 그룹에 구독한다 (없으면 그룹을 만든다)
+// 하나라도 실패하면(이미 내 목록에 있음 등) 전부 실패한다
+export type SubscribeFromShareRequest = { groupName: string; calendarIds: number[] }; // groupName 100자 이하
+export type SubscribeFromShareResponse = { subscriptionIds: number[] };

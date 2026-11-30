@@ -13,6 +13,7 @@ import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.security.CurrentUserId
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
+import io.swagger.v3.oas.annotations.security.SecurityRequirements
 import jakarta.validation.Valid
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
@@ -43,6 +44,8 @@ class ShareController(
         return ShareCreateResponse(shareId = publicIds.share.encode(shareId))
     }
 
+    // 조회 세 개는 로그인하지 않아도 부른다 (SecurityConfig). Swagger가 자물쇠를 붙이지 않게 인증 표시를 비운다
+    @SecurityRequirements
     @GetMapping
     fun findPublicShares(
         @RequestParam(required = false) keyword: String?,
@@ -50,6 +53,7 @@ class ShareController(
     ): List<ShareSummaryResponse> =
         shareService.findPublicShares(keyword = keyword, tag = tag)
 
+    @SecurityRequirements
     @GetMapping("/{shareId}")
     fun getDetail(
         @PathVariable("shareId") shareCode: String,
@@ -61,6 +65,7 @@ class ShareController(
     }
 
     // 월간 화면에 필요한 기간 [from, to)의 일정과 캘린더의 카테고리를 조회한다.
+    @SecurityRequirements
     @GetMapping("/{shareId}/calendars/{calendarId}")
     fun getCalendarPreview(
         @PathVariable("shareId") shareCode: String,

@@ -161,14 +161,26 @@ class ShareCalendarPreviewControllerTest(
     }
 
     @Test
-    fun `공개 공유의 일정 미리보기도 로그인하지 않으면 401을 반환한다`() {
+    fun `공개 공유의 일정 미리보기는 로그인하지 않아도 조회한다`() {
         val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
         val calendar = persist(Calendar.create("교육 일정", null, null))
         val share = createShare(owner, listOf(calendar), isPublic = true)
 
         getPreview(reader = null, share = share, calendar = calendar).andExpect {
-            status { isUnauthorized() }
-            jsonPath("$.code") { value("UNAUTHORIZED") }
+            status { isOk() }
+            jsonPath("$.calendarId") { value(checkNotNull(calendar.id)) }
+        }
+    }
+
+    @Test
+    fun `비공개 공유의 일정 미리보기는 로그인하지 않으면 404를 반환한다`() {
+        val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
+        val calendar = persist(Calendar.create("교육 일정", null, null))
+        val share = createShare(owner, listOf(calendar), isPublic = false)
+
+        getPreview(reader = null, share = share, calendar = calendar).andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("SHARE_NOT_FOUND") }
         }
     }
 

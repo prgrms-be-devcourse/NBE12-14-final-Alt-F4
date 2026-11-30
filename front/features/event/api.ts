@@ -27,3 +27,17 @@ export function updateEvent({ id, scope, occurrenceStart, version, body }: Targe
 export function deleteEvent({ id, scope, occurrenceStart }: Target) {
   return api<void>(`/api/v1/events/${id}`, { method: "DELETE", query: { scope, occurrenceStart } });
 }
+
+// 내 화면에서만 숨기기·다시 보이기 (반복 일정은 시리즈 전체). 역할과 상관없이 이용 관계가 있으면 된다
+export function hideEvent(id: number) {
+  return api<void>(`/api/v1/events/${id}/hidden`, { method: "PUT" });
+}
+
+export function showEvent(id: number) {
+  return api<void>(`/api/v1/events/${id}/hidden`, { method: "DELETE" });
+}
+
+// 내가 숨긴 일정 (반복 일정은 시리즈 값 그대로 한 줄)
+export function fetchHiddenEvents() {
+  return api<EventItem[]>("/api/v1/events/hidden");
+}

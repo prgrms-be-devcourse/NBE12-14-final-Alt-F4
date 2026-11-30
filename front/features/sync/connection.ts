@@ -1,13 +1,13 @@
-import { Client, type IMessage, type StompSubscription } from "@stomp/stompjs";
+import { Client, TickerStrategy, type IMessage, type StompSubscription } from "@stomp/stompjs";
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
-import { calendarQueryKeys } from "@/features/calendar/hooks";
+import { calendarQueryKeys, displayMutationKey } from "@/features/calendar/hooks";
 import type { CalendarGroup } from "@/features/calendar/types";
 import { eventQueryKeys } from "@/features/event/hooks";
 import { refreshSession, session } from "@/shared/api/session";
 import { API_URL } from "@/shared/config/env";
 
 // 실시간 동기화 (백엔드 STOMP /ws). 신호에는 내용이 없다: 받으면 바뀐 것만 조회 API로 다시 불러온다
-// - /user/queue/display: 내 화면 설정(표시·숨김·내 색·그룹·새 캘린더)이 바뀌었다. 내 연결에만 온다
+// - /user/queue/display: 내 화면 설정(표시·숨김·내 색·그룹·알림·새 캘린더)이 바뀌었다. 내 연결에만 온다
 // - /topic/calendars/{id}: 그 캘린더의 일정·캘린더·카테고리가 바뀌었다. 그 캘린더를 이용하는 모두에게 온다
 // 구독할 캘린더는 그룹 목록(GET /groups)을 따른다. 목록이 바뀌면 구독도 늘리고 줄인다
 // (캘린더 만들기·구독 해지·조율방 만들기는 목록을 다시 불러오므로 따로 구독하지 않아도 된다)
@@ -40,6 +40,7 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
   let pending = emptyPending();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let needsRefresh = false;
+  let connectedThisAttempt = false; // 이번 연결 시도가 CONNECTED까지 갔는지 (거절인지, 연결 뒤 끊김인지 가른다)
   let lastRefreshAt = 0;
   let stopped = false;
 
@@ -47,8 +48,11 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
     timer = null;
     const { groups, calendarDetail, allEvents, ranges } = pending;
     pending = emptyPending();
-    if (groups) void queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups });
     if (calendarDetail) void queryClient.invalidateQueries({ queryKey: ["calendar", "detail"] });
+    // 내 화면 설정을 바꾸는 중이면 그룹·일정은 다시 부르지 않는다: 중간 응답이 누른 값을 덮어 깜빡인다
+    // (마지막 요청이 끝나면 그 요청이 그룹·일정을 다시 부른다)
+    if (queryClient.isMutating({ mutationKey: displayMutationKey }) > 0) return;
+    if (groups) void queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups });
     if (allEvents) void queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
     else if (ranges.length > 0) void queryClient.invalidateQueries({ queryKey: eventQueryKeys.all, predicate: (query) => touches(query, ranges) });
   }
@@ -122,10 +126,14 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
     reconnectDelay: 3_000 + Math.random() * 3_000,
     heartbeatIncoming: 10_000,
     heartbeatOutgoing: 10_000,
+    // 하트비트를 Web Worker 타이머로 보낸다: 가려진 탭은 브라우저가 보통 타이머를 1분에 한 번으로 늦춰서,
+    // 서버가 30초(10초 × 3) 동안 하트비트를 못 받아 연결을 닫는다 (그때마다 다시 연결·다시 조회가 반복된다)
+    heartbeatStrategy: TickerStrategy.Worker,
     // 연결(재연결)할 때마다 그때의 토큰을 붙인다
     // 토큰은 서버가 연결을 거절했을 때만 갱신한다: 미리 갱신하면 서버가 꺼진 동안 갱신이 실패해 가만히 있던 화면이 "연결할 수 없어요"로 바뀐다
     // 갱신이 실패해 토큰이 없으면 연결하지 않는다 (로그아웃되어 RealtimeSync가 곧 사라진다)
     beforeConnect: async () => {
+      connectedThisAttempt = false;
       if (needsRefresh) {
         needsRefresh = false;
         lastRefreshAt = Date.now();
@@ -139,6 +147,7 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
       client.connectHeaders = { Authorization: `Bearer ${token}` };
     },
     onConnect: () => {
+      connectedThisAttempt = true;
       // 끊기면 서버 구독도 사라지므로 처음부터 다시 구독한다
       calendarSubscriptions.clear();
       client.subscribe(DISPLAY_QUEUE, handleDisplaySignal);
@@ -147,8 +156,10 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
       pending.groups = pending.allEvents = true;
       schedule();
     },
-    // 서버가 연결을 거절했다 (토큰 만료 등): 다음 연결 전에 토큰을 갱신한다
+    // 서버가 연결 요청(CONNECT)을 거절했다 (토큰 만료 등): 다음 연결 전에 토큰을 갱신한다
+    // 연결된 뒤에 온 ERROR(하트비트가 끊겨 서버가 닫음 "Session closed." 등)는 토큰 문제가 아니라 다시 연결만 한다
     onStompError: () => {
+      if (connectedThisAttempt) return;
       if (Date.now() - lastRefreshAt > REFRESH_COOLDOWN_MS) needsRefresh = true;
     },
   });

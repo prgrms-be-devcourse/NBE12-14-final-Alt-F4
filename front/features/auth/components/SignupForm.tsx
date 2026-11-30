@@ -11,6 +11,7 @@ import { PasswordField } from "@/shared/ui/PasswordField";
 import { TextField } from "@/shared/ui/TextField";
 import { login, signup } from "../api";
 import { nextQuery, safeNext } from "../hooks";
+import { isValidNickname, NICKNAME_MAX_LENGTH } from "../nickname";
 import { isValidPassword, passwordRules } from "../password";
 import type { SignupRequest } from "../types";
 
@@ -66,7 +67,9 @@ export function SignupForm() {
     const errors: LocalErrors = {
       ...(!request.email && { email: "이메일을 입력해 주세요." }),
       ...(!isValidPassword(request.password) && { password: "비밀번호 규칙을 확인해 주세요." }),
-      ...(!request.nickname && { nickname: "닉네임을 입력해 주세요." }),
+      ...(!request.nickname
+        ? { nickname: "닉네임을 입력해 주세요." }
+        : !isValidNickname(request.nickname) && { nickname: "한글, 영문, 숫자 2~20자로 입력해 주세요." }),
     };
     setLocalErrors(errors);
     if (errors.email || errors.password || errors.nickname) return;
@@ -101,7 +104,14 @@ export function SignupForm() {
           </ul>
         }
       />
-      <TextField label="닉네임" name="nickname" maxLength={50} error={nicknameError} onChange={() => clearErrors("nickname")} />
+      <TextField
+        label="닉네임"
+        name="nickname"
+        maxLength={NICKNAME_MAX_LENGTH}
+        hint="한글, 영문, 숫자 2~20자"
+        error={nicknameError}
+        onChange={() => clearErrors("nickname")}
+      />
       {mutation.isError && !hasFieldError && !(mutation.error instanceof JoinedButLoginFailed) && (
         <p role="alert" className="text-sm text-red-600">
           {errorMessage(mutation.error)}

@@ -2,6 +2,7 @@
 
 import { TZDate } from "@date-fns/tz";
 import { addDays, format, isSameDay } from "date-fns";
+import { EyeOff } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { colorOf } from "@/features/calendar/color";
 import { canEditEvents } from "@/features/calendar/permissions";
@@ -12,7 +13,7 @@ import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Modal } from "@/shared/ui/Modal";
 import { Spinner } from "@/shared/ui/Spinner";
-import { isConflictError, isGoneError, useCreateEvent, useDeleteEvent, useEvent, useUpdateEvent } from "../hooks";
+import { isConflictError, isGoneError, useCreateEvent, useDeleteEvent, useEvent, useHideEvent, useUpdateEvent } from "../hooks";
 import { eventToValues, newEventValues } from "../lib/eventForm";
 import { describeRepeat, hasCount, parseRrule } from "../lib/recurrence";
 import type { EventUpdateBody } from "../types";
@@ -286,6 +287,9 @@ function EventDetailDialog({
   const [choosing, setChoosing] = useState<"edit" | "delete" | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const deletion = useDeleteEvent();
+  // 내 화면에서만 숨기기: 역할과 상관없이 누구나 (반복 일정은 시리즈 전체)
+  const [confirmingHide, setConfirmingHide] = useState(false);
+  const hiding = useHideEvent();
   const [myTimeZone] = useState(browserTimeZone);
 
   function remove(scope?: RecurrenceScope) {
@@ -322,13 +326,42 @@ function EventDetailDialog({
         </p>
       )}
 
-      {canEdit && choosing === null && (
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="danger" onClick={() => (isRecurring ? setChoosing("delete") : setConfirmingDelete(true))} disabled={deletion.isPending}>
-            삭제
+      {choosing === null && (
+        <div className="mt-5 flex items-center gap-2 border-t border-line pt-3">
+          <Button variant="ghost" size="sm" onClick={() => setConfirmingHide(true)} disabled={deletion.isPending}>
+            <EyeOff className="h-4 w-4" aria-hidden />
+            내 화면에서 숨기기
           </Button>
-          <Button onClick={() => (isRecurring ? setChoosing("edit") : onEdit())}>수정</Button>
+          <div className="flex-1" />
+          {canEdit && (
+            <>
+              <Button variant="danger" onClick={() => (isRecurring ? setChoosing("delete") : setConfirmingDelete(true))} disabled={deletion.isPending}>
+                삭제
+              </Button>
+              <Button onClick={() => (isRecurring ? setChoosing("edit") : onEdit())}>수정</Button>
+            </>
+          )}
         </div>
+      )}
+
+      {confirmingHide && (
+        <ConfirmDialog
+          title="이 일정을 숨길까요?"
+          message={
+            <>
+              내 화면에서만 숨겨요. 다른 사람에게는 그대로 보여요. 설정의 숨긴 일정에서 다시 볼 수 있어요.
+              {isRecurring && <span className="mt-2 block rounded-lg bg-field px-3 py-2">반복 일정은 모든 회차가 숨겨져요.</span>}
+            </>
+          }
+          confirmLabel="숨기기"
+          pending={hiding.isPending}
+          error={hiding.isError ? errorMessage(hiding.error) : null}
+          onConfirm={() => hiding.mutate(event.id, { onSuccess: onClose })}
+          onClose={() => {
+            hiding.reset();
+            setConfirmingHide(false);
+          }}
+        />
       )}
 
       {choosing && (
@@ -379,7 +412,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // 종일: UTC 날짜 그대로(끝은 하루 뺌) / 시간: 브라우저 시간대
-export function periodText(event: EventItem): string {
+export function periodText(event: Pick<EventItem, "isAllDay" | "startAt" | "endAt">): string {
   if (event.isAllDay) {
     const start = new Date(event.startAt);
     const first = new Date(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
