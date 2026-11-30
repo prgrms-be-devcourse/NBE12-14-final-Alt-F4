@@ -289,3 +289,30 @@ Content-Type: application/json
 ### 확정 일정 취소 (204)
 DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/events/{{roomEventId}}
 Authorization: Bearer {{accessToken}}
+
+### ===== 나가기·삭제 =====
+# ※ 맨 마지막에 실행한다. 삭제한 방은 위 모든 요청이 404 ROOM_NOT_FOUND가 된다.
+
+### 방장이 나가기 (409 ROOM_OWNER_CANNOT_LEAVE) - 방장 계정으로 보낸다. 방장은 나가지 않고 방을 삭제한다
+DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/members/me
+Authorization: Bearer {{accessToken}}
+
+### ※ 아래 나가기는 참여자 계정(초대 링크·회원 초대로 들어온 계정)으로 로그인한 뒤 보낸다.
+
+### 조율방 나가기 (204, 방장 제외) - 내 공유 일정이 방에서 빠지고 확정 일정이 내 달력에서 사라진다. 다시 들어오려면 새 초대가 필요하다
+DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/members/me
+Authorization: Bearer {{accessToken}}
+
+### 나간 뒤 방 상세 (404 ROOM_NOT_FOUND)
+GET {{baseUrl}}/api/v1/rooms/{{roomId}}
+Authorization: Bearer {{accessToken}}
+
+### ※ 아래 삭제는 방장 계정으로 다시 로그인한 뒤 보낸다.
+
+### 조율방 삭제 (204, 방장) - 모든 참여자의 목록·달력에서 사라진다. 되돌릴 수 없다
+DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}
+Authorization: Bearer {{accessToken}}
+
+### 삭제한 방 상세 (404 ROOM_NOT_FOUND)
+GET {{baseUrl}}/api/v1/rooms/{{roomId}}
+Authorization: Bearer {{accessToken}}

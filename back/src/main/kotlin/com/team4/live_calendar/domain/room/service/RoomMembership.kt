@@ -5,9 +5,12 @@ import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
+import com.team4.live_calendar.domain.category.repository.CategoryOptionRepository
+import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.room.entity.RoomMember
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
 import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
+import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -20,6 +23,9 @@ class RoomMembership(
     private val roomMemberRepository: RoomMemberRepository,
     private val subscribeRepository: SubscribeRepository,
     private val calendarGroupRepository: CalendarGroupRepository,
+    private val roomSharedEventRepository: RoomSharedEventRepository,
+    private val eventOptionRepository: EventOptionRepository,
+    private val categoryOptionRepository: CategoryOptionRepository,
 ) {
 
     // 공통 캘린더를 넣을 내 그룹. 남의 그룹은 없는 그룹과 같게 404 (#33 CalendarGroupService와 같은 규칙)
@@ -38,6 +44,18 @@ class RoomMembership(
         return member
     }
 
+    // 참여 행은 남기고(채팅이 참조) 내 공유 일정과 공통 캘린더 이용 관계를 지운다
+    fun leave(member: RoomMember) {
+        member.leave(Instant.now())
+        roomSharedEventRepository.deleteAllByMemberId(requireNotNull(member.id))
+        hideRoomCalendar(requireNotNull(member.user.id), requireNotNull(member.room.calendar.id))
+    }
+
+    // 방 삭제: 모든 참여자(방장 포함)의 달력에서 공통 캘린더를 뺀다
+    fun hideRoomCalendarForAll(room: SchedulingRoom) {
+        subscribeRepository.findAllByCalendarId(requireNotNull(room.calendar.id)).forEach(::removeSubscribe)
+    }
+
     // 확정 일정이 내 달력에 뜨도록 공통 캘린더를 내가 고른 그룹에 넣는다
     // 표시용 관계라 방장도 VIEWER: EDITOR면 /api/v1/events로 조율 범위 검사를 건너뛰고,
     // SUBSCRIBER면 구독 취소 API로 이 관계만 지워진다. 방 권한은 RoomAccess가 따로 판단한다
@@ -49,5 +67,19 @@ class RoomMembership(
             ) != null
         ) return
         subscribeRepository.save(Subscribe.create(user, group, calendar, CalendarRole.VIEWER, color = null))
+    }
+
+    // showRoomCalendar의 반대. 구독 취소(SubscribeService.cancel)와 같은 순서지만, 그쪽은 SUBSCRIBER만 찾아서
+    // VIEWER인 이 관계는 여기서 지운다
+    private fun hideRoomCalendar(userId: Long, calendarId: Long) {
+        subscribeRepository.findByUserIdAndCalendarId(userId, calendarId)?.let(::removeSubscribe)
+    }
+
+    private fun removeSubscribe(subscribe: Subscribe) {
+        val subscribeId = requireNotNull(subscribe.id)
+        // FK: 이용 관계보다 그 관계의 개인 표시 설정부터 지운다
+        eventOptionRepository.deleteAllBySubscribeId(subscribeId)
+        categoryOptionRepository.deleteAllBySubscribeId(subscribeId)
+        subscribeRepository.delete(subscribe)
     }
 }

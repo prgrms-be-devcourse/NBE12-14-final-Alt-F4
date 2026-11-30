@@ -64,4 +64,6 @@ enum class ErrorCode(
     OUT_OF_ROOM_RANGE(HttpStatus.BAD_REQUEST, "조율 범위 안의 시간으로만 확정할 수 있습니다."),
     // 다른 캘린더의 일정 id를 조율방 API로 고치지 못하게 한다
     ROOM_EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "조율방의 확정 일정을 찾을 수 없습니다."),
+    // 권한이 아니라 "방장"이라는 지금 상태와 충돌해서 409. 할 수 있는 일(삭제)을 같이 알려 준다
+    ROOM_OWNER_CANNOT_LEAVE(HttpStatus.CONFLICT, "방장은 나갈 수 없습니다. 방을 삭제해 주세요."),
 }

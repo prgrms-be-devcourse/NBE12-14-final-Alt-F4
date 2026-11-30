@@ -12,10 +12,15 @@ import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.websocket.CalendarChangedEvent
+import com.team4.live_calendar.global.websocket.DisplayChangedEvent
+import com.team4.live_calendar.global.websocket.SyncType
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.DateTimeException
+import java.time.Instant
 import java.time.ZoneId
 
 @Service
@@ -28,6 +33,7 @@ class RoomService(
     private val roomAccess: RoomAccess,
     private val roomMembership: RoomMembership,
     private val publicIds: PublicIds,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
 
     // 방과 공통 캘린더를 만들고 방장을 첫 참여자로 넣는다
@@ -64,6 +70,26 @@ class RoomService(
     fun get(userId: Long, roomId: String): RoomDetailResponse {
         val member = roomAccess.currentMember(roomId, userId)
         return toDetail(member.room, userId)
+    }
+
+    // roomId는 방 코드(Sqids)
+    @Transactional
+    fun leave(userId: Long, roomId: String) {
+        val member = roomAccess.currentMember(roomId, userId)
+        if (member.room.isOwner(userId)) throw BusinessException(ErrorCode.ROOM_OWNER_CANNOT_LEAVE)
+        roomMembership.leave(member)
+        // 내 다른 기기의 사이드바에서도 공통 캘린더가 빠지도록
+        eventPublisher.publishEvent(DisplayChangedEvent(userId))
+    }
+
+    // 소프트 삭제. 참여 행·채팅·확정 일정 행은 그대로 두고, 모두의 달력에서만 뺀다
+    @Transactional
+    fun delete(userId: Long, roomId: String) {
+        val room = roomAccess.ownedRoom(roomId, userId)
+        room.delete(Instant.now())
+        roomMembership.hideRoomCalendarForAll(room)
+        // 참여자 화면이 공통 캘린더 구독을 끊고 목록·일정을 다시 부른다 (이용 관계를 지워도 브로커 구독은 남아 받는다)
+        eventPublisher.publishEvent(CalendarChangedEvent(SyncType.CALENDAR_DELETED, requireNotNull(room.calendar.id)))
     }
 
     private fun toDetail(room: SchedulingRoom, userId: Long): RoomDetailResponse =
