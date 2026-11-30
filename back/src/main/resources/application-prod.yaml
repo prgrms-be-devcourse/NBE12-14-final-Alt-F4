@@ -12,7 +12,7 @@ spring:
       hibernate:
         format_sql: true
 
-  app:
-    cors:
-      allowed-origins:
-        - https://dev.livecalendar.cc
+app:
+  cors:
+    allowed-origins:
+      - https://dev.livecalendar.cc
