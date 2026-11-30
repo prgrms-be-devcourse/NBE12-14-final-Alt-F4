@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef } from "react";
 import { useMe } from "@/features/auth/hooks";
 import { errorMessage, fieldError } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
@@ -11,11 +11,10 @@ import { useRoomMessages, useSendMessage } from "../hooks";
 const MAX_LENGTH = 1000; // 서버 @Size(max = 1000)
 
 // 조율방 채팅. 받기는 useRoomChannel(방 화면)이 방 주소로 받아 이 목록에 붙인다
-export function RoomChatPanel({ roomId }: { roomId: string }) {
+export function RoomChatPanel({ roomId, text, setText }: { roomId: string; text: string; setText: (value: string) => void }) {
   const me = useMe();
   const messages = useRoomMessages(roomId);
   const send = useSendMessage(roomId);
-  const [text, setText] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
 
   // 서버는 최신순으로 준다. 오래된 것이 위, 최신이 아래가 되게 뒤집는다
@@ -47,7 +46,7 @@ export function RoomChatPanel({ roomId }: { roomId: string }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!text.trim() || send.isPending) return;
+    if (!text.trim() || text.length > MAX_LENGTH || send.isPending) return;
     send.mutate(text, { onSuccess: () => setText("") });
   }
 
@@ -94,10 +93,11 @@ export function RoomChatPanel({ roomId }: { roomId: string }) {
           }}
           className={cn(fieldBaseClass, borderClass(error), "min-w-0 flex-1 resize-none py-2")}
         />
-        <Button type="submit" disabled={!text.trim() || send.isPending}>
+        <Button type="submit" disabled={!text.trim() || text.length > MAX_LENGTH || send.isPending}>
           보내기
         </Button>
       </form>
+      {text.length > MAX_LENGTH && <p role="alert">메시지를 1000자 이내로 줄여 주세요.</p>}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     </section>
   );

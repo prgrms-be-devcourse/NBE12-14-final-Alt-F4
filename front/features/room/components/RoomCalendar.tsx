@@ -36,11 +36,12 @@ const occurrence = (item: SharedEvent) => `${item.id}-${item.startAt}`; // 반�
 
 // 조율방 달력: 참여자들이 공유한 "바쁜 시간"을 보는 사람의 시간대로 주·일 격자에 그린다
 // 주소는 /rooms/{코드}?view=week&date=yyyy-MM-dd (메인 달력과 같은 규칙, 조율 기간 안에서만 움직인다)
-export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTimeSelected }: {
+export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTimeSelected, onSuggestTime }: {
   room: RoomDetail;
   onRefetchRoom: () => void;
   freeTimesContainer: HTMLDivElement | null;
   onFreeTimeSelected: () => void;
+  onSuggestTime: (message: string) => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -370,7 +371,7 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
                     const end = new Date(slot.endAt);
                     const endLabel = format(end, format(end, "M월 d일") === day ? "HH:mm" : "M/d HH:mm");
                     return (
-                      <li key={slot.startAt}>
+                      <li key={slot.startAt} className="rounded-lg bg-white p-1">
                         <button type="button" className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-left hover:bg-brand-soft focus-visible:outline-brand"
                           onClick={() => {
                             onFreeTimeSelected();
@@ -378,6 +379,10 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
                           }}>
                           <span className="font-medium tabular-nums">{format(start, "HH:mm")} – {endLabel}</span>
                           <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800">{durationText(start, end)}</span>
+                        </button>
+                        <button type="button" className="ml-2 rounded px-1 py-1 text-xs font-medium text-brand hover:underline"
+                          onClick={() => onSuggestTime(`${format(start, "M월 d일 HH:mm")} ~ ${endLabel} (${myTimeZone}) 어떠세요?`)}>
+                          채팅으로 제안
                         </button>
                       </li>
                     );

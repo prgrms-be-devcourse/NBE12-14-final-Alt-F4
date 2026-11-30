@@ -26,6 +26,7 @@ export function RoomDetailScreen() {
   const room = useRoom(roomId);
   const router = useRouter();
   const leaving = useRef(false);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [panel, setPanel] = useState<"info" | "chat" | null>(null);
   const [freeTimesContainer, setFreeTimesContainer] = useState<HTMLDivElement | null>(null);
   const infoOpen = panel === "info";
@@ -98,13 +99,18 @@ export function RoomDetailScreen() {
             room={room.data}
             onRefetchRoom={() => void room.refetch()}
             freeTimesContainer={freeTimesContainer}
+            onSuggestTime={message => {
+              setDrafts(previous => ({ ...previous, [roomId]: [previous[roomId], message].filter(Boolean).join("\n") }));
+              setUnread(0);
+              setPanel("chat");
+            }}
             onFreeTimeSelected={() => {
               if (!window.matchMedia("(min-width: 64rem)").matches) setPanel(null);
             }}
           />
         </div>
         {panel && <RoomSidePanel title={chatOpen ? "채팅" : "방 정보"} onClose={() => setPanel(null)}>
-          {chatOpen ? <RoomChatPanel roomId={room.data.id} /> : <>
+          {chatOpen ? <RoomChatPanel key={roomId} roomId={room.data.id} text={drafts[roomId] ?? ""} setText={text => setDrafts(previous => ({ ...previous, [roomId]: text }))} /> : <>
             {/* 방 주소: 참여자끼리 방을 열 때 쓴다 (참여 전에는 방 상세가 404라 초대에는 초대 링크를 쓴다) */}
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted">방 코드</span>
