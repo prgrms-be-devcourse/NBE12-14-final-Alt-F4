@@ -1,6 +1,7 @@
 package com.team4.live_calendar.domain.calendar.service
 
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkPreviewResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkResponse
 import com.team4.live_calendar.domain.calendar.entity.CalendarInvitation
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -54,6 +55,12 @@ class CalendarInviteLinkService(
         )
     }
 
+    fun preview(userId: Long, token: String): CalendarInviteLinkPreviewResponse {
+        val link = requireActiveLink(calendarInvitationRepository.findByTokenHash(OpaqueToken.hash(token)))
+        val alreadyMember = subscribeRepository.existsByUserIdAndCalendarId(userId, requireNotNull(link.calendar.id))
+        return CalendarInviteLinkPreviewResponse.from(link, alreadyMember)
+    }
+
     // 같은 캘린더의 발급과 폐기는 소유자 이용 관계를 먼저 잠가 순서대로 처리한다
     private fun findOwnerForUpdate(userId: Long, calendarId: Long): Subscribe {
         val owner = subscribeRepository.findForUpdate(userId = userId, calendarId = calendarId)
@@ -70,6 +77,10 @@ class CalendarInviteLinkService(
         calendarInvitationRepository.findAllByCalendarIdAndStatus(calendarId, InvitationStatus.ACTIVE)
             .forEach { it.revoke() }
     }
+
+    private fun requireActiveLink(link: CalendarInvitation?): CalendarInvitation =
+        link?.takeIf { it.isActiveAt(Instant.now()) && it.role in INVITABLE_ROLES }
+            ?: throw BusinessException(ErrorCode.INVITE_LINK_NOT_FOUND)
 
     companion object {
         private val LINK_LIFETIME = Duration.ofDays(7)

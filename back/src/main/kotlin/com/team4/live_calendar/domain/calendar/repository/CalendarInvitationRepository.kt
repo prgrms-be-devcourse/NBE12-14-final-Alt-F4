@@ -10,6 +10,8 @@ interface CalendarInvitationRepository : JpaRepository<CalendarInvitation, Long>
 
     fun findAllByCalendarIdAndStatus(calendarId: Long, status: InvitationStatus): List<CalendarInvitation>
 
+    fun findByTokenHash(tokenHash: String): CalendarInvitation?
+
     // 캘린더 삭제: 이 캘린더의 초대
     @Modifying
     @Query("delete from CalendarInvitation i where i.calendar.id = :calendarId")

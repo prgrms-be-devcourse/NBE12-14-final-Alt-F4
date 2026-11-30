@@ -1,11 +1,13 @@
 package com.team4.live_calendar.domain.calendar.controller
 
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkPreviewResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkResponse
 import com.team4.live_calendar.domain.calendar.service.CalendarInviteLinkService
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -26,4 +28,10 @@ class CalendarInviteLinkController(
         @PathVariable calendarId: Long,
         @Valid @RequestBody request: CalendarInviteLinkCreateRequest,
     ): CalendarInviteLinkResponse = calendarInviteLinkService.issue(userId, calendarId, request)
+
+    @GetMapping("/calendar-invite-links/{token}")
+    fun preview(
+        @CurrentUserId userId: Long,
+        @PathVariable token: String,
+    ): CalendarInviteLinkPreviewResponse = calendarInviteLinkService.preview(userId, token)
 }

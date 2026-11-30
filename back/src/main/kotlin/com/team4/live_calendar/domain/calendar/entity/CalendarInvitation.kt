@@ -79,6 +79,8 @@ class CalendarInvitation protected constructor(
         status = InvitationStatus.REVOKED
     }
 
+    fun isActiveAt(now: Instant): Boolean = status == InvitationStatus.ACTIVE && expiresAt.isAfter(now)
+
     companion object {
         fun create(
             calendar: Calendar,
