@@ -283,9 +283,10 @@ function EventDetailDialog({
   const category = calendar?.categories.find((item) => item.id === event.categoryId);
   const canEdit = canEditEvents(calendar?.role);
   const isRecurring = event.rrule !== null;
-  // 반복 일정은 수정·삭제 전에 범위를 고른다. 반복이 아니면 삭제는 확인 창으로 묻는다
+  // 반복 일정은 수정·삭제 전에 범위를 고른다. 삭제는 범위를 고른 뒤(반복이 아니면 바로) 확인 창으로 묻는다
+  // 휴지통으로 가는 삭제: 반복 없음·모든 일정·이 일정만 (이후는 첫 회차일 때만)
   const [choosing, setChoosing] = useState<"edit" | "delete" | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState<{ scope?: RecurrenceScope } | null>(null);
   const deletion = useDeleteEvent();
   // 내 화면에서만 숨기기: 역할과 상관없이 누구나 (반복 일정은 시리즈 전체)
   const [confirmingHide, setConfirmingHide] = useState(false);
@@ -320,12 +321,6 @@ function EventDetailDialog({
         {event.description && <Row label="설명">{event.description}</Row>}
       </dl>
 
-      {deletion.isError && !confirmingDelete && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
-          {errorMessage(deletion.error)}
-        </p>
-      )}
-
       {choosing === null && (
         <div className="mt-5 flex items-center gap-2 border-t border-line pt-3">
           <Button variant="ghost" size="sm" onClick={() => setConfirmingHide(true)} disabled={deletion.isPending}>
@@ -335,7 +330,7 @@ function EventDetailDialog({
           <div className="flex-1" />
           {canEdit && (
             <>
-              <Button variant="danger" onClick={() => (isRecurring ? setChoosing("delete") : setConfirmingDelete(true))} disabled={deletion.isPending}>
+              <Button variant="danger" onClick={() => (isRecurring ? setChoosing("delete") : setConfirmingDelete({}))} disabled={deletion.isPending}>
                 삭제
               </Button>
               <Button onClick={() => (isRecurring ? setChoosing("edit") : onEdit())}>수정</Button>
@@ -372,7 +367,7 @@ function EventDetailDialog({
               key={scope}
               variant="secondary"
               disabled={deletion.isPending}
-              onClick={() => (choosing === "edit" ? onEdit(scope) : remove(scope))}
+              onClick={() => (choosing === "edit" ? onEdit(scope) : setConfirmingDelete({ scope }))}
             >
               {scopeLabels[scope]}
             </Button>
@@ -385,21 +380,36 @@ function EventDetailDialog({
 
       {confirmingDelete && (
         <ConfirmDialog
-          title="일정 삭제"
-          message={`'${event.title}' 일정을 삭제할까요?`}
+          {...deleteConfirmText(confirmingDelete.scope, event.title)}
           confirmLabel="삭제"
           danger
           pending={deletion.isPending}
           error={deletion.isError ? errorMessage(deletion.error) : null}
-          onConfirm={() => remove()}
+          onConfirm={() => remove(confirmingDelete.scope)}
           onClose={() => {
             deletion.reset();
-            setConfirmingDelete(false);
+            setConfirmingDelete(null);
           }}
         />
       )}
     </Modal>
   );
+}
+
+// 삭제 확인 창의 제목·문구 (휴지통에 들어가는지 알린다)
+function deleteConfirmText(scope: RecurrenceScope | undefined, title: string): { title: string; message: string } {
+  switch (scope) {
+    case "THIS":
+      return { title: "이 일정만 삭제", message: "이 회차를 삭제할까요? 삭제한 회차는 30일 동안 캘린더 설정 > 휴지통에서 되돌릴 수 있어요." };
+    case "THIS_AND_FOLLOWING":
+      // 프론트는 첫 회차인지 모르므로 문구로 알린다
+      return {
+        title: "이 일정과 이후 삭제",
+        message: "이 회차부터는 휴지통에 들어가지 않고 바로 지워져요. 첫 회차를 고르면 모든 일정 삭제와 같아 휴지통으로 옮겨져요. 삭제할까요?",
+      };
+    default:
+      return { title: "일정 삭제", message: `'${title}' 일정을 삭제할까요? 삭제한 일정은 30일 동안 캘린더 설정 > 휴지통에서 되돌릴 수 있어요.` };
+  }
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { TrashSection } from "@/features/event/components/TrashSection";
 import { useRoomIdByCalendarId } from "@/features/room/hooks";
 import { ShareCreateSection } from "@/features/share/components/ShareCreateSection";
 import { errorMessage, fieldError } from "@/shared/api/errors";
@@ -36,7 +37,7 @@ const roleNames: Record<string, string> = {
   SUBSCRIBER: "구독",
 };
 
-// /calendars/[calendarId]/settings: 기본 정보, 내 그룹 위치, 알림, 카테고리, 공유 페이지, 삭제·나가기
+// /calendars/[calendarId]/settings: 기본 정보, 내 그룹 위치, 알림, 카테고리, 휴지통, 공유 페이지, 삭제·나가기
 export function CalendarSettingsScreen() {
   const calendarId = Number(useParams<{ calendarId: string }>().calendarId);
   const validId = Number.isInteger(calendarId) && calendarId > 0;
@@ -69,6 +70,7 @@ export function CalendarSettingsScreen() {
       <GroupSection calendar={calendar.data} groups={groups.data} />
       {summary && <NotificationSection calendar={summary} />}
       <CategorySection calendarId={calendarId} categories={summary?.categories ?? []} editable={canEditEvents(calendar.data.role)} />
+      {canEditEvents(calendar.data.role) && <TrashSection calendarId={calendarId} />}
       {owner && <ShareCreateSection calendarId={calendarId} ownedCalendars={ownedCalendars} />}
       <DangerSection calendar={calendar.data} />
     </main>

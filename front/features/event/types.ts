@@ -20,6 +20,26 @@ export type EventItem = {
   updatedAt: string;
 };
 
+// GET /api/v1/calendars/{calendarId}/trash 의 한 줄 (최근 삭제순, 30일 지난 것은 빠짐)
+// kind EVENT: 전체 삭제한 일정 (반복 일정은 시리즈 값 그대로 한 줄), occurrenceStart는 null
+// kind OCCURRENCE: "이 일정만" 삭제한 회차. occurrenceStart는 원래 회차 시작, 시각은 바꿔 둔 회차면 바꾼 값
+// deletedBy는 지운 사람이 없어졌으면(탈퇴 등) null
+export type TrashedEvent = {
+  kind: "EVENT" | "OCCURRENCE";
+  id: number;
+  occurrenceStart: string | null;
+  calendarId: number;
+  title: string;
+  startAt: string;
+  endAt: string;
+  isAllDay: boolean;
+  timezone: string;
+  rrule: string | null;
+  deletedAt: string;
+  expiresAt: string;
+  deletedBy: { id: number; nickname: string } | null;
+};
+
 export type CalendarView = "day" | "week" | "month" | "year" | "agenda";
 
 // 반복 일정을 고치거나 지울 때 범위 (반복 없는 일정은 보내지 않는다)
