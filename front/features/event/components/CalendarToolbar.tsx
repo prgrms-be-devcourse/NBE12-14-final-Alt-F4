@@ -11,6 +11,7 @@ type Props = {
   view: CalendarView;
   date: Date;
   today: Date;
+  title?: string; // 없으면 보기·날짜로 만든다 (일정 보기는 받은 범위를 받는다)
   shortcutsEnabled: boolean;
   onChange: (view: CalendarView, date: Date) => void;
   onToggleShortcuts: () => void;
@@ -20,7 +21,7 @@ const TOGGLE_SHORTCUTS = "TOGGLE_SHORTCUTS";
 
 // 흰 카드 맨 위 한 줄: 오늘, ‹ ›, 제목, 보기 메뉴 (일·주·월·연도·일정 + 단축키 켜기·끄기)
 // 새 일정은 사이드바의 "＋ 만들기" 메뉴로 옮겼다
-export function CalendarToolbar({ view, date, today, shortcutsEnabled, onChange, onToggleShortcuts }: Props) {
+export function CalendarToolbar({ view, date, today, title, shortcutsEnabled, onChange, onToggleShortcuts }: Props) {
   const hint = (key: string) => (shortcutsEnabled ? ` (${key})` : "");
   return (
     <div className="flex h-16 shrink-0 items-center gap-1.5 pl-5 pr-4">
@@ -33,7 +34,7 @@ export function CalendarToolbar({ view, date, today, shortcutsEnabled, onChange,
       <IconButton label={`다음 기간${hint("J")}`} onClick={() => onChange(view, stepDate(view, date, 1))}>
         <ChevronRight className="h-5 w-5" aria-hidden />
       </IconButton>
-      <h1 className="ml-2 text-[22px] font-semibold tracking-[-0.01em]">{viewTitle(view, date)}</h1>
+      <h1 className="ml-2 text-[22px] font-semibold tracking-[-0.01em]">{title ?? viewTitle(view, date)}</h1>
       <Dropdown<string>
         label="보기"
         hideLabel
