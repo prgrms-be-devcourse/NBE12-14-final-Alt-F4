@@ -66,13 +66,13 @@ class RoomFreeTimeControllerTest(
 
     private fun <T : Any> persist(entity: T): T = entity.also { em.persist(it) }
 
-    private fun createRoom(name: String, startDate: String, endDate: String, dailyStart: String, dailyEnd: String) =
+    private fun createRoom(name: String, startDate: String, endDate: String?, dailyStart: String, dailyEnd: String) =
         roomService.create(
             requireNotNull(owner.id),
             RoomCreateRequest(
                 name = name,
                 startDate = LocalDate.parse(startDate),
-                endDate = LocalDate.parse(endDate),
+                endDate = endDate?.let(LocalDate::parse),
                 dailyStartTime = LocalTime.parse(dailyStart),
                 dailyEndTime = LocalTime.parse(dailyEnd),
                 timezone = "Asia/Seoul",
@@ -128,6 +128,28 @@ class RoomFreeTimeControllerTest(
             jsonPath("$.freeTimes[0].startAt") { value("2026-11-24T00:00:00Z") }
             jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T09:00:00Z") }
             jsonPath("$.freeTimes[1].startAt") { value("2026-11-25T00:00:00Z") }
+        }
+    }
+
+    @Test
+    fun `끝 없는 방은 조회 구간 끝까지 날마다 범위를 계산한다`() {
+        // given: 11/24부터 끝 없이, 매일 09:00~18:00
+        val openRoom = createRoom("스터디", "2026-11-24", null, "09:00", "18:00")
+
+        // when: 서울 11/24 0시 ~ 12/1 0시 (한 주)
+        val result = freeTimes(
+            owner,
+            roomCode = openRoom.id,
+            from = "2026-11-23T15:00:00Z",
+            to = "2026-11-30T15:00:00Z",
+        )
+
+        // then: 7일 모두 범위, 마지막은 11/30 09:00~18:00 (UTC 00:00~09:00)
+        result.andExpect {
+            status { isOk() }
+            jsonPath("$.windows.length()") { value(7) }
+            jsonPath("$.freeTimes.length()") { value(7) }
+            jsonPath("$.windows[6].startAt") { value("2026-11-30T00:00:00Z") }
         }
     }
 

@@ -98,7 +98,8 @@ class RoomSharedEventService(
         }
         val (periodStart, periodEnd) = room.period()
         val start = maxOf(from, periodStart)
-        val end = minOf(to, periodEnd)
+        // 끝 없는 방은 조회 구간 끝까지
+        val end = periodEnd?.let { minOf(to, it) } ?: to
         if (!start.isBefore(end)) return emptyList()
 
         val shares = roomSharedEventRepository.findAllActiveInRoom(requireNotNull(room.id))
