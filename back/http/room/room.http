@@ -23,6 +23,20 @@ Content-Type: application/json
     client.global.set("roomId", response.body.id);
 %}
 
+### 끝 날짜 없는 조율방 생성 (201) - endDate를 빼면 시작 날짜부터 계속 조율한다. 응답 endDate는 null
+POST {{baseUrl}}/api/v1/rooms
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "스터디",
+  "startDate": "2026-11-24",
+  "dailyStartTime": "20:00",
+  "dailyEndTime": "22:00",
+  "timezone": "Asia/Seoul",
+  "groupId": {{groupId}}
+}
+
 ### 내 조율방 목록 (200)
 GET {{baseUrl}}/api/v1/rooms
 Authorization: Bearer {{accessToken}}
