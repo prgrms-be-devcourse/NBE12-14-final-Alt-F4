@@ -100,9 +100,9 @@ export function useDeleteEvent() {
   });
 }
 
-// 캘린더 휴지통. 편집 권한이 있을 때만 부른다 (없으면 서버가 404)
-export function useTrash(calendarId: number, enabled: boolean) {
-  return useQuery({ queryKey: eventQueryKeys.trash(calendarId), queryFn: () => fetchTrash(calendarId), enabled });
+// 캘린더 휴지통. 편집 권한이 있는 캘린더만 부른다 (없으면 서버가 404)
+export function useTrash(calendarId: number) {
+  return useQuery({ queryKey: eventQueryKeys.trash(calendarId), queryFn: () => fetchTrash(calendarId) });
 }
 
 // 복원·영구 삭제: 성공하면 휴지통과 달력을 다시 조회한다

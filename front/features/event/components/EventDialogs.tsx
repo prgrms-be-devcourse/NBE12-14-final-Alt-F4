@@ -400,7 +400,7 @@ function EventDetailDialog({
 function deleteConfirmText(scope: RecurrenceScope | undefined, title: string): { title: string; message: string } {
   switch (scope) {
     case "THIS":
-      return { title: "이 일정만 삭제", message: "이 회차를 삭제할까요? 삭제한 회차는 30일 동안 캘린더 설정 > 휴지통에서 되돌릴 수 있어요." };
+      return { title: "이 일정만 삭제", message: "이 회차를 삭제할까요? 삭제한 회차는 30일 동안 휴지통에서 되돌릴 수 있어요." };
     case "THIS_AND_FOLLOWING":
       // 프론트는 첫 회차인지 모르므로 문구로 알린다
       return {
@@ -408,7 +408,7 @@ function deleteConfirmText(scope: RecurrenceScope | undefined, title: string): {
         message: "이 회차부터는 휴지통에 들어가지 않고 바로 지워져요. 첫 회차를 고르면 모든 일정 삭제와 같아 휴지통으로 옮겨져요. 삭제할까요?",
       };
     default:
-      return { title: "일정 삭제", message: `'${title}' 일정을 삭제할까요? 삭제한 일정은 30일 동안 캘린더 설정 > 휴지통에서 되돌릴 수 있어요.` };
+      return { title: "일정 삭제", message: `'${title}' 일정을 삭제할까요? 삭제한 일정은 30일 동안 휴지통에서 되돌릴 수 있어요.` };
   }
 }
 
