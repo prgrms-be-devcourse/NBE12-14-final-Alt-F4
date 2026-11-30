@@ -13,6 +13,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
+import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
 import org.springframework.data.annotation.CreatedDate
@@ -22,7 +23,10 @@ import java.time.Instant
 // 캘린더 초대 링크 (토큰 원문은 저장하지 않고 SHA-256 해시만 저장)
 @Entity
 @EntityListeners(AuditingEntityListener::class)
-@Table(name = "calendar_invitations")
+@Table(
+    name = "calendar_invitations",
+    uniqueConstraints = [UniqueConstraint(name = "uk_calendar_invitations_token_hash", columnNames = ["token_hash"])],
+)
 class CalendarInvitation protected constructor(
     calendar: Calendar,
     user: User,
@@ -70,6 +74,12 @@ class CalendarInvitation protected constructor(
     @Column(name = "created_at", nullable = false, updatable = false)
     lateinit var createdAt: Instant
         protected set
+
+    fun revoke() {
+        status = InvitationStatus.REVOKED
+    }
+
+    fun isActiveAt(now: Instant): Boolean = status == InvitationStatus.ACTIVE && expiresAt.isAfter(now)
 
     companion object {
         fun create(
