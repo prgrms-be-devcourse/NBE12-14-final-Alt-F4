@@ -2,6 +2,8 @@
 
 import { startOfDay } from "date-fns";
 import { useMemo, useState } from "react";
+import { ShareEventList } from "./ShareEventList";
+import { useGroups } from "@/features/calendar/hooks";
 import { periodText } from "@/features/event/components/EventDialogs";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
@@ -26,6 +28,7 @@ export function ShareManageDialog({ room, onClose }: { room: RoomDetail; onClose
   const [today] = useState(() => startOfDay(new Date()));
   const [steps, setSteps] = useState(1);
   const range = useMemo(() => loadedPeriod(period, today, steps), [period, today, steps]);
+  const groups = useGroups();
   const shares = useSharedEventsInPeriod(room.id, range, true);
   const change = useChangeSharedEventModes(room.id);
   const [notice, setNotice] = useState("");
@@ -79,47 +82,21 @@ export function ShareManageDialog({ room, onClose }: { room: RoomDetail; onClose
         {period.end === null && (
           <LoadedPeriodBar start={range.start} end={range.end} busy={shares.isFetching} onMore={() => setSteps((value) => value + 1)} />
         )}
-        {shares.isPending ? (
+        {shares.isPending || groups.isPending ? (
           <Spinner />
-        ) : shares.isError ? (
+        ) : shares.isError || groups.isError ? (
           <p role="alert" className="text-sm text-red-600">
-            {errorMessage(shares.error)}
+            {errorMessage(shares.error ?? groups.error)}
           </p>
         ) : mine.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted">아직 공유한 일정이 없어요.</p>
         ) : (
-          <>
-            <label className="flex items-center gap-2 rounded-lg bg-field px-3 py-2 text-sm font-semibold">
-              <input type="checkbox" className="accent-brand" disabled={busy}
-                checked={picked.length === mine.length} onChange={e => toggle(mine.map(({ item }) => item.id), e.target.checked)} />
-              불러온 일정 전체 선택 <span className="ml-auto tabular-nums">{mine.length}개</span>
-            </label>
-            <div className="grid max-h-[45vh] gap-4 overflow-y-auto">
-              {modes.map(mode => {
-                const rows = mine.filter(({ item }) => item.displayMode === mode.value);
-                if (!rows.length) return null;
-                const all = rows.every(({ item }) => selected.has(item.id));
-                return <section key={mode.value} className="overflow-hidden rounded-xl border border-line-strong">
-                  <header className="flex items-center justify-between gap-2 bg-background px-3 py-2">
-                    <h3 className="text-sm font-semibold">{mode.label} 공개 <span className="text-muted">{rows.length}개</span></h3>
-                    <button type="button" disabled={busy} className="rounded px-1 py-1 text-xs font-medium text-brand"
-                      onClick={() => toggle(rows.map(({item}) => item.id), !all)}>{all ? "그룹 선택 해제" : "그룹 전체 선택"}</button>
-                  </header>
-                  <ul className="divide-y divide-line">{rows.map(({ item, repeat }) => (
-                    <li key={item.id}>
-                      <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-background has-checked:bg-brand-soft">
-                        <input type="checkbox" checked={selected.has(item.id)} disabled={busy}
-                          className="h-4 w-4 shrink-0 accent-brand" onChange={e => toggle([item.id], e.target.checked)} />
-                        <span className="min-w-0"><span className="block break-words text-sm font-medium">{item.title ?? "내 일정"}</span>
-                          <span className="block text-xs leading-5 text-muted">{periodText(item)}{repeat && " · 반복"}</span>
-                        </span>
-                      </label>
-                    </li>
-                  ))}</ul>
-                </section>;
-              })}
-            </div>
-          </>
+          <ShareEventList groups={groups.data ?? []} selected={selected} busy={busy} onToggle={toggle}
+            rows={mine.map(({ item, repeat }) => ({
+              id: item.id, calendarId: item.calendarId, categoryId: item.categoryId, title: item.title ?? "내 일정",
+              period: periodText(item) + (repeat ? " · 반복" : ""),
+              badge: item.displayMode === "TIME_ONLY" ? "시간만" : "캘린더 이름도",
+            }))} />
         )}
 
         {actionError && (

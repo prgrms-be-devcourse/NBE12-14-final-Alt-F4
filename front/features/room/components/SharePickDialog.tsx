@@ -3,13 +3,12 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { startOfDay } from "date-fns";
 import { useMemo, useState } from "react";
-import { colorOf } from "@/features/calendar/color";
+import { ShareEventList } from "./ShareEventList";
 import { useGroups } from "@/features/calendar/hooks";
 import { fetchEvents } from "@/features/event/api";
 import { periodText } from "@/features/event/components/EventDialogs";
 import type { EventItem } from "@/features/event/types";
 import { errorMessage, hasCode } from "@/shared/api/errors";
-import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
 import { Spinner } from "@/shared/ui/Spinner";
@@ -53,9 +52,6 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
   const share = useShareEvents(room.id);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [weekView, setWeekView] = useState(false);
-  const [categoryId, setCategoryId] = useState<number | "all">("all");
-
-  const calendars = useMemo(() => (groups.data ?? []).flatMap((group) => group.calendars), [groups.data]);
   // 반복 일정은 회차마다 같은 id라 한 줄로 (첫 회차). 이 방의 확정 일정(공통 캘린더)은 공유할 수 없어 뺀다
   const rows = useMemo(() => {
     const unique = new Map<number, { event: EventItem; repeat: boolean }>();
@@ -68,20 +64,8 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
     return [...unique.values()];
   }, [events.data, room.calendarId]);
   const locked = useMemo(() => new Set((shares.data ?? []).filter((item) => item.isMine && item.eventId !== null).map((item) => item.eventId as number)), [shares.data]);
-  const categories = useMemo(() => {
-    const used = new Set(rows.map((row) => row.event.categoryId));
-    return calendars.flatMap((calendar) => calendar.categories).filter((category) => used.has(category.id));
-  }, [rows, calendars]);
-
-  const visibleRows = categoryId === "all" ? rows : rows.filter((row) => row.event.categoryId === categoryId);
-  const byCalendar = calendars
-    .map((calendar) => ({ calendar, rows: visibleRows.filter((row) => row.event.calendarId === calendar.id) }))
-    .filter((group) => group.rows.length > 0);
   // 새로 체크한 일정만 (그사이 공유돼 "공유 중"이 된 것은 뺀다)
   const picked = [...selected].filter((id) => !locked.has(id));
-  const visibleIds = new Set(visibleRows.map((row) => row.event.id));
-  const pickedOutside = picked.filter((id) => !visibleIds.has(id)).length;
-
   function toggle(ids: number[], on: boolean) {
     setSelected((previous) => {
       const next = new Set(previous);
@@ -131,72 +115,12 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
         ) : rows.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted">조율 기간에 공유할 수 있는 내 일정이 없어요.</p>
         ) : (
-          <>
-            {categories.length > 0 && (
-              <div role="group" aria-label="카테고리" className="flex flex-wrap gap-1.5">
-                <CategoryChip label="모든 카테고리" pressed={categoryId === "all"} onClick={() => setCategoryId("all")} />
-                {categories.map((category) => (
-                  <CategoryChip
-                    key={category.id}
-                    label={category.name}
-                    color={colorOf(category.color)}
-                    pressed={categoryId === category.id}
-                    onClick={() => setCategoryId(category.id)}
-                  />
-                ))}
-              </div>
-            )}
-            <div className="-mx-1 max-h-[46vh] overflow-y-auto px-1">
-              {byCalendar.map(({ calendar, rows: calendarRows }) => {
-                const selectable = calendarRows.filter((row) => !locked.has(row.event.id)).map((row) => row.event.id);
-                const allOn = selectable.length > 0 && selectable.every((id) => selected.has(id));
-                return (
-                  <section key={calendar.id} className="border-b border-line py-2 last:border-b-0">
-                    <label className="flex h-8 items-center gap-2.5 text-[13px] font-semibold text-zinc-700">
-                      <input
-                        type="checkbox"
-                        checked={allOn}
-                        disabled={selectable.length === 0}
-                        onChange={(event) => toggle(selectable, event.target.checked)}
-                        className="h-4 w-4 accent-brand"
-                      />
-                      <span aria-hidden className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: colorOf(calendar.color) }} />
-                      {calendar.name} 일정 전부 선택
-                      <span className="ml-auto font-medium text-muted">{calendarRows.length}개</span>
-                    </label>
-                    <ul>
-                      {calendarRows.map(({ event, repeat }) => {
-                        const isLocked = locked.has(event.id);
-                        return (
-                          <li key={event.id}>
-                            <label className={cn("flex min-h-11 items-center gap-2.5 pl-6 text-sm", isLocked && "text-muted")}>
-                              <input
-                                type="checkbox"
-                                checked={isLocked || selected.has(event.id)}
-                                disabled={isLocked || share.isPending}
-                                onChange={(changeEvent) => toggle([event.id], changeEvent.target.checked)}
-                                className="h-4 w-4 accent-brand"
-                              />
-                              <span className="flex min-w-0 flex-1 flex-col">
-                                <span className="truncate font-medium">{event.title}</span>
-                                <span className="text-xs text-muted">{periodText(event)}</span>
-                              </span>
-                              {isLocked ? (
-                                <span className="shrink-0 rounded-full bg-zinc-100 px-2 text-[11px] font-semibold leading-5 text-zinc-600">공유 중</span>
-                              ) : (
-                                repeat && <span className="shrink-0 rounded-full bg-brand-soft px-2 text-[11px] font-semibold leading-5 text-brand-ink">모든 회차가 공유돼요</span>
-                              )}
-                            </label>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </section>
-                );
-              })}
-              {byCalendar.length === 0 && <p className="py-6 text-center text-sm text-muted">이 카테고리의 일정이 없어요.</p>}
-            </div>
-          </>
+          <ShareEventList groups={groups.data ?? []} selected={selected} busy={share.isPending} onToggle={toggle}
+            rows={rows.map(({ event, repeat }) => ({
+              id: event.id, calendarId: event.calendarId, categoryId: event.categoryId, title: event.title,
+              period: periodText(event), locked: locked.has(event.id),
+              badge: locked.has(event.id) ? "공유 중" : repeat ? "모든 회차 공유" : undefined,
+            }))} />
         )}
 
         {shareError && (
@@ -207,8 +131,6 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
         <div className="flex items-center gap-2 border-t border-line pt-3">
           <span className="text-[13px] text-zinc-600">
             새로 고른 일정 <b className="text-foreground">{picked.length}개</b>
-            {/* 카테고리로 거르기 전에 고른 일정도 함께 공유된다: 화면에 안 보이는 개수를 알린다 */}
-            {pickedOutside > 0 && ` (다른 카테고리 ${pickedOutside}개 포함)`}
           </span>
           <div className="flex-1" />
           <Button variant="ghost" onClick={onClose} disabled={share.isPending}>
@@ -220,22 +142,5 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
         </div>
       </div>
     </Modal>
-  );
-}
-
-function CategoryChip({ label, color, pressed, onClick }: { label: string; color?: string; pressed: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      onClick={onClick}
-      className={cn(
-        "flex h-7 items-center gap-1.5 rounded-full border px-3 text-[12.5px] outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30",
-        pressed ? "border-transparent bg-brand-soft font-semibold text-brand-ink" : "border-line-strong bg-white text-zinc-700",
-      )}
-    >
-      {color && <span aria-hidden className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />}
-      {label}
-    </button>
   );
 }

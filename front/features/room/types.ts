@@ -90,6 +90,8 @@ export type SharedEvent = {
   calendarName: string | null; // CALENDAR_NAME_AND_TIME일 때만
   title: string | null; // 내 공유만
   eventId: number | null; // 내 공유만
+  calendarId: number | null;
+  categoryId: number | null;
   startAt: string;
   endAt: string;
   isAllDay: boolean;
