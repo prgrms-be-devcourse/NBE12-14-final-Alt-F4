@@ -63,6 +63,24 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
   const free = useFreeTimes(room.id, viewStart.toISOString(), viewEnd.toISOString());
   const events = useRoomEvents(room.id, viewStart.toISOString(), viewEnd.toISOString());
   const windows = free.isPlaceholderData ? [] : free.data?.windows ?? [];
+  // 한 주의 열은 같은 시각 축을 쓴다. 자정을 넘는 범위는 각 날짜에 걸친 부분으로 나눠 본다.
+  const dailyParts = days.flatMap(day => {
+    const nextDay = addDays(day, 1);
+    return windows.flatMap(slot => {
+      const start = new Date(Math.max(+day, Date.parse(slot.startAt)));
+      const end = new Date(Math.min(+nextDay, Date.parse(slot.endAt)));
+      if (start >= end) return [];
+      const first = wallMinutes(start);
+      const last = +end === +nextDay ? 1440 : wallMinutes(end) + (end.getSeconds() > 0 ? 1 : 0);
+      // 서머타임 종료 때 같은 시각이 반복되는 날에는 두 순간을 모두 표시한다.
+      if (start.getTimezoneOffset() !== new Date(+end - 1).getTimezoneOffset()) return [{ start: 0, end: 1440 }];
+      return [{ start: first, end: last }];
+    });
+  });
+  const visibleMinutes = dailyParts.length ? {
+    start: Math.min(...dailyParts.map(part => part.start)),
+    end: Math.max(...dailyParts.map(part => part.end)),
+  } : undefined;
   const [minimum, setMinimum] = useState(0);
   const available = (free.isPlaceholderData ? [] : free.data?.freeTimes ?? [])
     .filter(slot => Date.parse(slot.endAt) - Date.parse(slot.startAt) >= minimum * 60_000);
@@ -223,6 +241,7 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
 
       {(free.error || events.error) && <p role="alert">{errorMessage(free.error ?? events.error)}</p>}
       <TimeGrid
+        visibleMinutes={visibleMinutes}
         onColumnClick={(day, minute) => {
           const start = new Date(day).setMinutes(minute);
           const window = windows.find(w => Date.parse(w.startAt) <= start && start < Date.parse(w.endAt));
