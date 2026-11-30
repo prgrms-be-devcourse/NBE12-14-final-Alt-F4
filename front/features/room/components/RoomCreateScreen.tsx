@@ -25,6 +25,8 @@ export function RoomCreateScreen() {
   const ensureGroup = useEnsureGroup();
   const [today] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [startDate, setStartDate] = useState(today);
+  // 끝 없음: 끝 날짜를 보내지 않는다 (언제 끝날지 모르는 스터디 방처럼 계속 조율)
+  const [openEnded, setOpenEnded] = useState(false);
   const [timezone, setTimezone] = useState(browserTimeZone);
   const [localErrors, setLocalErrors] = useState<LocalErrors>({});
   const [groupChoice, setGroupChoice] = useState<GroupChoice | null>(null);
@@ -33,10 +35,11 @@ export function RoomCreateScreen() {
     event.preventDefault();
     if (!groups.data) return;
     const form = new FormData(event.currentTarget);
+    const endDate = String(form.get("endDate") ?? "");
     const request = {
       name: String(form.get("name") ?? "").trim(),
       startDate: String(form.get("startDate") ?? ""),
-      endDate: String(form.get("endDate") ?? ""),
+      ...(!openEnded && { endDate }),
       dailyStartTime: String(form.get("dailyStartTime") ?? ""),
       dailyEndTime: String(form.get("dailyEndTime") ?? ""),
       timezone: String(form.get("timezone") ?? "").trim(),
@@ -44,7 +47,8 @@ export function RoomCreateScreen() {
     const choice = resolveGroupChoice(groupChoice, groups.data);
     const errors: LocalErrors = {
       ...(!request.name && { name: "방 이름을 입력해 주세요." }),
-      ...(request.endDate < request.startDate && { endDate: "끝 날짜는 시작 날짜와 같거나 뒤여야 해요." }),
+      ...(!openEnded && !endDate && { endDate: "끝 날짜를 고르거나 \"끝 날짜 없음\"을 켜 주세요." }),
+      ...(!openEnded && endDate && endDate < request.startDate && { endDate: "끝 날짜는 시작 날짜와 같거나 뒤여야 해요." }),
       groupName: groupNameError(choice),
     };
     setLocalErrors(errors);
@@ -116,9 +120,22 @@ export function RoomCreateScreen() {
             min={startDate}
             max="9999-12-31"
             defaultValue={today}
-            error={endDateError}
+            disabled={openEnded}
+            error={openEnded ? undefined : endDateError}
             onChange={() => setLocalErrors((previous) => ({ ...previous, endDate: undefined }))}
           />
+          <label className="col-start-2 -mt-1 flex items-center gap-2 text-[13px] text-zinc-700">
+            <input
+              type="checkbox"
+              checked={openEnded}
+              onChange={(event) => {
+                setOpenEnded(event.target.checked);
+                setLocalErrors((previous) => ({ ...previous, endDate: undefined }));
+              }}
+              className="h-4 w-4 accent-brand"
+            />
+            끝 날짜 없음 (계속 조율)
+          </label>
           <TextField label="매일 시작" name="dailyStartTime" type="time" defaultValue="09:00" />
           <TextField label="매일 끝" name="dailyEndTime" type="time" defaultValue="18:00" />
         </div>

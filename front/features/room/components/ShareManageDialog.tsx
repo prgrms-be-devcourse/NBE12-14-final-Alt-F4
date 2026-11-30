@@ -1,5 +1,6 @@
 "use client";
 
+import { startOfDay } from "date-fns";
 import { useMemo, useState } from "react";
 import { periodText } from "@/features/event/components/EventDialogs";
 import { errorMessage } from "@/shared/api/errors";
@@ -8,8 +9,9 @@ import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
 import { Spinner } from "@/shared/ui/Spinner";
 import { useChangeSharedEventDisplayMode, useSharedEventsInPeriod, useUnshareEvents } from "../hooks";
-import { roomPeriod } from "../period";
+import { loadedPeriod, roomPeriod } from "../period";
 import type { RoomDetail, SharedEvent, SharedEventDisplayMode } from "../types";
+import { LoadedPeriodBar } from "./LoadedPeriodBar";
 
 const modes: Array<{ value: SharedEventDisplayMode; label: string }> = [
   { value: "TIME_ONLY", label: "시간만" },
@@ -20,7 +22,11 @@ const modes: Array<{ value: SharedEventDisplayMode; label: string }> = [
 // 반복 일정은 회차마다 줄이 오므로 공유 id로 한 줄씩 묶는다
 export function ShareManageDialog({ room, onClose }: { room: RoomDetail; onClose: () => void }) {
   const period = useMemo(() => roomPeriod(room), [room]);
-  const shares = useSharedEventsInPeriod(room.id, period, true);
+  // 끝 없는 방은 오늘부터 90일씩 늘려 부른다. 보이는 구간 밖의 공유는 "더 보기"로 본다
+  const [today] = useState(() => startOfDay(new Date()));
+  const [steps, setSteps] = useState(1);
+  const range = useMemo(() => loadedPeriod(period, today, steps), [period, today, steps]);
+  const shares = useSharedEventsInPeriod(room.id, range, true);
   const change = useChangeSharedEventDisplayMode(room.id);
   const unshare = useUnshareEvents(room.id);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
@@ -53,6 +59,9 @@ export function ShareManageDialog({ room, onClose }: { room: RoomDetail; onClose
     <Modal title="내 공유 관리" onClose={onClose} busy={unshare.isPending}>
       <div className="flex flex-col gap-3">
         <p className="text-[13px] leading-5 text-muted">다른 참여자에게 무엇을 보일지 고르고, 뺄 공유는 체크해요. 제목은 나에게만 보여요.</p>
+        {period.end === null && (
+          <LoadedPeriodBar start={range.start} end={range.end} busy={shares.isFetching} onMore={() => setSteps((value) => value + 1)} />
+        )}
         {shares.isPending ? (
           <Spinner />
         ) : shares.isError ? (

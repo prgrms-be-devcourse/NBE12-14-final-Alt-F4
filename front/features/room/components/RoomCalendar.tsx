@@ -45,14 +45,15 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
   const view: RoomView = searchParams.get("view") === "day" ? "day" : "week";
   // 날짜: 없거나 기간보다 앞이면 기간 시작, 뒤면 기간 끝 바로 전 (내 시간대의 날짜)
   const firstDay = startOfDay(period.start);
-  const lastDay = startOfDay(new Date(period.end.getTime() - 1));
+  // 끝 없는 방은 뒤로 자르지 않는다
+  const lastDay = period.end ? startOfDay(new Date(period.end.getTime() - 1)) : null;
   const requested = parseDateParam(searchParams.get("date"), firstDay);
-  const date = requested < firstDay ? firstDay : requested > lastDay ? lastDay : requested;
+  const date = requested < firstDay ? firstDay : lastDay && requested > lastDay ? lastDay : requested;
   const days = view === "week" ? weekDays(date).map((day) => startOfDay(day)) : [startOfDay(date)];
   const viewStart = days[0];
   const viewEnd = addDays(days[days.length - 1], 1);
   const canPrev = viewStart > period.start;
-  const canNext = viewEnd < period.end;
+  const canNext = period.end === null || viewEnd < period.end;
 
   const shared = useSharedEvents(room.id, viewStart, viewEnd);
 
@@ -105,7 +106,7 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
   }, [shared.data, hiddenTags, viewStartKey, dayCount, orderByTag]);
 
   function go(nextView: RoomView, nextDate: Date) {
-    const clamped = nextDate < firstDay ? firstDay : nextDate > lastDay ? lastDay : nextDate;
+    const clamped = nextDate < firstDay ? firstDay : lastDay && nextDate > lastDay ? lastDay : nextDate;
     router.replace(`${pathname}?view=${nextView}&date=${formatDateParam(clamped)}`, { scroll: false });
   }
 
@@ -118,7 +119,7 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
     });
   }
 
-  const dimDay = (day: Date) => addDays(day, 1) <= period.start || day >= period.end;
+  const dimDay = (day: Date) => addDays(day, 1) <= period.start || (period.end !== null && day >= period.end);
   const zoneText = sameTimeZone(room.timezone, myTimeZone) ? `내 시간(${myTimeZone}) 기준` : `내 시간(${myTimeZone}) 기준 · 방은 ${room.timezone}`;
 
   return (

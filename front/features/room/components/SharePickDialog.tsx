@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { startOfDay } from "date-fns";
 import { useMemo, useState } from "react";
 import { colorOf } from "@/features/calendar/color";
 import { useGroups } from "@/features/calendar/hooks";
@@ -13,8 +14,9 @@ import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
 import { Spinner } from "@/shared/ui/Spinner";
 import { PartialShareError, useShareEvents, useSharedEventsInPeriod } from "../hooks";
-import { roomPeriod, splitRange } from "../period";
+import { loadedPeriod, roomPeriod, splitRange } from "../period";
 import type { RoomDetail } from "../types";
+import { LoadedPeriodBar } from "./LoadedPeriodBar";
 
 function shareErrorText(error: unknown): string {
   if (hasCode(error, "EVENT_NOT_SHAREABLE")) return "이 방의 확정 일정은 공유할 수 없어요.";
@@ -28,8 +30,12 @@ function shareErrorText(error: unknown): string {
 // 이미 공유한 일정은 체크한 채 막아 두고, 새로 체크한 일정만 보낸다. 빼기는 "내 공유 관리"에서 한다
 export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: () => void }) {
   const period = useMemo(() => roomPeriod(room), [room]);
-  const startIso = period.start.toISOString();
-  const endIso = period.end.toISOString();
+  // 끝 없는 방은 오늘부터 90일씩 늘려 부른다 (끝 있는 방은 조율 기간 전체)
+  const [today] = useState(() => startOfDay(new Date()));
+  const [steps, setSteps] = useState(1);
+  const range = useMemo(() => loadedPeriod(period, today, steps), [period, today, steps]);
+  const startIso = range.start.toISOString();
+  const endIso = range.end.toISOString();
   // 조율 기간의 내 일정 (90일씩 나눠 받는다). 메인 달력 기간 키와 섞이지 않게 따로 둔다
   // 서버가 사이드바에서 끈 캘린더, 숨긴 일정·카테고리는 빼고 준다
   const events = useQuery({
@@ -39,9 +45,10 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
       const pages = await Promise.all(parts.map(({ from, to }) => fetchEvents({ from: from.toISOString(), to: to.toISOString(), timezone: room.timezone })));
       return pages.flat();
     },
+    placeholderData: keepPreviousData,
   });
   const groups = useGroups();
-  const shares = useSharedEventsInPeriod(room.id, period, true);
+  const shares = useSharedEventsInPeriod(room.id, range, true);
   const share = useShareEvents(room.id);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [categoryId, setCategoryId] = useState<number | "all">("all");
@@ -102,6 +109,9 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
         <p className="rounded-xl bg-field px-3 py-2 text-[12.5px] leading-5 text-zinc-600">
           지금 고른 일정만 공유돼요. 새로 만든 일정은 자동으로 공유되지 않아요. 숨기거나 끈 캘린더의 일정은 여기에 나오지 않아요.
         </p>
+        {period.end === null && (
+          <LoadedPeriodBar start={range.start} end={range.end} busy={events.isFetching || shares.isFetching} onMore={() => setSteps((value) => value + 1)} />
+        )}
 
         {loading ? (
           <Spinner />

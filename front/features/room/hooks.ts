@@ -31,7 +31,8 @@ export const roomQueryKeys = {
   // 공유 일정: 이 앞부분으로 무효화하면 보는 주의 조회와 조율 기간 전체 조회가 함께 다시 불린다
   sharedEvents: (roomId: string) => ["room", "shared-events", roomId] as const,
   sharedEventsRange: (roomId: string, from: string, to: string) => ["room", "shared-events", roomId, from, to] as const,
-  sharedEventsPeriod: (roomId: string) => ["room", "shared-events", roomId, "period"] as const,
+  // 끝 없는 방은 "더 보기"로 구간이 늘어서 구간을 키에 넣는다
+  sharedEventsPeriod: (roomId: string, start: number, end: number) => ["room", "shared-events", roomId, "period", start, end] as const,
 };
 
 export function useRooms() {
@@ -148,7 +149,9 @@ export function useSharedEventsInPeriod(roomId: string, period: { start: Date; e
   const startKey = period.start.getTime();
   const endKey = period.end.getTime();
   return useQuery({
-    queryKey: roomQueryKeys.sharedEventsPeriod(roomId),
+    queryKey: roomQueryKeys.sharedEventsPeriod(roomId, startKey, endKey),
+    // "더 보기"로 구간이 늘 때 목록이 비었다가 다시 그려지지 않게 이전 결과를 보여 둔다
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const parts = splitRange(new Date(startKey), new Date(endKey));
       const pages = await Promise.all(parts.map(({ from, to }) => fetchSharedEvents({ roomId, from: from.toISOString(), to: to.toISOString() })));
