@@ -2,15 +2,19 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { browserTimeZone } from "@/shared/lib/date";
 import { cardClass } from "@/shared/ui/card";
 import { CopyButton } from "@/shared/ui/CopyButton";
 import { Spinner } from "@/shared/ui/Spinner";
+import { ROOM_UNAVAILABLE } from "../api";
 import { roomRangeText } from "../format";
 import { useRoom, useRoomChannel } from "../hooks";
 import { memberColor } from "../sharedLayout";
+import { Users, X } from "lucide-react";
+import { Button } from "@/shared/ui/Button";
+import { RoomActions } from "./RoomActions";
 import { RoomCalendar } from "./RoomCalendar";
 import { RoomChatPanel } from "./RoomChatPanel";
 import { InviteLinkSection, TagInviteSection } from "./RoomInviteSections";
@@ -20,12 +24,25 @@ export function RoomDetailScreen() {
   const roomId = useParams<{ roomId: string }>().roomId;
   const room = useRoom(roomId);
   const router = useRouter();
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [myTimeZone] = useState(browserTimeZone);
   // 방 화면을 보는 동안 채팅·방 신호를 받는다. 방이 삭제되면 목록으로
   useRoomChannel(room.data?.id, () => {
     window.alert("삭제된 방이에요.");
     router.replace("/rooms");
   });
+
+  useEffect(() => {
+    function unavailable(event: Event) {
+      if ((event as CustomEvent<string>).detail.toUpperCase() === roomId.toUpperCase()) {
+        router.replace("/rooms");
+        window.alert("삭제됐거나 이미 나간 방이에요.");
+      }
+    }
+    window.addEventListener(ROOM_UNAVAILABLE, unavailable);
+    return () => window.removeEventListener(ROOM_UNAVAILABLE, unavailable);
+  }, [roomId, router]);
 
   if (room.isPending) return <Spinner fullScreen />;
   if (room.isError) {
@@ -40,16 +57,22 @@ export function RoomDetailScreen() {
   }
 
   return (
-    <main className="flex w-full flex-col gap-7 px-4 py-8 sm:px-6">
-      {/* 정보·참여자·초대 카드는 좁게, 달력만 화면 너비로 */}
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
-        <div className="flex items-center gap-2">
-          <h1 className="min-w-0 break-words text-[22px] font-semibold">{room.data.name}</h1>
-          {room.data.isOwner && <span className="rounded-full bg-brand-soft px-2 text-xs font-semibold text-brand-ink">방장</span>}
-          <Link href="/rooms" className="ml-auto shrink-0 text-sm text-brand hover:underline">
-            목록으로
-          </Link>
+    <main className="flex w-full min-w-0 flex-col gap-3 p-3 sm:p-5">
+      <header className="flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-semibold">{room.data.name}</h1>
+        {room.data.isOwner && <span className="text-xs text-brand">방장</span>}
+        <span className="mr-auto text-sm text-muted">{roomRangeText(room.data, myTimeZone)}</span>
+        <Button variant="secondary" size="sm" aria-expanded={infoOpen} onClick={() => setInfoOpen(!infoOpen)}><Users size={16} />방 정보</Button>
+        <Link href="/rooms" className="text-sm text-brand">목록으로</Link>
+      </header>
+      {room.data.isOwner && room.data.members.length === 1 && !infoOpen && <button className="self-start text-sm text-brand" onClick={() => setInfoOpen(true)}>아직 혼자예요. 방 정보에서 사람을 초대하세요.</button>}
+      <div className="flex min-w-0 gap-3">
+        <div className="min-w-0 flex-1">
+          <RoomCalendar room={room.data} onRefetchRoom={() => void room.refetch()} />
+          <Button variant="secondary" aria-expanded={chatOpen} onClick={() => setChatOpen(!chatOpen)}>채팅 {chatOpen ? "닫기" : "열기"}</Button>
+          {chatOpen && <RoomChatPanel roomId={room.data.id} />}
         </div>
+        {infoOpen && <InfoPanel onClose={() => setInfoOpen(false)}>
         {/* 방 주소: 참여자끼리 방을 열 때 쓴다 (참여 전에는 방 상세가 404라 초대에는 초대 링크를 쓴다) */}
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted">방 코드</span>
@@ -57,7 +80,7 @@ export function RoomDetailScreen() {
           <CopyButton text={() => `${window.location.origin}/rooms/${encodeURIComponent(room.data.id)}`} label="방 주소 복사" />
           <span className="text-xs text-muted">참여자끼리 방을 열 때 쓰는 주소예요. 초대는 초대 링크로 해요.</span>
         </div>
-        <p className="text-sm text-zinc-600">{roomRangeText(room.data, myTimeZone)}</p>
+
         <p className="text-sm">
           <Link href="/calendar" className="text-brand hover:underline">
             캘린더에서 보기
@@ -89,10 +112,32 @@ export function RoomDetailScreen() {
           </>
         )}
 
-        <RoomChatPanel roomId={room.data.id} />
+        <RoomActions room={room.data} />
+        </InfoPanel>}
       </div>
-
-      <RoomCalendar room={room.data} onRefetchRoom={() => void room.refetch()} />
     </main>
   );
+}
+
+function InfoPanel({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    function sync() {
+      dialog!.close();
+      if (desktop.matches) dialog!.show();
+      else dialog!.showModal();
+    }
+    sync();
+    desktop.addEventListener("change", sync);
+    return () => desktop.removeEventListener("change", sync);
+  }, []);
+  return <dialog ref={ref} aria-label="방 정보" onCancel={onClose}
+    onKeyDown={(e) => { if (e.key === "Escape" && e.target instanceof Element && e.target.closest("dialog") === ref.current) onClose(); }}
+    className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-dvh w-[min(360px,100vw)] overflow-y-auto bg-white p-4 shadow-card backdrop:bg-black/25 lg:static lg:h-fit lg:max-h-[86dvh] lg:shrink-0 lg:rounded-card">
+    <div className="flex flex-col gap-4"><div className="flex justify-between"><h2 className="font-semibold">방 정보</h2>
+    <button aria-label="방 정보 닫기" onClick={onClose}><X size={18} /></button></div>{children}</div>
+  </dialog>;
 }
