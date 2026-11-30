@@ -94,3 +94,16 @@ export type SharedEvent = {
   endAt: string;
   isAllDay: boolean;
 };
+
+// 조율방 채팅 메시지. senderTag로 내 메시지를 가른다. 나간 사람의 메시지도 그대로 온다
+export type RoomMessage = { id: number; senderTag: string; nickname: string; content: string; createdAt: string };
+
+// 방 주소(/topic/rooms/{방 코드})로 오는 신호. 채팅만 내용이 같이 오고, 나머지는 "다시 조회하라"는 뜻이다
+export type RoomSignal =
+  | { type: "CHAT_MESSAGE"; roomId: string; message: RoomMessage; occurredAt: string }
+  | {
+      type: "SHARED_EVENTS_CHANGED" | "ROOM_EVENTS_CHANGED" | "MEMBERS_CHANGED" | "ROOM_DELETED";
+      roomId: string;
+      message: null;
+      occurredAt: string;
+    };

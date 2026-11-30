@@ -1,7 +1,9 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { calendarQueryKeys } from "@/features/calendar/hooks";
+import { watchRoom } from "@/features/sync/connection";
 import { hasCode } from "@/shared/api/errors";
 import {
   acceptInvitation,
@@ -10,18 +12,21 @@ import {
   createRoom,
   fetchInvitations,
   fetchInvitePreview,
+  fetchMessages,
   fetchRoom,
   fetchRooms,
   fetchSharedEvents,
   findUserByTag,
   inviteToRoom,
   issueInviteLink,
+  MESSAGE_PAGE_SIZE,
   revokeInviteLink,
+  sendMessage,
   shareEvents,
   unshareEvent,
 } from "./api";
 import { splitRange } from "./period";
-import type { SharedEventDisplayMode } from "./types";
+import type { RoomMessage, RoomSignal, SharedEventDisplayMode } from "./types";
 
 export const roomQueryKeys = {
   list: ["room", "list"] as const,
@@ -33,6 +38,11 @@ export const roomQueryKeys = {
   sharedEventsRange: (roomId: string, from: string, to: string) => ["room", "shared-events", roomId, from, to] as const,
   // 끝 없는 방은 "더 보기"로 구간이 늘어서 구간을 키에 넣는다
   sharedEventsPeriod: (roomId: string, start: number, end: number) => ["room", "shared-events", roomId, "period", start, end] as const,
+  // 채팅 이력 (최신순 페이지들)
+  messages: (roomId: string) => ["room", "messages", roomId] as const,
+  // 빈 시간(2번)·방 확정 일정(4번)을 만들 때 이 앞부분을 키로 쓴다 (방 신호가 이 앞부분으로 무효화한다)
+  freeTimes: (roomId: string) => ["room", "free-times", roomId] as const,
+  events: (roomId: string) => ["room", "events", roomId] as const,
 };
 
 export function useRooms() {
@@ -222,4 +232,78 @@ export function useUnshareEvents(roomId: string) {
     },
     onSettled: invalidate,
   });
+}
+
+// ===== 채팅 · 방 실시간 신호 =====
+
+type MessagePages = InfiniteData<RoomMessage[], number | undefined>;
+
+// 채팅 이력. 페이지마다 최신순 50개, 다음 페이지는 받은 것 중 가장 오래된 id보다 이전
+// 화면은 pages를 이어 붙인 뒤 뒤집어서 아래가 최신이 되게 그린다
+export function useRoomMessages(roomId: string) {
+  return useInfiniteQuery({
+    queryKey: roomQueryKeys.messages(roomId),
+    queryFn: ({ pageParam }) => fetchMessages({ roomId, before: pageParam }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage) => (lastPage.length < MESSAGE_PAGE_SIZE ? undefined : lastPage[lastPage.length - 1].id),
+  });
+}
+
+// 받은 메시지를 맨 앞(최신) 페이지 앞에 넣는다. 내가 보낸 것은 응답과 신호로 두 번 오므로 id로 거른다
+function addMessage(queryClient: QueryClient, roomId: string, message: RoomMessage) {
+  queryClient.setQueryData<MessagePages>(roomQueryKeys.messages(roomId), (data) => {
+    if (!data || data.pages.some((page) => page.some((item) => item.id === message.id))) return data;
+    const [first = [], ...rest] = data.pages;
+    return { ...data, pages: [[message, ...first], ...rest] };
+  });
+}
+
+// 보내는 동안 isPending으로 전송 버튼을 막는다 (연타하면 두 개 저장된다)
+export function useSendMessage(roomId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (content: string) => sendMessage({ roomId, content }),
+    onSuccess: (message) => addMessage(queryClient, roomId, message),
+  });
+}
+
+// 방 화면이 열려 있는 동안 방 주소를 STOMP 구독하고 신호마다 화면 데이터를 맞춘다
+// roomId는 방 상세 응답의 id(서버가 정한 대문자 코드)를 넘긴다. 주소창 값(소문자일 수 있음)으로 구독하면 신호가 오지 않는다
+// 방 상세를 받기 전(undefined)에는 구독하지 않는다
+// onDeleted: 방이 삭제됐을 때 (안내 후 목록으로 보내기)
+export function useRoomChannel(roomId: string | undefined, onDeleted: () => void) {
+  const queryClient = useQueryClient();
+  // 화면이 다시 그려질 때마다 구독을 다시 하지 않도록 마지막 함수만 기억한다
+  const onDeletedRef = useRef(onDeleted);
+  useEffect(() => {
+    onDeletedRef.current = onDeleted;
+  });
+
+  useEffect(() => {
+    if (!roomId) return;
+    const invalidate = (...keys: ReadonlyArray<readonly unknown[]>) =>
+      keys.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
+    return watchRoom(roomId, (signal: RoomSignal) => {
+      switch (signal.type) {
+        case "CHAT_MESSAGE":
+          addMessage(queryClient, roomId, signal.message);
+          break;
+        case "SHARED_EVENTS_CHANGED":
+          invalidate(roomQueryKeys.sharedEvents(roomId), roomQueryKeys.freeTimes(roomId));
+          break;
+        case "ROOM_EVENTS_CHANGED":
+          invalidate(roomQueryKeys.events(roomId));
+          break;
+        case "MEMBERS_CHANGED":
+          invalidate(roomQueryKeys.detail(roomId), roomQueryKeys.sharedEvents(roomId), roomQueryKeys.freeTimes(roomId));
+          break;
+        case "ROOM_DELETED":
+          // 지운 방은 다시 부르지 않는다 (목록은 다시 불러 빠지게 한다)
+          queryClient.removeQueries({ predicate: (query) => query.queryKey[0] === "room" && query.queryKey[2] === roomId });
+          invalidate(roomQueryKeys.list);
+          onDeletedRef.current();
+          break;
+      }
+    });
+  }, [queryClient, roomId]);
 }

@@ -7,6 +7,7 @@ import type {
   RoomDetail,
   RoomInvitation,
   RoomJoinResponse,
+  RoomMessage,
   RoomSummary,
   SharedEvent,
   SharedEventDisplayMode,
@@ -89,4 +90,16 @@ export function changeSharedEventDisplayMode({ roomId, id, displayMode }: { room
 // 내 공유만 (남의 공유·이미 뺀 공유는 404 SHARED_EVENT_NOT_FOUND)
 export function unshareEvent({ roomId, id }: { roomId: string; id: number }) {
   return api<void>(`/api/v1/rooms/${encodeURIComponent(roomId)}/shared-events/${id}`, { method: "DELETE" });
+}
+
+export const MESSAGE_PAGE_SIZE = 50; // 서버가 한 번에 주는 채팅 개수
+
+// 최신순. before가 있으면 그 메시지보다 오래된 것만 (위로 스크롤해 더 불러오기)
+export function fetchMessages({ roomId, before }: { roomId: string; before?: number }) {
+  return api<RoomMessage[]>(`/api/v1/rooms/${encodeURIComponent(roomId)}/messages`, { query: { before } });
+}
+
+// 1~1000자. 방 주소를 구독한 참여자 모두에게 CHAT_MESSAGE로도 간다 (나에게도)
+export function sendMessage({ roomId, content }: { roomId: string; content: string }) {
+  return api<RoomMessage>(`/api/v1/rooms/${encodeURIComponent(roomId)}/messages`, { method: "POST", body: { content } });
 }

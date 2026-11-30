@@ -1,0 +1,88 @@
+"use client";
+
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useMe } from "@/features/auth/hooks";
+import { errorMessage, fieldError } from "@/shared/api/errors";
+import { cn } from "@/shared/lib/cn";
+import { Button } from "@/shared/ui/Button";
+import { cardClass } from "@/shared/ui/card";
+import { borderClass, fieldBaseClass } from "@/shared/ui/fields";
+import { useRoomMessages, useSendMessage } from "../hooks";
+
+const MAX_LENGTH = 1000; // 서버 @Size(max = 1000)
+
+// 조율방 채팅. 받기는 useRoomChannel(방 화면)이 방 주소로 받아 이 목록에 붙인다
+export function RoomChatPanel({ roomId }: { roomId: string }) {
+  const me = useMe();
+  const messages = useRoomMessages(roomId);
+  const send = useSendMessage(roomId);
+  const [text, setText] = useState("");
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // 서버는 최신순으로 준다. 오래된 것이 위, 최신이 아래가 되게 뒤집는다
+  const items = useMemo(() => (messages.data?.pages.flat() ?? []).slice().reverse(), [messages.data]);
+  const newestId = items.at(-1)?.id;
+
+  // 새 메시지가 오면 맨 아래로 (이전 메시지를 더 불러올 때는 맨 아래 메시지가 그대로라 움직이지 않는다)
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [newestId]);
+
+  const error = send.error ? (fieldError(send.error, "content") ?? errorMessage(send.error)) : undefined;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!text.trim() || send.isPending) return;
+    send.mutate(text, { onSuccess: () => setText("") });
+  }
+
+  return (
+    <section aria-label="채팅" className={cn(cardClass, "flex h-[480px] flex-col gap-3")}>
+      <h2 className="text-base font-semibold">채팅</h2>
+      <ul ref={listRef} onScroll={(event) => {
+        if (event.currentTarget.scrollTop < 12 && messages.hasNextPage && !messages.isFetching) void messages.fetchNextPage();
+      }} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+        {messages.hasNextPage && (
+          <li className="self-center">
+            <Button variant="ghost" size="sm" disabled={messages.isFetchingNextPage} onClick={() => void messages.fetchNextPage()}>
+              이전 메시지 더 보기
+            </Button>
+          </li>
+        )}
+        {items.map((message) => {
+          const mine = message.senderTag === me.data?.tag;
+          return (
+            <li key={message.id} className={cn("flex max-w-[80%] flex-col gap-0.5", mine ? "self-end items-end" : "self-start")}>
+              {!mine && <span className="text-xs text-zinc-500">{message.nickname}</span>}
+              <p className={cn("whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm", mine ? "bg-brand text-white" : "bg-zinc-100")}>
+                {message.content}
+              </p>
+            </li>
+          );
+        })}
+        {messages.isSuccess && items.length === 0 && <li className="m-auto text-sm text-muted">아직 대화가 없어요.</li>}
+      </ul>
+      {messages.isError && <p role="alert">{errorMessage(messages.error)}</p>}
+      <form onSubmit={submit} className="flex items-end gap-2">
+        <textarea
+          aria-label="메시지"
+          rows={2}
+          disabled={send.isPending}
+          maxLength={MAX_LENGTH}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          // Enter로 보내고 Shift+Enter로 줄을 바꾼다 (한글 조합 중 Enter는 보내지 않는다)
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) submit(event);
+          }}
+          className={cn(fieldBaseClass, borderClass(error), "min-w-0 flex-1 resize-none py-2")}
+        />
+        <Button type="submit" disabled={!text.trim() || send.isPending}>
+          보내기
+        </Button>
+      </form>
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+    </section>
+  );
+}

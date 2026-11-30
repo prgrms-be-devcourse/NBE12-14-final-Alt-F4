@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { browserTimeZone } from "@/shared/lib/date";
@@ -9,16 +9,23 @@ import { cardClass } from "@/shared/ui/card";
 import { CopyButton } from "@/shared/ui/CopyButton";
 import { Spinner } from "@/shared/ui/Spinner";
 import { roomRangeText } from "../format";
-import { useRoom } from "../hooks";
+import { useRoom, useRoomChannel } from "../hooks";
 import { memberColor } from "../sharedLayout";
 import { RoomCalendar } from "./RoomCalendar";
+import { RoomChatPanel } from "./RoomChatPanel";
 import { InviteLinkSection, TagInviteSection } from "./RoomInviteSections";
 
 // /rooms/[roomId]: 조율 범위, 참여자, (방장) 초대, 공유 일정 달력. 빈 시간·확정·채팅은 뒤에 붙인다
 export function RoomDetailScreen() {
   const roomId = useParams<{ roomId: string }>().roomId;
   const room = useRoom(roomId);
+  const router = useRouter();
   const [myTimeZone] = useState(browserTimeZone);
+  // 방 화면을 보는 동안 채팅·방 신호를 받는다. 방이 삭제되면 목록으로
+  useRoomChannel(room.data?.id, () => {
+    window.alert("삭제된 방이에요.");
+    router.replace("/rooms");
+  });
 
   if (room.isPending) return <Spinner fullScreen />;
   if (room.isError) {
@@ -82,9 +89,7 @@ export function RoomDetailScreen() {
           </>
         )}
 
-        <section className={`${cardClass} text-sm text-muted`}>
-          겹치지 않는 시간, 일정 확정, 채팅은 준비 중이에요.
-        </section>
+        <RoomChatPanel roomId={room.data.id} />
       </div>
 
       <RoomCalendar room={room.data} onRefetchRoom={() => void room.refetch()} />
