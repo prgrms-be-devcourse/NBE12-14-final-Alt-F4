@@ -92,26 +92,7 @@ export function ShareManageDialog({ room, onClose }: { room: RoomDetail; onClose
                       {repeat && " · 반복"}
                     </span>
                   </span>
-                  <div role="group" aria-label={`${title} 표시 방식`} className="flex shrink-0 rounded-full bg-field p-[3px]">
-                    {modes.map((mode) => {
-                      const on = item.displayMode === mode.value;
-                      return (
-                        <button
-                          key={mode.value}
-                          type="button"
-                          aria-pressed={on}
-                          disabled={pending || on}
-                          onClick={() => change.mutate({ id: item.id, displayMode: mode.value })}
-                          className={cn(
-                            "h-[26px] rounded-full px-2.5 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30",
-                            on ? "bg-white font-semibold shadow-card" : "font-medium text-zinc-600 hover:text-foreground",
-                          )}
-                        >
-                          {mode.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <DisplayModePicker item={item} pending={pending} onChange={displayMode => change.mutate({ id: item.id, displayMode })} />
                 </li>
               );
             })}
@@ -139,6 +120,52 @@ export function ShareManageDialog({ room, onClose }: { room: RoomDetail; onClose
             {unshare.isPending ? "빼는 중…" : `${picked.length}개 공유 빼기`}
           </Button>
         </div>
+      </div>
+    </Modal>
+  );
+}
+
+function DisplayModePicker({ item, pending, onChange }: { item: SharedEvent; pending: boolean; onChange: (mode: SharedEventDisplayMode) => void }) {
+  return (
+    <div role="group" aria-label={`${item.title ?? "내 일정"} 표시 방식`} className="flex shrink-0 rounded-full bg-field p-[3px]">
+      {modes.map((mode) => {
+        const on = item.displayMode === mode.value;
+        return (
+          <button
+            key={mode.value}
+            type="button"
+            aria-pressed={on}
+            disabled={pending || on}
+            onClick={() => onChange(mode.value)}
+            className={cn(
+              "h-[26px] rounded-full px-2.5 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30",
+              on ? "bg-white font-semibold shadow-card" : "font-medium text-zinc-600 hover:text-foreground",
+            )}
+          >
+            {mode.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function MySharedEventDialog({ roomId, item, onClose }: { roomId: string; item: SharedEvent; onClose: () => void }) {
+  const change = useChangeSharedEventDisplayMode(roomId);
+  const unshare = useUnshareEvents(roomId);
+  const busy = change.isPending || unshare.isPending;
+  const error = change.error ?? unshare.error;
+  return (
+    <Modal title={item.title ?? "내 일정"} width="sm" busy={busy} onClose={onClose}>
+      <p className="text-sm text-muted">{periodText(item)}</p>
+      <div className="my-5 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-medium">참여자에게 보이는 정보</span>
+        <DisplayModePicker item={item} pending={busy} onChange={displayMode => change.mutate({ id: item.id, displayMode })} />
+      </div>
+      {error && <p role="alert" className="text-sm text-red-600">{errorMessage(error)}</p>}
+      <div className="flex justify-between border-t border-line pt-3">
+        <Button variant="danger" disabled={busy} onClick={() => unshare.mutate([item.id], { onSuccess: onClose })}>공유 빼기</Button>
+        <Button variant="secondary" disabled={busy} onClick={onClose}>닫기</Button>
       </div>
     </Modal>
   );
