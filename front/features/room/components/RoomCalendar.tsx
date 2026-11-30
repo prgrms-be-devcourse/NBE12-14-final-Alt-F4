@@ -341,28 +341,59 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
       {dialog && typeof dialog === "object" && "item" in dialog && <MySharedEventDialog roomId={room.id} item={shared.data?.find(item => item.id === dialog.item.id && item.startAt === dialog.item.startAt) ?? dialog.item} onClose={() => setDialog(null)} />}
       {dialog && typeof dialog === "object" && "items" in dialog && <SharedListDialog onSelect={item => setDialog({ item })} title={dialog.title} items={dialog.items} colorOf={colorOf} onClose={() => setDialog(null)} />}
     </section>
-      {freeTimesContainer && createPortal(<details className="rounded-card bg-white p-3 text-sm shadow-card" open>
-        <summary>모두 가능한 시간 (공유된 일정 기준)</summary>
-        <p className="my-2 text-xs text-muted">공유하지 않은 일정이 있으면 실제 참석 가능 시간과 다를 수 있어요.</p>
-        <label>최소 길이 <select value={minimum} onChange={e => setMinimum(Number(e.target.value))}><option value={0}>전체</option><option value={30}>30분 이상</option><option value={60}>1시간 이상</option></select></label>
-        <div className="mt-2 max-h-52 overflow-auto xl:max-h-[65vh]">
-          {[...byDate].map(([day, slots]) => <section key={day} className="mb-2">
-            <h3 className="font-semibold">{day}</h3>
-            <ul>{slots.map(slot => <li key={slot.startAt}>
-              <button className="py-1 text-left hover:text-brand" onClick={() => {
-                onFreeTimeSelected();
-                requestAnimationFrame(() => grid.current?.querySelector(`[data-free-start="${slot.startAt}"]`)?.scrollIntoView({ block: "center" }));
-              }}>
-                {format(new Date(slot.startAt),"HH:mm")} ~ {format(new Date(slot.endAt),format(new Date(slot.endAt),"M월 d일") === day ? "HH:mm" : "M/d HH:mm")} · {(Date.parse(slot.endAt)-Date.parse(slot.startAt))/60000}분
-              </button>
-            </li>)}</ul>
-          </section>)}
-        </div>
-        {free.isSuccess && !available.length && <p>이 구간에 조건에 맞는 시간이 없어요. {canNext && <button onClick={() => go(view,stepDate(view,date,1))}>다음 {view === "day" ? "날" : "주"} 보기</button>}</p>}
-      </details>, freeTimesContainer)}
+      {freeTimesContainer && createPortal(
+        <details open className="rounded-2xl border border-line-strong bg-white p-4 text-sm">
+          <summary className="cursor-pointer font-semibold marker:text-zinc-400">모두 가능한 시간</summary>
+          <p className="mt-2 text-xs leading-5 text-zinc-600">
+            공유된 일정 기준이에요. 실제 참석 가능 시간은 다를 수 있어요.
+          </p>
+          <label className="my-3 flex items-center justify-between gap-2 border-y border-line py-2.5">
+            <span className="font-medium">최소 길이</span>
+            <select className="rounded-lg border border-line-strong bg-white px-2 py-1.5 text-sm"
+              value={minimum} onChange={e => setMinimum(Number(e.target.value))}>
+              <option value={0}>전체</option>
+              <option value={30}>30분 이상</option>
+              <option value={60}>1시간 이상</option>
+            </select>
+          </label>
+          <div className="grid max-h-72 gap-3 overflow-y-auto xl:max-h-[65vh]">
+            {[...byDate].map(([day, slots]) => (
+              <section key={day} className="rounded-xl border border-line bg-background p-2">
+                <h3 className="px-1 pb-2 pt-1 font-semibold">{day}</h3>
+                <ul className="grid gap-1">
+                  {slots.map(slot => {
+                    const start = new Date(slot.startAt);
+                    const end = new Date(slot.endAt);
+                    const endLabel = format(end, format(end, "M월 d일") === day ? "HH:mm" : "M/d HH:mm");
+                    return (
+                      <li key={slot.startAt}>
+                        <button type="button" className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-left hover:bg-brand-soft focus-visible:outline-brand"
+                          onClick={() => {
+                            onFreeTimeSelected();
+                            requestAnimationFrame(() => grid.current?.querySelector(`[data-free-start="${slot.startAt}"]`)?.scrollIntoView({ block: "center" }));
+                          }}>
+                          <span className="font-medium tabular-nums">{format(start, "HH:mm")} – {endLabel}</span>
+                          <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800">{durationText(start, end)}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+          {free.isSuccess && !available.length && <p className="text-sm text-muted">이 구간에 조건에 맞는 시간이 없어요. {canNext && <button className="text-brand" onClick={() => go(view, stepDate(view, date, 1))}>다음 {view === "day" ? "날" : "주"} 보기</button>}</p>}
+        </details>, freeTimesContainer)}
       {editing && <RoomEventDialog room={room} {...editing} onClose={() => setEditing(null)} />}
     </div>
   );
+}
+
+function durationText(start: Date, end: Date) {
+  const minutes = Math.floor((end.getTime() - start.getTime()) / 60000);
+  if (minutes < 1) return "1분 미만";
+  const hours = Math.floor(minutes / 60);
+  return [hours && `${hours}시간`, minutes % 60 && `${minutes % 60}분`].filter(Boolean).join(" ");
 }
 
 // hover·포커스 때 보이는 자세한 내용 (닉네임, 시간, 캘린더 이름이 공개됐으면 캘린더 이름)
