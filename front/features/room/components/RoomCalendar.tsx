@@ -178,8 +178,9 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
 
   return (
     <div ref={grid}><section aria-label="조율방 달력" className="flex h-[max(440px,calc(100dvh-9rem))] flex-col overflow-hidden rounded-card bg-white shadow-card">
-      <header className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2.5 pt-3.5 sm:pl-5">
-        <h2 className="mr-1 text-lg font-semibold">{viewTitle(view, date)}</h2>
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 px-3 pb-3 pt-4 sm:px-5">
+        <div className="flex flex-wrap items-center gap-1.5">
+        <h2 className="mr-1 text-lg font-semibold tracking-tight">{viewTitle(view, date)}</h2>
         <IconButton label={view === "week" ? "이전 주" : "이전 날"} size="sm" disabled={!canPrev} onClick={() => go(view, stepDate(view, date, -1))}>
           <ChevronLeft className="h-[18px] w-[18px]" aria-hidden />
         </IconButton>
@@ -203,18 +204,21 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
           ))}
         </div>
         <span className="ml-1 text-[12.5px] text-muted">{zoneText}</span>
-        <div className="flex-1" />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
         <Button size="sm" disabled={!defaultSlot} onClick={() => defaultSlot && openSlot(Date.parse(defaultSlot.startAt), Date.parse(defaultSlot.endAt))}>일정 확정</Button>
         <Button variant="secondary" size="sm" onClick={() => setDialog("manage")}>
           내 공유 관리
         </Button>
-        <Button size="sm" onClick={() => setDialog("pick")}>
+        <Button variant="secondary" size="sm" onClick={() => setDialog("pick")}>
           <Plus className="h-4 w-4" aria-hidden />
           일정 공유하기
         </Button>
+        </div>
       </header>
 
-      <div role="group" aria-label="참여자 보기" className="flex shrink-0 flex-wrap items-center gap-1.5 px-4 pb-3 sm:px-5">
+      <div role="group" aria-label="참여자 보기" className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line px-3 pb-3 sm:px-5">
+        <span className="shrink-0 text-xs text-muted">참여자</span>
         {room.members.map((member, index) => {
           const off = hiddenTags.has(member.tag);
           return (
@@ -224,7 +228,7 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
               aria-pressed={!off}
               onClick={() => toggleTag(member.tag)}
               className={cn(
-                "flex h-7 items-center gap-1.5 rounded-full border bg-white pl-2.5 pr-3 text-[12.5px] font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30",
+                "flex h-7 shrink-0 items-center gap-1.5 rounded-full border bg-white pl-2.5 pr-3 text-[12.5px] font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30",
                 off ? "border-line text-zinc-400" : "border-line-strong text-foreground",
               )}
             >
@@ -233,7 +237,7 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
             </button>
           );
         })}
-        <span className="ml-1 text-xs text-muted">누르면 그 사람 일정을 숨기거나 보여요</span>
+
       </div>
 
       {shared.isError && (

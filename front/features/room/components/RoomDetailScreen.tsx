@@ -74,16 +74,22 @@ export function RoomDetailScreen() {
 
   return (
     <main className="flex w-full min-w-0 flex-col gap-3 p-3 sm:p-5">
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">{room.data.name}</h1>
-        {room.data.isOwner && <span className="text-xs text-brand">방장</span>}
-        <span className="mr-auto text-sm text-muted">{roomRangeText(room.data, myTimeZone)}</span>
-        <Button variant="secondary" size="sm" aria-expanded={chatOpen} onClick={() => { setPanel(chatOpen ? null : "chat"); setUnread(0); }}>
+      <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+        <h1 className="break-all text-2xl font-semibold tracking-tight">{room.data.name}</h1>
+        {room.data.isOwner && <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-xs text-brand-ink">방장</span>}
+        </div>
+          <p className="mt-1 text-sm leading-5 text-muted">{roomRangeText(room.data, myTimeZone)}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" size="sm" className="aria-expanded:bg-brand-soft aria-expanded:text-brand-ink" aria-expanded={chatOpen} onClick={() => { setPanel(chatOpen ? null : "chat"); setUnread(0); }}>
           <MessageCircle size={16} />채팅
-          {unread > 0 && <span aria-label={`새 메시지 ${unread}개`}>{unread}</span>}
+          {unread > 0 && <span className="rounded-full bg-brand px-1.5 text-xs text-white tabular-nums" aria-label={`새 메시지 ${unread}개`}>{unread}</span>}
         </Button>
-        <Button variant="secondary" size="sm" aria-expanded={infoOpen} onClick={() => setPanel(infoOpen ? null : "info")}><Users size={16} />방 정보</Button>
+        <Button variant="secondary" size="sm" className="aria-expanded:bg-brand-soft aria-expanded:text-brand-ink" aria-expanded={infoOpen} onClick={() => setPanel(infoOpen ? null : "info")}><Users size={16} />방 정보</Button>
         <Link href="/rooms" className="text-sm text-brand">목록으로</Link>
+        </div>
       </header>
       {room.data.isOwner && room.data.members.length === 1 && !infoOpen && <button className="self-start text-sm text-brand" onClick={() => setPanel("info")}>아직 혼자예요. 방 정보에서 사람을 초대하세요.</button>}
       <div className="flex min-w-0 gap-3">

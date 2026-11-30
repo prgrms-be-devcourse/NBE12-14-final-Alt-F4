@@ -55,7 +55,7 @@ export function RoomChatPanel({ roomId }: { roomId: string }) {
     <section aria-label="채팅 메시지" className="flex h-[calc(100dvh-5rem)] flex-col gap-3 lg:h-[calc(86dvh-5rem)]">
       <ul ref={listRef} onScroll={(event) => {
         if (event.currentTarget.scrollTop < 12) loadOlder();
-      }} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+      }} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1">
         {messages.hasNextPage && (
           <li className="self-center">
             <Button variant="ghost" size="sm" disabled={messages.isFetchingNextPage} onClick={loadOlder}>
@@ -68,16 +68,19 @@ export function RoomChatPanel({ roomId }: { roomId: string }) {
           return (
             <li key={message.id} className={cn("flex max-w-[80%] flex-col gap-0.5", mine ? "self-end items-end" : "self-start")}>
               {!mine && <span className="text-xs text-zinc-500">{message.nickname}</span>}
-              <p className={cn("whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm", mine ? "bg-brand text-white" : "bg-zinc-100")}>
+              <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl px-3 py-2 text-sm", mine ? "bg-brand text-white" : "bg-zinc-100")}>
                 {message.content}
               </p>
+              <time dateTime={message.createdAt} className="text-[11px] text-muted tabular-nums">
+                {new Date(message.createdAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+              </time>
             </li>
           );
         })}
         {messages.isSuccess && items.length === 0 && <li className="m-auto text-sm text-muted">아직 대화가 없어요.</li>}
       </ul>
       {messages.isError && <p role="alert">{errorMessage(messages.error)}</p>}
-      <form onSubmit={submit} className="flex items-end gap-2">
+      <form onSubmit={submit} className="flex items-end gap-2 border-t border-line pt-3">
         <textarea
           aria-label="메시지"
           rows={2}
