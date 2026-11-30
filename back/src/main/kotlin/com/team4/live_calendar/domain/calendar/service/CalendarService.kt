@@ -11,6 +11,7 @@ import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepository
 import com.team4.live_calendar.domain.calendar.repository.CalendarInvitationRepository
+import com.team4.live_calendar.domain.calendar.repository.CalendarMemberInvitationRepository
 import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.category.repository.CategoryOptionRepository
@@ -55,6 +56,7 @@ class CalendarService(
     private val categoryOptionRepository: CategoryOptionRepository,
     private val eventCategoryRepository: EventCategoryRepository,
     private val calendarInvitationRepository: CalendarInvitationRepository,
+    private val calendarMemberInvitationRepository: CalendarMemberInvitationRepository,
     private val shareCalendarConnectionRepository: ShareCalendarConnectionRepository,
     // 바뀐 사실만 이벤트로 알리고, 커밋 뒤 SyncSignalListener가 STOMP 신호로 보낸다
     private val eventPublisher: ApplicationEventPublisher,
@@ -141,6 +143,8 @@ class CalendarService(
         eventRepository.deleteAllInCalendar(calendarId)
         categoryOptionRepository.deleteAllInCalendar(calendarId)
         eventCategoryRepository.deleteAllInCalendar(calendarId)
+        // 지정 초대 수락도 초대를 먼저 잠그고 이용 관계를 저장한다
+        calendarMemberInvitationRepository.deleteAllInCalendar(calendarId)
         subscribeRepository.deleteAllInCalendar(calendarId)
         calendarInvitationRepository.deleteAllInCalendar(calendarId)
         shareCalendarConnectionRepository.deleteAllInCalendar(calendarId)
