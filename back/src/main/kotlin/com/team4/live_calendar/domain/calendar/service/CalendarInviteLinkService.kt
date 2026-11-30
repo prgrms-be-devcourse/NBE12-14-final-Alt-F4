@@ -64,6 +64,12 @@ class CalendarInviteLinkService(
         )
     }
 
+    @Transactional
+    fun revoke(userId: Long, calendarId: Long) {
+        findOwnerForUpdate(userId, calendarId)
+        revokeActiveLinks(calendarId)
+    }
+
     fun preview(userId: Long, token: String): CalendarInviteLinkPreviewResponse {
         val link = requireActiveLink(calendarInvitationRepository.findByTokenHash(OpaqueToken.hash(token)))
         val alreadyMember = subscribeRepository.existsByUserIdAndCalendarId(userId, requireNotNull(link.calendar.id))

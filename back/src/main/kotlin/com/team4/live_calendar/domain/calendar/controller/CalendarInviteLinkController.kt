@@ -9,6 +9,7 @@ import com.team4.live_calendar.domain.calendar.service.CalendarInviteLinkService
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -30,6 +31,13 @@ class CalendarInviteLinkController(
         @PathVariable calendarId: Long,
         @Valid @RequestBody request: CalendarInviteLinkCreateRequest,
     ): CalendarInviteLinkResponse = calendarInviteLinkService.issue(userId, calendarId, request)
+
+    @DeleteMapping("/calendars/{calendarId}/invite-links")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun revoke(
+        @CurrentUserId userId: Long,
+        @PathVariable calendarId: Long,
+    ) = calendarInviteLinkService.revoke(userId, calendarId)
 
     @GetMapping("/calendar-invite-links/{token}")
     fun preview(

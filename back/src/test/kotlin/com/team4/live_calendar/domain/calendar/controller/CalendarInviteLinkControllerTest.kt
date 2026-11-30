@@ -26,6 +26,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
@@ -114,6 +115,56 @@ class CalendarInviteLinkControllerTest(
         assertEquals(InvitationStatus.ACTIVE, active.status)
         assertEquals(CalendarRole.EDITOR, active.role)
         assertEquals(InvitationStatus.ACTIVE, em.find(CalendarInvitation::class.java, unrelated.id).status)
+    }
+
+    @Test
+    fun `소유자가 링크를 폐기하면 다시 폐기해도 204이고 기존 이용 관계는 남는다`() {
+        val guest = createGuest()
+        val group = createGuestGroup(guest)
+        val token = issueToken(CalendarRole.EDITOR)
+        previewRequest(token, guest).andExpect { status { isOk() } }
+        acceptRequest(token, guest, group.id).andExpect { status { isOk() } }
+        val relationId = assertNotNull(findRelation(guest)).id
+
+        revokeRequest().andExpect { status { isNoContent() } }
+        revokeRequest().andExpect { status { isNoContent() } }
+        em.flush()
+        em.clear()
+
+        previewRequest(token, guest).andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("INVITE_LINK_NOT_FOUND") }
+        }
+        acceptRequest(token, guest, group.id).andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("INVITE_LINK_NOT_FOUND") }
+        }
+        assertEquals(InvitationStatus.REVOKED, findLinks(calendar).single().status)
+        val retained = assertNotNull(findRelation(guest))
+        assertEquals(relationId, retained.id)
+        assertEquals(CalendarRole.EDITOR, retained.role)
+        assertEquals(group.id, retained.group.id)
+    }
+
+    @Test
+    fun `편집자가 링크를 폐기하면 403 FORBIDDEN이고 기존 링크는 유효하다`() {
+        val editor = createGuest()
+        join(editor, CalendarRole.EDITOR)
+        val token = issueToken(CalendarRole.VIEWER)
+
+        revokeRequest(requester = editor).andExpect {
+            status { isForbidden() }
+            jsonPath("$.code") { value("FORBIDDEN") }
+        }
+        previewRequest(token, editor).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `없는 캘린더의 링크를 폐기하면 404 CALENDAR_NOT_FOUND를 반환한다`() {
+        revokeRequest(calendarId = Long.MAX_VALUE).andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("CALENDAR_NOT_FOUND") }
+        }
     }
 
     @Test
@@ -352,6 +403,11 @@ class CalendarInviteLinkControllerTest(
         contentType = MediaType.APPLICATION_JSON
         content = if (role == null) "{}" else """{"role": "$role"}"""
     }
+
+    private fun revokeRequest(calendarId: Long = checkNotNull(calendar.id), requester: User = owner) =
+        mockMvc.delete("/api/v1/calendars/{calendarId}/invite-links", calendarId) {
+            with(loginAs(requester))
+        }
 
     private fun previewRequest(token: String, requester: User?) =
         mockMvc.get("/api/v1/calendar-invite-links/{token}", token) {
