@@ -16,6 +16,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { PartialShareError, useShareEvents, useSharedEventsInPeriod } from "../hooks";
 import { loadedPeriod, roomPeriod, splitRange } from "../period";
 import type { RoomDetail } from "../types";
+import { ShareWeekPicker } from "./ShareWeekPicker";
 import { LoadedPeriodBar } from "./LoadedPeriodBar";
 
 function shareErrorText(error: unknown): string {
@@ -51,6 +52,7 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
   const shares = useSharedEventsInPeriod(room.id, range, true);
   const share = useShareEvents(room.id);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [weekView, setWeekView] = useState(false);
   const [categoryId, setCategoryId] = useState<number | "all">("all");
 
   const calendars = useMemo(() => (groups.data ?? []).flatMap((group) => group.calendars), [groups.data]);
@@ -113,12 +115,19 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
           <LoadedPeriodBar start={range.start} end={range.end} busy={events.isFetching || shares.isFetching} onMore={() => setSteps((value) => value + 1)} />
         )}
 
+        <div role="group" aria-label="일정 선택 방식" className="flex gap-2">
+          <Button size="sm" variant="secondary" aria-pressed={!weekView} onClick={() => setWeekView(false)}>목록</Button>
+          <Button size="sm" variant="secondary" aria-pressed={weekView} onClick={() => setWeekView(true)}>내 달력에서 고르기</Button>
+        </div>
         {loading ? (
           <Spinner />
         ) : loadError ? (
           <p role="alert" className="text-sm text-red-600">
             {errorMessage(loadError)}
           </p>
+        ) : weekView ? (
+          <ShareWeekPicker events={events.data ?? []} range={range} calendarId={room.calendarId} selected={selected} locked={locked}
+            busy={share.isPending} onToggle={id => toggle([id], !selected.has(id))} />
         ) : rows.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted">조율 기간에 공유할 수 있는 내 일정이 없어요.</p>
         ) : (
