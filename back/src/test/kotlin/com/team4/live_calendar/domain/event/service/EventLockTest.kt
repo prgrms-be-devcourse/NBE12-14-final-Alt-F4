@@ -322,15 +322,17 @@ class EventLockTest(
         assertEquals(1, saved.version)
     }
 
-    @Test
-    fun `캘린더 삭제가 중간에 멈춘 사이 자동 삭제가 돌아도 데드락이 없다`() {
-        // given: 만료된 휴지통 일정 둘(숨김 설정 하나 포함), 막는 쪽이 숨김 줄을 잠가 캘린더 삭제를 중간에 멈추게 한다
+    // 만료된 휴지통 일정 둘(첫 일정은 숨김 설정 포함)을 두고, 막는 쪽이 숨김 줄을 잠가 캘린더 삭제를 중간에 멈추게 한 사이 purge를 보낸다
+    // 캘린더 삭제는 일정 줄을 잠근 채 event_options 삭제에서 멈추고, purge는 일정 줄 잠금에서 기다린다
+    // 반환: 캘린더 삭제 결과, purge 결과, 두 일정 id
+    private fun <T> raceCalendarDeleteWithPurge(purge: (cutoff: Instant, ids: List<Long>) -> T): Triple<Result<Unit>, Result<T>, List<Long>> {
         val first = createSingle()
         eventService.hide(owner.id!!, first.id)
         eventService.delete(owner.id!!, first.id)
         val second = trashedSingle()
         assertEquals(2, jdbcTemplate.update("update events set deleted_at = deleted_at - interval 31 day where id in (?, ?)", first.id, second.id))
         val cutoff = Instant.now().minus(EventService.TRASH_RETENTION)
+        val ids = listOf(first.id, second.id)
         val blockerHolding = CountDownLatch(1)
         val blockerRelease = CountDownLatch(1)
         val blocker = pool.submit {
@@ -341,15 +343,12 @@ class EventLockTest(
             }
         }
         val future1: Future<Unit>
-        val future2: Future<List<Boolean>>
+        val future2: Future<T>
         try {
             assertTrue(blockerHolding.await(10, TimeUnit.SECONDS), "막는 쪽이 잠금을 잡지 못했다")
-            // 요청1: 캘린더 삭제. 일정 줄을 잠근 채 event_options 삭제에서 멈춘다
             future1 = pool.submit<Unit> { calendarService.delete(owner.id!!, calendar.id!!) }
             awaitWaitingQueries(1)
-            // 요청2: 자동 삭제를 일정마다 부른다. 첫 일정 줄 잠금에서 기다린다
-            // 스케줄러의 purge()는 예외를 로그로 삼켜서 결과를 직접 확인하려고 purgeExpired를 부른다
-            future2 = pool.submit<List<Boolean>> { listOf(first.id, second.id).map { eventService.purgeExpired(it, cutoff) } }
+            future2 = pool.submit<T> { purge(cutoff, ids) }
             awaitWaitingQueries(2)
         } finally {
             blockerRelease.countDown()
@@ -357,13 +356,35 @@ class EventLockTest(
         blocker.get(10, TimeUnit.SECONDS)
         val deleteResult = runCatching { future1.get(15, TimeUnit.SECONDS) }
         val purgeResult = runCatching { future2.get(15, TimeUnit.SECONDS) }
+        return Triple(deleteResult, purgeResult, ids)
+    }
+
+    @Test
+    fun `캘린더 삭제가 중간에 멈춘 사이 자동 삭제가 돌아도 데드락이 없다`() {
+        // given, when: 일정마다 purgeExpired를 부른다 (스케줄러는 예외를 로그로 삼켜서 결과를 직접 확인한다)
+        val (deleteResult, purgeResult, ids) = raceCalendarDeleteWithPurge { cutoff, ids ->
+            ids.map { eventService.purgeExpired(it, cutoff) }
+        }
 
         // then: 캘린더 삭제는 성공, 자동 삭제는 잠금 뒤 일정이 없어 건너뛴다 (데드락·예외 없음)
         assertTrue(deleteResult.isSuccess, "요청1(캘린더 삭제) 실패: ${deleteResult.cause()}")
         assertEquals(listOf(false, false), purgeResult.getOrNull(), "요청2(자동 삭제) 결과: ${purgeResult.cause()}")
         assertFalse(calendarRepository.existsById(calendar.id!!))
-        assertFalse(eventRepository.existsById(first.id))
-        assertFalse(eventRepository.existsById(second.id))
+        ids.forEach { assertFalse(eventRepository.existsById(it)) }
+    }
+
+    @Test
+    fun `캘린더 삭제가 중간에 멈춘 사이 스케줄러가 돌아도 데드락이 없다`() {
+        // given, when: 스케줄러를 직접 만들어 돌린다 (테스트 설정에서는 빈이 없다)
+        // 스케줄러가 한꺼번에 FOR UPDATE로 잠그게 바뀌면 캘린더 삭제와 잠금 순서가 달라 데드락이 나고 둘 중 하나가 실패한다
+        val scheduler = EventTrashPurgeScheduler(eventService)
+        val (deleteResult, purgeResult, ids) = raceCalendarDeleteWithPurge { _, _ -> scheduler.purge() }
+
+        // then
+        assertTrue(deleteResult.isSuccess, "요청1(캘린더 삭제) 실패: ${deleteResult.cause()}")
+        assertTrue(purgeResult.isSuccess, "요청2(스케줄러) 실패: ${purgeResult.cause()}")
+        assertFalse(calendarRepository.existsById(calendar.id!!))
+        ids.forEach { assertFalse(eventRepository.existsById(it)) }
     }
 
     // 11/23 회차를 이 일정만 삭제해 휴지통에 넣은 반복 일정
