@@ -1,0 +1,78 @@
+package com.team4.live_calendar.domain.calendar.service
+
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkResponse
+import com.team4.live_calendar.domain.calendar.entity.CalendarInvitation
+import com.team4.live_calendar.domain.calendar.entity.CalendarRole
+import com.team4.live_calendar.domain.calendar.entity.InvitationStatus
+import com.team4.live_calendar.domain.calendar.entity.Subscribe
+import com.team4.live_calendar.domain.calendar.repository.CalendarInvitationRepository
+import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
+import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
+import com.team4.live_calendar.global.exception.BusinessException
+import com.team4.live_calendar.global.exception.ErrorCode
+import com.team4.live_calendar.global.security.OpaqueToken
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
+import java.time.Instant
+
+@Service
+@Transactional(readOnly = true)
+class CalendarInviteLinkService(
+    private val calendarRepository: CalendarRepository,
+    private val subscribeRepository: SubscribeRepository,
+    private val calendarInvitationRepository: CalendarInvitationRepository,
+) {
+
+    @Transactional
+    fun issue(userId: Long, calendarId: Long, request: CalendarInviteLinkCreateRequest): CalendarInviteLinkResponse {
+        val owner = findOwnerForUpdate(userId, calendarId)
+        val role = requireNotNull(request.role)
+        if (role !in INVITABLE_ROLES) {
+            throw BusinessException(ErrorCode.INVALID_INPUT)
+        }
+
+        revokeActiveLinks(calendarId)
+
+        val token = OpaqueToken.generate()
+        val link = calendarInvitationRepository.save(
+            CalendarInvitation.create(
+                calendar = owner.calendar,
+                user = owner.user,
+                tokenHash = OpaqueToken.hash(token),
+                expiresAt = Instant.now().plus(LINK_LIFETIME),
+                role = role,
+            ),
+        )
+
+        return CalendarInviteLinkResponse(
+            token = token,
+            role = link.role,
+            expiresAt = link.expiresAt,
+            createdAt = link.createdAt,
+        )
+    }
+
+    // 같은 캘린더의 발급과 폐기는 소유자 이용 관계를 먼저 잠가 순서대로 처리한다
+    private fun findOwnerForUpdate(userId: Long, calendarId: Long): Subscribe {
+        val owner = subscribeRepository.findForUpdate(userId = userId, calendarId = calendarId)
+        if (owner == null && !calendarRepository.existsById(calendarId)) {
+            throw BusinessException(ErrorCode.CALENDAR_NOT_FOUND)
+        }
+        if (owner == null || owner.role != CalendarRole.OWNER) {
+            throw BusinessException(ErrorCode.FORBIDDEN)
+        }
+        return owner
+    }
+
+    private fun revokeActiveLinks(calendarId: Long) {
+        calendarInvitationRepository.findAllByCalendarIdAndStatus(calendarId, InvitationStatus.ACTIVE)
+            .forEach { it.revoke() }
+    }
+
+    companion object {
+        private val LINK_LIFETIME = Duration.ofDays(7)
+        private val INVITABLE_ROLES = setOf(CalendarRole.VIEWER, CalendarRole.EDITOR)
+    }
+}

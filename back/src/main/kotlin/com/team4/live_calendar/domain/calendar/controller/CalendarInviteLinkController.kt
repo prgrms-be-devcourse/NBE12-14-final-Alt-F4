@@ -1,0 +1,29 @@
+package com.team4.live_calendar.domain.calendar.controller
+
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkResponse
+import com.team4.live_calendar.domain.calendar.service.CalendarInviteLinkService
+import com.team4.live_calendar.global.security.CurrentUserId
+import jakarta.validation.Valid
+import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+
+@RestController
+@RequestMapping("/api/v1")
+class CalendarInviteLinkController(
+    private val calendarInviteLinkService: CalendarInviteLinkService,
+) {
+
+    @PostMapping("/calendars/{calendarId}/invite-links")
+    @ResponseStatus(HttpStatus.CREATED)
+    fun issue(
+        @CurrentUserId userId: Long,
+        @PathVariable calendarId: Long,
+        @Valid @RequestBody request: CalendarInviteLinkCreateRequest,
+    ): CalendarInviteLinkResponse = calendarInviteLinkService.issue(userId, calendarId, request)
+}

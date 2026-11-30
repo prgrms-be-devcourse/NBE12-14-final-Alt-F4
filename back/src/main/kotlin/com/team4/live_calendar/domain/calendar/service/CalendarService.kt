@@ -127,7 +127,13 @@ class CalendarService(
     // FK 때문에 실패할 수 있다 (드물어서 막지 않음)
     @Transactional
     fun delete(userId: Long, calendarId: Long) {
-        checkOwner(findMySubscribe(userId, findCalendar(calendarId)))
+        // 링크 재발급과 같은 순서로 소유자 이용 관계를 먼저 잠근다
+        val owner = subscribeRepository.findForUpdate(userId, calendarId)
+        if (owner == null) {
+            findCalendar(calendarId)
+            throw BusinessException(ErrorCode.FORBIDDEN)
+        }
+        checkOwner(owner)
         if (schedulingRoomRepository.existsByCalendarId(calendarId)) {
             throw BusinessException(ErrorCode.CALENDAR_IN_USE_BY_ROOM)
         }
