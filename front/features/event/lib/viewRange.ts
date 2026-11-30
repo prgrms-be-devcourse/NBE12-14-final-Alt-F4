@@ -16,10 +16,9 @@ export function weekDays(date: Date): Date[] {
   return Array.from({ length: 7 }, (_, index) => addDays(start, index));
 }
 
-// 일정 보기: 고른 날짜부터 1년 (끝은 1년 뒤 0시, 그 전날까지 보인다)
-export function agendaEnd(start: Date): Date {
-  return addYears(startOfDay(start), 1);
-}
+// 일정 보기: 고른 날짜부터 끝없이 아래로 이어 받는다 (90일씩). 제목은 지금까지 받은 범위
+export const AGENDA_PAGE_DAYS = 90; // 백엔드 조회 기간 최대 93일
+export const AGENDA_AUTO_DAYS = 360; // 화면이 안 차도 알아서 채우는 범위 (90일 × 4)
 
 const yearMonth = (date: Date) => format(date, "yyyy년 M월");
 
@@ -27,6 +26,11 @@ function spanTitle(start: Date, end: Date): string {
   if (isSameMonth(start, end)) return yearMonth(start);
   if (isSameYear(start, end)) return `${yearMonth(start)} – ${format(end, "M월")}`;
   return `${yearMonth(start)} – ${yearMonth(end)}`;
+}
+
+// 일정 보기 제목: 시작 달 – 받은 끝(그날 0시, 그 전날까지 보인다) 전날의 달
+export function agendaTitle(start: Date, loadedEnd: Date): string {
+  return spanTitle(startOfDay(start), addDays(loadedEnd, -1));
 }
 
 export function viewTitle(view: CalendarView, date: Date): string {
@@ -40,7 +44,8 @@ export function viewTitle(view: CalendarView, date: Date): string {
     case "year":
       return format(date, "yyyy");
     case "agenda":
-      return spanTitle(date, addDays(agendaEnd(date), -1));
+      // 받기 전에는 첫 페이지 범위 (받은 뒤의 제목은 CalendarScreen이 AgendaView에서 받은 범위로 만든다)
+      return agendaTitle(date, addDays(startOfDay(date), AGENDA_PAGE_DAYS));
   }
 }
 
