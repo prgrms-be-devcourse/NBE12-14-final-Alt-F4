@@ -66,6 +66,11 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
   const [minimum, setMinimum] = useState(0);
   const available = (free.isPlaceholderData ? [] : free.data?.freeTimes ?? [])
     .filter(slot => Date.parse(slot.endAt) - Date.parse(slot.startAt) >= minimum * 60_000);
+  const byDate = new Map<string, TimeSlot[]>();
+  for (const slot of available) {
+    const day = format(new Date(slot.startAt), "M월 d일");
+    byDate.set(day, [...(byDate.get(day) ?? []), slot]);
+  }
   const [editing, setEditing] = useState<{ slot: TimeSlot; event?: EventItem } | null>(null);
   const firstRange = useFreeTimes(room.id, period.start.toISOString(), addDays(period.start, 2).toISOString(), !windows.some(w => Date.parse(w.endAt) > +now));
   const defaultSlot = windows.find(w => Date.parse(w.endAt) > +now) ?? firstRange.data?.windows[0] ?? windows[0];
@@ -148,7 +153,7 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
   const zoneText = sameTimeZone(room.timezone, myTimeZone) ? `내 시간(${myTimeZone}) 기준` : `내 시간(${myTimeZone}) 기준 · 방은 ${room.timezone}`;
 
   return (
-    <div ref={grid}><section aria-label="조율방 달력" className="flex h-[max(440px,calc(100dvh-9rem))] flex-col overflow-hidden rounded-card bg-white shadow-card">
+    <div ref={grid} className="grid items-start gap-2 xl:grid-cols-[minmax(0,1fr)_14rem]"><section aria-label="조율방 달력" className="flex h-[max(440px,calc(100dvh-9rem))] flex-col overflow-hidden rounded-card bg-white shadow-card">
       <header className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2.5 pt-3.5 sm:pl-5">
         <h2 className="mr-1 text-lg font-semibold">{viewTitle(view, date)}</h2>
         <IconButton label={view === "week" ? "이전 주" : "이전 날"} size="sm" disabled={!canPrev} onClick={() => go(view, stepDate(view, date, -1))}>
@@ -308,11 +313,20 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
       {dialog === "manage" && <ShareManageDialog room={room} onClose={() => setDialog(null)} />}
       {dialog && typeof dialog === "object" && <SharedListDialog title={dialog.title} items={dialog.items} colorOf={colorOf} onClose={() => setDialog(null)} />}
     </section>
-      <details className="my-2 rounded-card bg-white p-3 text-sm" open>
+      <details className="rounded-card bg-white p-3 text-sm shadow-card" open>
         <summary>모두 가능한 시간 (공유된 일정 기준)</summary>
         <p className="my-2 text-xs text-muted">공유하지 않은 일정이 있으면 실제 참석 가능 시간과 다를 수 있어요.</p>
         <label>최소 길이 <select value={minimum} onChange={e => setMinimum(Number(e.target.value))}><option value={0}>전체</option><option value={30}>30분 이상</option><option value={60}>1시간 이상</option></select></label>
-        <ul className="mt-2 max-h-40 overflow-auto">{available.map(slot => <li key={slot.startAt}><button onClick={() => grid.current?.querySelector(`[data-free-start="${slot.startAt}"]`)?.scrollIntoView({ block: "center" })}>{format(new Date(slot.startAt),"M월 d일 HH:mm")} ~ {format(new Date(slot.endAt),"M월 d일 HH:mm")} · {(Date.parse(slot.endAt)-Date.parse(slot.startAt))/60000}분</button></li>)}</ul>
+        <div className="mt-2 max-h-52 overflow-auto xl:max-h-[65vh]">
+          {[...byDate].map(([day, slots]) => <section key={day} className="mb-2">
+            <h3 className="font-semibold">{day}</h3>
+            <ul>{slots.map(slot => <li key={slot.startAt}>
+              <button className="py-1 text-left hover:text-brand" onClick={() => grid.current?.querySelector(`[data-free-start="${slot.startAt}"]`)?.scrollIntoView({ block: "center" })}>
+                {format(new Date(slot.startAt),"HH:mm")} ~ {format(new Date(slot.endAt),format(new Date(slot.endAt),"M월 d일") === day ? "HH:mm" : "M/d HH:mm")} · {(Date.parse(slot.endAt)-Date.parse(slot.startAt))/60000}분
+              </button>
+            </li>)}</ul>
+          </section>)}
+        </div>
         {free.isSuccess && !available.length && <p>이 구간에 조건에 맞는 시간이 없어요. {canNext && <button onClick={() => go(view,stepDate(view,date,1))}>다음 {view === "day" ? "날" : "주"} 보기</button>}</p>}
       </details>
       {editing && <RoomEventDialog room={room} {...editing} onClose={() => setEditing(null)} />}
