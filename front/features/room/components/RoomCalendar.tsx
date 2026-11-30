@@ -8,7 +8,7 @@ import { inkOf, tintOf } from "@/features/calendar/color";
 import { HOUR_HEIGHT, LANE_HEIGHT, MIN_BLOCK_HEIGHT, TimeGrid, wallMinutes } from "@/features/event/components/TimeGrid";
 import { useNow } from "@/features/event/components/useNow";
 import { eventDays } from "@/features/event/lib/eventDays";
-import { layoutAllDay, type Bar } from "@/features/event/lib/layoutDay";
+import { layoutAllDay, layoutDay, type Bar } from "@/features/event/lib/layoutDay";
 import { hourText, timeRangeLabel } from "@/features/event/lib/timeText";
 import { stepDate, viewTitle, weekDays } from "@/features/event/lib/viewRange";
 import { errorMessage } from "@/shared/api/errors";
@@ -21,6 +21,9 @@ import { useSharedEvents } from "../hooks";
 import { dailyStartWallMinute, roomPeriod } from "../period";
 import { layoutSharedDay, memberColor, UNKNOWN_MEMBER_COLOR, type DaySegment, type SharedBlock } from "../sharedLayout";
 import type { RoomDetail, SharedEvent } from "../types";
+import { useFreeTimes, useRoomEvents, type TimeSlot } from "../schedule";
+import { RoomEventDialog } from "./RoomEventDialog";
+import type { EventItem } from "@/features/event/types";
 import { ShareManageDialog } from "./ShareManageDialog";
 import { SharePickDialog } from "./SharePickDialog";
 
@@ -56,6 +59,28 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
   const canNext = period.end === null || viewEnd < period.end;
 
   const shared = useSharedEvents(room.id, viewStart, viewEnd);
+
+  const free = useFreeTimes(room.id, viewStart.toISOString(), viewEnd.toISOString());
+  const events = useRoomEvents(room.id, viewStart.toISOString(), viewEnd.toISOString());
+  const windows = free.isPlaceholderData ? [] : free.data?.windows ?? [];
+  const [minimum, setMinimum] = useState(0);
+  const available = (free.isPlaceholderData ? [] : free.data?.freeTimes ?? [])
+    .filter(slot => Date.parse(slot.endAt) - Date.parse(slot.startAt) >= minimum * 60_000);
+  const [editing, setEditing] = useState<{ slot: TimeSlot; event?: EventItem } | null>(null);
+  const firstRange = useFreeTimes(room.id, period.start.toISOString(), addDays(period.start, 2).toISOString(), !windows.some(w => Date.parse(w.endAt) > +now));
+  const defaultSlot = windows.find(w => Date.parse(w.endAt) > +now) ?? firstRange.data?.windows[0] ?? windows[0];
+  function openSlot(start: number, limit: number) {
+    setEditing({ slot: { startAt: new Date(start).toISOString(), endAt: new Date(Math.min(start + 3600000, limit)).toISOString() } });
+  }
+  const grid = useRef<HTMLDivElement>(null);
+  function slotStyle(slot: TimeSlot, day: Date) {
+    const next = addDays(day, 1);
+    const start = new Date(Math.max(+day, Date.parse(slot.startAt)));
+    const end = new Date(Math.min(+next, Date.parse(slot.endAt)));
+    if (start >= end) return null;
+    const minute = wallMinutes(start);
+    return { top: minute * HOUR_HEIGHT / 60, height: Math.max(2, ((+end === +next ? 1440 : wallMinutes(end)) - minute) * HOUR_HEIGHT / 60) };
+  }
 
   // 사람별 색: 방 상세의 참여 순서
   const orderByTag = useMemo(() => new Map(room.members.map((member, index) => [member.tag, index])), [room.members]);
@@ -123,7 +148,7 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
   const zoneText = sameTimeZone(room.timezone, myTimeZone) ? `내 시간(${myTimeZone}) 기준` : `내 시간(${myTimeZone}) 기준 · 방은 ${room.timezone}`;
 
   return (
-    <section aria-label="공유 일정 달력" className="flex h-[min(720px,calc(100dvh-8rem))] flex-col overflow-hidden rounded-card bg-white shadow-card">
+    <div ref={grid}><section aria-label="조율방 달력" className="flex h-[max(440px,calc(100dvh-9rem))] flex-col overflow-hidden rounded-card bg-white shadow-card">
       <header className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2.5 pt-3.5 sm:pl-5">
         <h2 className="mr-1 text-lg font-semibold">{viewTitle(view, date)}</h2>
         <IconButton label={view === "week" ? "이전 주" : "이전 날"} size="sm" disabled={!canPrev} onClick={() => go(view, stepDate(view, date, -1))}>
@@ -150,6 +175,7 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
         </div>
         <span className="ml-1 text-[12.5px] text-muted">{zoneText}</span>
         <div className="flex-1" />
+        <Button size="sm" disabled={!defaultSlot} onClick={() => defaultSlot && openSlot(Date.parse(defaultSlot.startAt), Date.parse(defaultSlot.endAt))}>일정 확정</Button>
         <Button variant="secondary" size="sm" onClick={() => setDialog("manage")}>
           내 공유 관리
         </Button>
@@ -190,7 +216,14 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
         </div>
       )}
 
+      {(free.error || events.error) && <p role="alert">{errorMessage(free.error ?? events.error)}</p>}
       <TimeGrid
+        onColumnClick={(day, minute) => {
+          const start = new Date(day).setMinutes(minute);
+          const window = windows.find(w => Date.parse(w.startAt) <= start && start < Date.parse(w.endAt));
+          const gap = available.find(w => Date.parse(w.startAt) <= start && start < Date.parse(w.endAt));
+          if (window) openSlot(start, Date.parse((gap ?? window).endAt));
+        }}
         days={days}
         now={now}
         scrollKey={`${room.id}-${view}`}
@@ -241,8 +274,17 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
               );
             })
         }
-        renderDay={(index) =>
-          blocksByDay[index].map((block) => (
+        renderDay={(index) => <>
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-zinc-100/45" />
+          {windows.map(slot => {
+            const style = slotStyle(slot, days[index]);
+            return style && <div aria-hidden key={slot.startAt} style={style} className="pointer-events-none absolute inset-x-0 bg-brand-soft/65" />;
+          })}
+          {available.map(slot => {
+            const style = slotStyle(slot, days[index]);
+            return style && <div aria-hidden data-free-start={slot.startAt} key={slot.startAt} style={style} className="pointer-events-none absolute inset-x-0 bg-emerald-200/70" />;
+          })}
+          {blocksByDay[index].map((block) => (
             <SharedBlockView
               key={block.key}
               block={block}
@@ -250,14 +292,31 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
               onMineClick={() => setDialog("manage")}
               onMoreClick={() => setDialog({ title: "같은 시간의 공유", items: block.more ?? [] })}
             />
-          ))
-        }
+          ))}
+          {layoutDay((events.data ?? []).flatMap(item => {
+            const style = slotStyle(item, days[index]);
+            return style ? [{ item, key: String(item.id), start: style.top * 60 / HOUR_HEIGHT, end: (style.top + style.height) * 60 / HOUR_HEIGHT }] : [];
+          })).map(({ item, start, end, column, columns, span }) => {
+            const style = { top: start * HOUR_HEIGHT / 60, height: Math.max(MIN_BLOCK_HEIGHT,(end-start)*HOUR_HEIGHT/60), left: `${100*column/columns}%`, width: `${100*span/columns}%` };
+            return <button key={item.id} style={style} onClick={e => { e.stopPropagation(); setEditing({ event: item, slot: item }); }}
+              className="absolute inset-x-1 z-[2] truncate rounded border-2 border-brand bg-brand-soft px-1 text-left text-xs font-semibold text-brand-ink">✓ {item.title}</button>;
+          })}
+        </>}
       />
 
       {dialog === "pick" && <SharePickDialog room={room} onClose={() => setDialog(null)} />}
       {dialog === "manage" && <ShareManageDialog room={room} onClose={() => setDialog(null)} />}
       {dialog && typeof dialog === "object" && <SharedListDialog title={dialog.title} items={dialog.items} colorOf={colorOf} onClose={() => setDialog(null)} />}
     </section>
+      <details className="my-2 rounded-card bg-white p-3 text-sm" open>
+        <summary>모두 가능한 시간 (공유된 일정 기준)</summary>
+        <p className="my-2 text-xs text-muted">공유하지 않은 일정이 있으면 실제 참석 가능 시간과 다를 수 있어요.</p>
+        <label>최소 길이 <select value={minimum} onChange={e => setMinimum(Number(e.target.value))}><option value={0}>전체</option><option value={30}>30분 이상</option><option value={60}>1시간 이상</option></select></label>
+        <ul className="mt-2 max-h-40 overflow-auto">{available.map(slot => <li key={slot.startAt}><button onClick={() => grid.current?.querySelector(`[data-free-start="${slot.startAt}"]`)?.scrollIntoView({ block: "center" })}>{format(new Date(slot.startAt),"M월 d일 HH:mm")} ~ {format(new Date(slot.endAt),"M월 d일 HH:mm")} · {(Date.parse(slot.endAt)-Date.parse(slot.startAt))/60000}분</button></li>)}</ul>
+        {free.isSuccess && !available.length && <p>이 구간에 조건에 맞는 시간이 없어요. {canNext && <button onClick={() => go(view,stepDate(view,date,1))}>다음 {view === "day" ? "날" : "주"} 보기</button>}</p>}
+      </details>
+      {editing && <RoomEventDialog room={room} {...editing} onClose={() => setEditing(null)} />}
+    </div>
   );
 }
 
@@ -290,7 +349,7 @@ function SharedBlockView({
     return (
       <button
         type="button"
-        onClick={onMoreClick}
+        onClick={e => { e.stopPropagation(); onMoreClick(); }}
         aria-label={`같은 시간에 ${block.moreCount}명 더`}
         className="absolute overflow-hidden rounded-lg bg-zinc-100 px-1.5 py-1 text-left text-xs font-semibold text-zinc-700 shadow-[inset_0_0_0_1px_#dde1e7] hover:bg-zinc-200/70 focus-visible:outline-2 focus-visible:outline-brand"
         style={style}
@@ -330,7 +389,7 @@ function SharedBlockView({
   };
 
   return block.mine ? (
-    <button type="button" title={detail} aria-label={`${detail}, 내 공유 관리 열기`} onClick={onMineClick} className={cn(className, "hover:brightness-95 focus-visible:outline-2 focus-visible:outline-brand")} style={blockStyle}>
+    <button type="button" title={detail} aria-label={`${detail}, 내 공유 관리 열기`} onClick={e => { e.stopPropagation(); onMineClick(); }} className={cn(className, "hover:brightness-95 focus-visible:outline-2 focus-visible:outline-brand")} style={blockStyle}>
       {content}
     </button>
   ) : (

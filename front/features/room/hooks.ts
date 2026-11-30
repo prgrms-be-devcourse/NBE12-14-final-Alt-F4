@@ -173,7 +173,7 @@ export function useSharedEventsInPeriod(roomId: string, period: { start: Date; e
 
 function useInvalidateSharedEvents(roomId: string) {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: roomQueryKeys.sharedEvents(roomId) });
+  return () => Promise.all([roomQueryKeys.sharedEvents(roomId), roomQueryKeys.freeTimes(roomId)].map(queryKey => queryClient.invalidateQueries({ queryKey })));
 }
 
 export const SHARE_BATCH_SIZE = 50; // 한 번에 공유할 수 있는 최대 개수 (서버 @Size(max=50))

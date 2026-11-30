@@ -5,6 +5,8 @@ import { addDays, format, isSameDay } from "date-fns";
 import { EyeOff } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { colorOf } from "@/features/calendar/color";
+import Link from "next/link";
+import { useRoomIdByCalendarId } from "@/features/room/hooks";
 import { canEditEvents } from "@/features/calendar/permissions";
 import type { CalendarSummary } from "@/features/calendar/types";
 import { errorMessage } from "@/shared/api/errors";
@@ -281,6 +283,7 @@ function EventDetailDialog({
 }) {
   const calendar = calendars.find((item) => item.id === event.calendarId);
   const category = calendar?.categories.find((item) => item.id === event.categoryId);
+  const roomId = useRoomIdByCalendarId().map.get(event.calendarId);
   const canEdit = canEditEvents(calendar?.role);
   const isRecurring = event.rrule !== null;
   // 반복 일정은 수정·삭제 전에 범위를 고른다. 삭제는 범위를 고른 뒤(반복이 아니면 바로) 확인 창으로 묻는다
@@ -328,6 +331,7 @@ function EventDetailDialog({
             내 화면에서 숨기기
           </Button>
           <div className="flex-1" />
+          {roomId && <Link className="text-sm text-brand" href={`/rooms/${roomId}`}>조율방에서 바꿀 수 있어요 →</Link>}
           {canEdit && (
             <>
               <Button variant="danger" onClick={() => (isRecurring ? setChoosing("delete") : setConfirmingDelete({}))} disabled={deletion.isPending}>
