@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { addDays, format, max as maxDate, min as minDate, startOfDay } from "date-fns";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -35,7 +36,12 @@ const occurrence = (item: SharedEvent) => `${item.id}-${item.startAt}`; // 반�
 
 // 조율방 달력: 참여자들이 공유한 "바쁜 시간"을 보는 사람의 시간대로 주·일 격자에 그린다
 // 주소는 /rooms/{코드}?view=week&date=yyyy-MM-dd (메인 달력과 같은 규칙, 조율 기간 안에서만 움직인다)
-export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefetchRoom: () => void }) {
+export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTimeSelected }: {
+  room: RoomDetail;
+  onRefetchRoom: () => void;
+  freeTimesContainer: HTMLDivElement | null;
+  onFreeTimeSelected: () => void;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -171,7 +177,7 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
   const zoneText = sameTimeZone(room.timezone, myTimeZone) ? `내 시간(${myTimeZone}) 기준` : `내 시간(${myTimeZone}) 기준 · 방은 ${room.timezone}`;
 
   return (
-    <div ref={grid} className="grid items-start gap-2 xl:grid-cols-[minmax(0,1fr)_14rem]"><section aria-label="조율방 달력" className="flex h-[max(440px,calc(100dvh-9rem))] flex-col overflow-hidden rounded-card bg-white shadow-card">
+    <div ref={grid}><section aria-label="조율방 달력" className="flex h-[max(440px,calc(100dvh-9rem))] flex-col overflow-hidden rounded-card bg-white shadow-card">
       <header className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2.5 pt-3.5 sm:pl-5">
         <h2 className="mr-1 text-lg font-semibold">{viewTitle(view, date)}</h2>
         <IconButton label={view === "week" ? "이전 주" : "이전 날"} size="sm" disabled={!canPrev} onClick={() => go(view, stepDate(view, date, -1))}>
@@ -335,7 +341,7 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
       {dialog && typeof dialog === "object" && "item" in dialog && <MySharedEventDialog roomId={room.id} item={shared.data?.find(item => item.id === dialog.item.id && item.startAt === dialog.item.startAt) ?? dialog.item} onClose={() => setDialog(null)} />}
       {dialog && typeof dialog === "object" && "items" in dialog && <SharedListDialog onSelect={item => setDialog({ item })} title={dialog.title} items={dialog.items} colorOf={colorOf} onClose={() => setDialog(null)} />}
     </section>
-      <details className="rounded-card bg-white p-3 text-sm shadow-card" open>
+      {freeTimesContainer && createPortal(<details className="rounded-card bg-white p-3 text-sm shadow-card" open>
         <summary>모두 가능한 시간 (공유된 일정 기준)</summary>
         <p className="my-2 text-xs text-muted">공유하지 않은 일정이 있으면 실제 참석 가능 시간과 다를 수 있어요.</p>
         <label>최소 길이 <select value={minimum} onChange={e => setMinimum(Number(e.target.value))}><option value={0}>전체</option><option value={30}>30분 이상</option><option value={60}>1시간 이상</option></select></label>
@@ -343,14 +349,17 @@ export function RoomCalendar({ room, onRefetchRoom }: { room: RoomDetail; onRefe
           {[...byDate].map(([day, slots]) => <section key={day} className="mb-2">
             <h3 className="font-semibold">{day}</h3>
             <ul>{slots.map(slot => <li key={slot.startAt}>
-              <button className="py-1 text-left hover:text-brand" onClick={() => grid.current?.querySelector(`[data-free-start="${slot.startAt}"]`)?.scrollIntoView({ block: "center" })}>
+              <button className="py-1 text-left hover:text-brand" onClick={() => {
+                onFreeTimeSelected();
+                requestAnimationFrame(() => grid.current?.querySelector(`[data-free-start="${slot.startAt}"]`)?.scrollIntoView({ block: "center" }));
+              }}>
                 {format(new Date(slot.startAt),"HH:mm")} ~ {format(new Date(slot.endAt),format(new Date(slot.endAt),"M월 d일") === day ? "HH:mm" : "M/d HH:mm")} · {(Date.parse(slot.endAt)-Date.parse(slot.startAt))/60000}분
               </button>
             </li>)}</ul>
           </section>)}
         </div>
         {free.isSuccess && !available.length && <p>이 구간에 조건에 맞는 시간이 없어요. {canNext && <button onClick={() => go(view,stepDate(view,date,1))}>다음 {view === "day" ? "날" : "주"} 보기</button>}</p>}
-      </details>
+      </details>, freeTimesContainer)}
       {editing && <RoomEventDialog room={room} {...editing} onClose={() => setEditing(null)} />}
     </div>
   );

@@ -27,6 +27,7 @@ export function RoomDetailScreen() {
   const router = useRouter();
   const leaving = useRef(false);
   const [panel, setPanel] = useState<"info" | "chat" | null>(null);
+  const [freeTimesContainer, setFreeTimesContainer] = useState<HTMLDivElement | null>(null);
   const infoOpen = panel === "info";
   const chatOpen = panel === "chat";
   const me = useMe();
@@ -87,7 +88,14 @@ export function RoomDetailScreen() {
       {room.data.isOwner && room.data.members.length === 1 && !infoOpen && <button className="self-start text-sm text-brand" onClick={() => setPanel("info")}>아직 혼자예요. 방 정보에서 사람을 초대하세요.</button>}
       <div className="flex min-w-0 gap-3">
         <div className="min-w-0 flex-1">
-          <RoomCalendar room={room.data} onRefetchRoom={() => void room.refetch()} />
+          <RoomCalendar
+            room={room.data}
+            onRefetchRoom={() => void room.refetch()}
+            freeTimesContainer={freeTimesContainer}
+            onFreeTimeSelected={() => {
+              if (!window.matchMedia("(min-width: 64rem)").matches) setPanel(null);
+            }}
+          />
         </div>
         {panel && <RoomSidePanel title={chatOpen ? "채팅" : "방 정보"} onClose={() => setPanel(null)}>
           {chatOpen ? <RoomChatPanel roomId={room.data.id} /> : <>
@@ -131,6 +139,7 @@ export function RoomDetailScreen() {
             )}
 
             <RoomActions room={room.data} />
+            <div ref={setFreeTimesContainer} />
           </>}
         </RoomSidePanel>}
       </div>
