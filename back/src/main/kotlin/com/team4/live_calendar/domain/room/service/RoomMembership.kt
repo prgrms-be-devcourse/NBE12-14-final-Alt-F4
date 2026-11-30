@@ -51,6 +51,11 @@ class RoomMembership(
         hideRoomCalendar(requireNotNull(member.user.id), requireNotNull(member.room.calendar.id))
     }
 
+    // 방 삭제: 모든 참여자(방장 포함)의 달력에서 공통 캘린더를 뺀다
+    fun hideRoomCalendarForAll(room: SchedulingRoom) {
+        subscribeRepository.findAllByCalendarId(requireNotNull(room.calendar.id)).forEach(::removeSubscribe)
+    }
+
     // 확정 일정이 내 달력에 뜨도록 공통 캘린더를 내가 고른 그룹에 넣는다
     // 표시용 관계라 방장도 VIEWER: EDITOR면 /api/v1/events로 조율 범위 검사를 건너뛰고,
     // SUBSCRIBER면 구독 취소 API로 이 관계만 지워진다. 방 권한은 RoomAccess가 따로 판단한다
@@ -67,7 +72,10 @@ class RoomMembership(
     // showRoomCalendar의 반대. 구독 취소(SubscribeService.cancel)와 같은 순서지만, 그쪽은 SUBSCRIBER만 찾아서
     // VIEWER인 이 관계는 여기서 지운다
     private fun hideRoomCalendar(userId: Long, calendarId: Long) {
-        val subscribe = subscribeRepository.findByUserIdAndCalendarId(userId, calendarId) ?: return
+        subscribeRepository.findByUserIdAndCalendarId(userId, calendarId)?.let(::removeSubscribe)
+    }
+
+    private fun removeSubscribe(subscribe: Subscribe) {
         val subscribeId = requireNotNull(subscribe.id)
         // FK: 이용 관계보다 그 관계의 개인 표시 설정부터 지운다
         eventOptionRepository.deleteAllBySubscribeId(subscribeId)

@@ -41,4 +41,12 @@ class RoomController(
         @PathVariable roomId: String,
     ) = roomService.leave(userId, roomId)
 
+    // 방장만. 되돌리는 기능은 없다
+    @DeleteMapping("/{roomId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun delete(
+        @CurrentUserId userId: Long,
+        @PathVariable roomId: String,
+    ) = roomService.delete(userId, roomId)
+
 }
