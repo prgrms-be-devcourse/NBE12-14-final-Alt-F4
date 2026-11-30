@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.calendar.controller
 
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkAcceptRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkAcceptResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkPreviewResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkResponse
@@ -34,4 +36,11 @@ class CalendarInviteLinkController(
         @CurrentUserId userId: Long,
         @PathVariable token: String,
     ): CalendarInviteLinkPreviewResponse = calendarInviteLinkService.preview(userId, token)
+
+    @PostMapping("/calendar-invite-links/{token}/accept")
+    fun accept(
+        @CurrentUserId userId: Long,
+        @PathVariable token: String,
+        @Valid @RequestBody request: CalendarInviteLinkAcceptRequest,
+    ): CalendarInviteLinkAcceptResponse = calendarInviteLinkService.accept(userId, token, request)
 }

@@ -149,10 +149,10 @@ class CalendarService(
         eventRepository.deleteAllInCalendar(calendarId)
         categoryOptionRepository.deleteAllInCalendar(calendarId)
         eventCategoryRepository.deleteAllInCalendar(calendarId)
-        // 지정 초대 수락도 초대를 먼저 잠그고 이용 관계를 저장한다
+        // 지정 초대와 링크 수락도 초대를 잠근 뒤 수신자의 이용 관계를 저장한다
         calendarMemberInvitationRepository.deleteAllInCalendar(calendarId)
-        subscribeRepository.deleteAllInCalendar(calendarId)
         calendarInvitationRepository.deleteAllInCalendar(calendarId)
+        subscribeRepository.deleteAllInCalendar(calendarId)
         shareCalendarConnectionRepository.deleteAllInCalendar(calendarId)
         // 벌크 삭제라 SQL이 바로 나간다 (delete(entity)는 커밋 때 나가서 테스트가 마지막 FK 오류를 못 잡는다)
         // 위에서 불러 둔 캘린더·이용 관계 엔티티는 컨텍스트에 남지만 다시 쓰지 않는다

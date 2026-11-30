@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.calendar.service
 
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkAcceptRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkAcceptResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkPreviewResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkResponse
@@ -7,12 +9,17 @@ import com.team4.live_calendar.domain.calendar.entity.CalendarInvitation
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.InvitationStatus
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
+import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepository
 import com.team4.live_calendar.domain.calendar.repository.CalendarInvitationRepository
 import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.security.OpaqueToken
+import com.team4.live_calendar.global.websocket.DisplayChangedEvent
+import org.hibernate.exception.ConstraintViolationException
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
@@ -24,6 +31,8 @@ class CalendarInviteLinkService(
     private val calendarRepository: CalendarRepository,
     private val subscribeRepository: SubscribeRepository,
     private val calendarInvitationRepository: CalendarInvitationRepository,
+    private val calendarGroupRepository: CalendarGroupRepository,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
 
     @Transactional
@@ -61,6 +70,42 @@ class CalendarInviteLinkService(
         return CalendarInviteLinkPreviewResponse.from(link, alreadyMember)
     }
 
+    @Transactional
+    fun accept(userId: Long, token: String, request: CalendarInviteLinkAcceptRequest): CalendarInviteLinkAcceptResponse {
+        // 폐기·재발급·삭제와 수락이 겹쳐도 잠금을 얻은 뒤 링크 상태를 확인한다
+        val link = requireActiveLink(calendarInvitationRepository.findByTokenHashForUpdate(OpaqueToken.hash(token)))
+        val calendarId = requireNotNull(link.calendar.id)
+        val group = calendarGroupRepository.findByIdAndUserId(requireNotNull(request.groupId), userId)
+            ?: throw BusinessException(ErrorCode.GROUP_NOT_FOUND)
+
+        if (subscribeRepository.existsByUserIdAndCalendarId(userId, calendarId)) {
+            return CalendarInviteLinkAcceptResponse(calendarId)
+        }
+
+        val relation = Subscribe.create(
+            user = group.user,
+            group = group,
+            calendar = link.calendar,
+            role = link.role,
+            color = null,
+        )
+        try {
+            subscribeRepository.saveAndFlush(relation)
+        } catch (e: DataIntegrityViolationException) {
+            val constraintName = generateSequence<Throwable>(e) { it.cause }
+                .filterIsInstance<ConstraintViolationException>()
+                .firstNotNullOfOrNull { it.constraintName?.substringAfterLast('.') }
+            when (constraintName) {
+                "uk_subscribes_user_calendar" -> throw BusinessException(ErrorCode.CALENDAR_RELATION_ALREADY_EXISTS)
+                SUBSCRIBE_GROUP_FOREIGN_KEY -> throw BusinessException(ErrorCode.GROUP_NOT_FOUND)
+                else -> throw e
+            }
+        }
+
+        eventPublisher.publishEvent(DisplayChangedEvent(userId))
+        return CalendarInviteLinkAcceptResponse(calendarId)
+    }
+
     // 같은 캘린더의 발급과 폐기는 소유자 이용 관계를 먼저 잠가 순서대로 처리한다
     private fun findOwnerForUpdate(userId: Long, calendarId: Long): Subscribe {
         val owner = subscribeRepository.findForUpdate(userId = userId, calendarId = calendarId)
@@ -83,6 +128,8 @@ class CalendarInviteLinkService(
             ?: throw BusinessException(ErrorCode.INVITE_LINK_NOT_FOUND)
 
     companion object {
+        // Flyway V1에서 정의한 subscribes.group_id 외래 키
+        private const val SUBSCRIBE_GROUP_FOREIGN_KEY = "FKocd0jil2ebixrdh3qvh0b2kgn"
         private val LINK_LIFETIME = Duration.ofDays(7)
         private val INVITABLE_ROLES = setOf(CalendarRole.VIEWER, CalendarRole.EDITOR)
     }
