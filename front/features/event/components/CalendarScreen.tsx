@@ -3,14 +3,14 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { startOfDay } from "date-fns";
 import { ChevronDown, Plus } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { CalendarSidebar } from "@/features/calendar/components/CalendarSidebar";
 import { CreateCalendarDialog } from "@/features/calendar/components/CreateCalendarDialog";
 import { GroupNameDialog } from "@/features/calendar/components/GroupNameDialog";
 import { useChangeCalendarDisplay, useGroups } from "@/features/calendar/hooks";
 import { formatDateParam, parseDateParam } from "@/shared/lib/date";
 import { MenuButton } from "@/shared/ui/MenuButton";
-import { stepDate, toView, weekDays } from "../lib/viewRange";
+import { agendaTitle, stepDate, toView, weekDays } from "../lib/viewRange";
 import { setShortcutsEnabled, useShortcutsEnabled } from "../shortcutsSetting";
 import type { CalendarView } from "../types";
 import { CalendarToolbar } from "./CalendarToolbar";
@@ -35,12 +35,19 @@ export function CalendarScreen() {
   const [dialog, setDialog] = useState<EventDialogState | null>(null);
   const [creating, setCreating] = useState<"calendar" | "group" | null>(null);
   const shortcutsEnabled = useShortcutsEnabled();
+  // 일정 보기가 받은 범위. 제목은 받은 범위를 보인다 (지금 시작 날짜의 범위일 때만. 아니면 받기 전 제목)
+  const [agendaRange, setAgendaRange] = useState<{ from: number; end: number } | null>(null);
+  const agendaRangeTitle = view === "agenda" && agendaRange?.from === startOfDay(date).getTime() ? agendaTitle(date, new Date(agendaRange.end)) : undefined;
 
   const groups = useGroups();
   const changeDisplay = useChangeCalendarDisplay();
   const calendars = (groups.data ?? []).flatMap((group) => group.calendars);
   // 끈 캘린더는 서버에 사람별로 저장된다 (다른 기기에도 실시간으로 반영). 일정은 서버가 빼고 주지만, 누른 즉시 화면에서도 뺀다
-  const hiddenCalendarIds = new Set(calendars.filter((calendar) => !calendar.isVisible).map((calendar) => calendar.id));
+  // 그룹 목록이 바뀔 때만 새로 만든다 (일정 보기가 받은 범위를 알릴 때마다 새로 만들면, 받아 둔 기간 전체를 다시 계산한다)
+  const hiddenCalendarIds = useMemo(
+    () => new Set((groups.data ?? []).flatMap((group) => group.calendars).filter((calendar) => !calendar.isVisible).map((calendar) => calendar.id)),
+    [groups.data],
+  );
   const colorByCalendar = new Map(calendars.map((calendar) => [calendar.id, calendar.color] as const));
 
   // "만들기 → 일정"과 C: 주소의 날짜(지금 고른 날짜). 연도 보기만 오늘
@@ -107,6 +114,7 @@ export function CalendarScreen() {
           view={view}
           date={date}
           today={today}
+          title={agendaRangeTitle}
           shortcutsEnabled={shortcutsEnabled}
           onChange={navigate}
           onToggleShortcuts={() => setShortcutsEnabled(!shortcutsEnabled)}
@@ -140,6 +148,7 @@ export function CalendarScreen() {
             colorByCalendar={colorByCalendar}
             hiddenCalendarIds={hiddenCalendarIds}
             onEventClick={(event) => setDialog({ kind: "detail", event })}
+            onLoadedRangeChange={setAgendaRange}
           />
         )}
         </div>

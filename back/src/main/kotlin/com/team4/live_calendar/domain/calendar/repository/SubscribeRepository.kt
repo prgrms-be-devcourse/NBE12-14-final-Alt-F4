@@ -12,6 +12,9 @@ interface SubscribeRepository : JpaRepository<Subscribe, Long> {
 
     fun findByUserIdAndCalendarId(userId: Long, calendarId: Long): Subscribe?
 
+    // 조율방 삭제: 공통 캘린더를 쓰는 모든 참여자의 이용 관계
+    fun findAllByCalendarId(calendarId: Long): List<Subscribe>
+
     // 표시 설정 바꾸기: 같은 사람의 동시 요청을 차례로 처리한다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from Subscribe s where s.user.id = :userId and s.calendar.id = :calendarId")

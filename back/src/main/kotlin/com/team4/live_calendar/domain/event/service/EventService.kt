@@ -38,13 +38,7 @@ import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
-import java.time.DateTimeException
-import java.time.Duration
-import java.time.Instant
-import java.time.LocalDate
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.ZoneOffset
+import java.time.*
 
 @Service
 @Transactional(readOnly = true)
@@ -64,10 +58,22 @@ class EventService(
 ) {
 
     @Transactional
-    fun create(userId: Long, request: EventCreateRequest): EventResponse {
+    fun create(userId: Long, request: EventCreateRequest): EventResponse =
+        createInternal(userId, request) { checkEditable(userId, it) }
+
+    // 캘린더 역할 대신 다른 권한 규칙을 쓰는 곳이 부른다 (조율방: 참여자가 공통 캘린더의 VIEWER)
+    // authorize는 검사만 하고, 통과하지 못하면 예외를 던져야 한다
+    @Transactional
+    fun createWithAuthorization(
+        userId: Long,
+        request: EventCreateRequest,
+        authorize: (Calendar) -> Unit,
+    ): EventResponse = createInternal(userId, request, authorize)
+
+    private fun createInternal(userId: Long, request: EventCreateRequest, authorize: (Calendar) -> Unit): EventResponse {
         val calendar = calendarRepository.findByIdOrNull(request.calendarId)
             ?: throw BusinessException(ErrorCode.CALENDAR_NOT_FOUND)
-        checkEditable(userId, calendar)
+        authorize(calendar)
 
         val event = buildEvent(
             calendar, userId, request.categoryId, request.title, request.description, request.location,
@@ -218,9 +224,28 @@ class EventService(
         request: EventUpdateRequest,
         scope: RecurrenceScope? = null,
         occurrenceStart: OffsetDateTime? = null,
+    ): EventResponse = updateInternal(userId, eventId, request, scope, occurrenceStart) { checkEditable(userId, it.calendar) }
+
+    // 캘린더 역할 대신 다른 권한 규칙을 쓰는 곳이 부른다 (createWithAuthorization과 같음). 반복 없는 일정만
+    @Transactional
+    fun updateWithAuthorization(
+        userId: Long,
+        eventId: Long,
+        request: EventUpdateRequest,
+        authorize: (Event) -> Unit,
+    ): EventResponse = updateInternal(userId, eventId, request, scope = null, occurrenceStart = null, authorize)
+
+    // authorize는 잠금 조회 다음에 실행된다 (잠금이 트랜잭션의 첫 조회여야 한다)
+    private fun updateInternal(
+        userId: Long,
+        eventId: Long,
+        request: EventUpdateRequest,
+        scope: RecurrenceScope?,
+        occurrenceStart: OffsetDateTime?,
+        authorize: (Event) -> Unit,
     ): EventResponse {
         val event = findEventForUpdate(eventId)
-        checkEditable(userId, event.calendar)
+        authorize(event)
         checkVersion(event, request)
         val wasRecurring = event.rrule != null
         // 반복 없는 일정은 scope 없이 아래 기존 흐름. 반복 일정은 범위를 빠짐없이 나눈다 (값이 늘면 컴파일러가 알려준다)
@@ -280,9 +305,24 @@ class EventService(
     // 반복 일정은 scope가 필요하다. THIS면 그 회차만 휴지통으로, THIS_AND_FOLLOWING이면 그 회차부터 바로 지운다
     // ALL(첫 회차 THIS_AND_FOLLOWING 포함)과 반복 없는 일정은 일정 전체를 휴지통으로 옮긴다 (30일 안에 복원 가능)
     @Transactional
-    fun delete(userId: Long, eventId: Long, scope: RecurrenceScope? = null, occurrenceStart: OffsetDateTime? = null) {
+    fun delete(userId: Long, eventId: Long, scope: RecurrenceScope? = null, occurrenceStart: OffsetDateTime? = null) =
+        deleteInternal(userId, eventId, scope, occurrenceStart) { checkEditable(userId, it.calendar) }
+
+    // 캘린더 역할 대신 다른 권한 규칙을 쓰는 곳이 부른다 (createWithAuthorization과 같음). 반복 없는 일정만
+    @Transactional
+    fun deleteWithAuthorization(userId: Long, eventId: Long, authorize: (Event) -> Unit) =
+        deleteInternal(userId, eventId, scope = null, occurrenceStart = null, authorize)
+
+    // authorize는 잠금 조회 다음에 실행된다 (잠금이 트랜잭션의 첫 조회여야 한다)
+    private fun deleteInternal(
+        userId: Long,
+        eventId: Long,
+        scope: RecurrenceScope?,
+        occurrenceStart: OffsetDateTime?,
+        authorize: (Event) -> Unit,
+    ) {
         val event = findEventForUpdate(eventId)
-        checkEditable(userId, event.calendar)
+        authorize(event)
         // 범위와 상관없이 여기서 한 번만 알린다 (반복 일정은 전체)
         publishEventsChanged(event, if (event.rrule != null) null else changedPeriod(event.startAt, event.endAt, event.isAllDay))
         // 반복 없는 일정은 scope 없이 아래 기존 흐름. 반복 일정은 범위를 빠짐없이 나눈다

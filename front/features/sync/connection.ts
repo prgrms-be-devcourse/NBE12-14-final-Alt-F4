@@ -1,8 +1,10 @@
 import { Client, TickerStrategy, type IMessage, type StompSubscription } from "@stomp/stompjs";
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
+import { addDays } from "date-fns";
 import { calendarQueryKeys, displayMutationKey } from "@/features/calendar/hooks";
 import type { CalendarGroup } from "@/features/calendar/types";
 import { eventQueryKeys } from "@/features/event/hooks";
+import { AGENDA_PAGE_DAYS } from "@/features/event/lib/viewRange";
 import { refreshSession, session } from "@/shared/api/session";
 import { API_URL } from "@/shared/config/env";
 
@@ -183,13 +185,38 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
   };
 }
 
-// 일정 조회 중 다시 불러올 것: 기간 조회(["event","range",from,to])는 바뀐 기간과 겹칠 때만, 나머지(일정 목록·상세)는 모두
+// 일정 조회 중 다시 불러올 것: 기간 조회(["event","range",from,to])는 바뀐 기간과 겹칠 때만, 나머지(상세·숨긴 목록·휴지통·조율방 일정 고르기)는 모두
+// 일정 보기(["event","agenda",시작])는 받아 둔 범위와 겹칠 때만. 다음 기간을 받는 중이면 그 기간(90일)까지 본다
 function touches(query: Query, ranges: Array<[number, number]>): boolean {
   const [, kind, fromIso, toIso] = query.queryKey;
+  if (kind === "agenda") {
+    const loaded = agendaLoadedRange(query.state.data);
+    if (!loaded) return true;
+    const [from, loadedEnd] = loaded;
+    // 다음 기간을 받는 중일 때만 넓힌다 (전체 다시 받기 중에는 받아 둔 범위만 본다)
+    const fetchingNext = query.state.fetchStatus !== "idle" && query.state.fetchMeta?.fetchMore?.direction === "forward";
+    const to = fetchingNext ? addDays(loadedEnd, AGENDA_PAGE_DAYS).getTime() : loadedEnd;
+    return ranges.some(([start, end]) => start <= to && from <= end);
+  }
   if (kind !== "range" || typeof fromIso !== "string" || typeof toIso !== "string") return true;
   const from = Date.parse(fromIso);
   const to = Date.parse(toIso);
   return ranges.some(([start, end]) => start <= to && from <= end);
+}
+
+// 일정 보기 무한 쿼리 데이터({ pages: { to }[], pageParams: string[] })에서 받아 둔 [시작, 끝]. 모양이 다르면 null
+function agendaLoadedRange(data: unknown): [number, number] | null {
+  if (typeof data !== "object" || data === null) return null;
+  const { pages, pageParams } = data as { pages?: unknown; pageParams?: unknown };
+  if (!Array.isArray(pages) || !Array.isArray(pageParams) || pages.length === 0) return null;
+  const last: unknown = pages[pages.length - 1];
+  const first: unknown = pageParams[0];
+  if (typeof first !== "string" || typeof last !== "object" || last === null) return null;
+  const lastTo = (last as { to?: unknown }).to;
+  if (typeof lastTo !== "string") return null;
+  const from = Date.parse(first);
+  const end = Date.parse(lastTo);
+  return Number.isNaN(from) || Number.isNaN(end) ? null : [from, end];
 }
 
 function parse<T>(message: IMessage): T | null {
