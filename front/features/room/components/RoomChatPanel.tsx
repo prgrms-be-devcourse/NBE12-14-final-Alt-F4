@@ -5,7 +5,6 @@ import { useMe } from "@/features/auth/hooks";
 import { errorMessage, fieldError } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
-import { cardClass } from "@/shared/ui/card";
 import { borderClass, fieldBaseClass } from "@/shared/ui/fields";
 import { useRoomMessages, useSendMessage } from "../hooks";
 
@@ -53,8 +52,7 @@ export function RoomChatPanel({ roomId }: { roomId: string }) {
   }
 
   return (
-    <section aria-label="채팅" className={cn(cardClass, "flex h-[480px] flex-col gap-3")}>
-      <h2 className="text-base font-semibold">채팅</h2>
+    <section aria-label="채팅 메시지" className="flex h-[calc(100dvh-5rem)] flex-col gap-3 lg:h-[calc(86dvh-5rem)]">
       <ul ref={listRef} onScroll={(event) => {
         if (event.currentTarget.scrollTop < 12) loadOlder();
       }} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
