@@ -8,22 +8,29 @@ import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
 import com.team4.live_calendar.domain.share.dto.ShareCreateResponse
 import com.team4.live_calendar.domain.share.dto.ShareDetailResponse
 import com.team4.live_calendar.domain.share.dto.ShareSummaryResponse
+import com.team4.live_calendar.domain.share.dto.ShareUpdateRequest
 import com.team4.live_calendar.domain.share.service.ShareService
 import com.team4.live_calendar.global.exception.BusinessException
-import com.team4.live_calendar.global.security.CurrentUserId
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.multipart.MultipartFile
 import java.time.OffsetDateTime
 
 @RestController
@@ -33,14 +40,71 @@ class ShareController(
     private val subscribeService: SubscribeService,
     private val publicIds: PublicIds,
 ) {
-    @PostMapping
+    @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     @ResponseStatus(HttpStatus.CREATED)
     fun create(
+        @CurrentUserId userId: Long,
+        @Valid @RequestPart("request") request: ShareCreateRequest,
+        @RequestPart("image", required = false) image: MultipartFile?,
+    ): ShareCreateResponse {
+        val shareId = shareService.create(userId, request, image)
+        return ShareCreateResponse(shareId = publicIds.share.encode(shareId))
+    }
+
+    @PostMapping(consumes = [MediaType.APPLICATION_JSON_VALUE])
+    @ResponseStatus(HttpStatus.CREATED)
+    fun createWithoutImage(
         @CurrentUserId userId: Long,
         @Valid @RequestBody request: ShareCreateRequest,
     ): ShareCreateResponse {
         val shareId = shareService.create(userId, request)
         return ShareCreateResponse(shareId = publicIds.share.encode(shareId))
+    }
+
+    @PatchMapping("/{shareId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun update(
+        @CurrentUserId userId: Long,
+        @PathVariable("shareId") shareCode: String,
+        @Valid @RequestBody request: ShareUpdateRequest,
+    ) {
+        val shareId = publicIds.share.decode(shareCode)
+            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
+        shareService.update(userId, shareId, request)
+    }
+
+    @PutMapping("/{shareId}/image")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun replaceImage(
+        @CurrentUserId userId: Long,
+        @PathVariable("shareId") shareCode: String,
+        @RequestPart("image") image: MultipartFile,
+    ) {
+        val shareId = publicIds.share.decode(shareCode)
+            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
+        shareService.replaceImage(userId, shareId, image)
+    }
+
+    @DeleteMapping("/{shareId}/image")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun deleteImage(
+        @CurrentUserId userId: Long,
+        @PathVariable("shareId") shareCode: String,
+    ) {
+        val shareId = publicIds.share.decode(shareCode)
+            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
+        shareService.deleteImage(userId, shareId)
+    }
+
+    @DeleteMapping("/{shareId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun delete(
+        @CurrentUserId userId: Long,
+        @PathVariable("shareId") shareCode: String,
+    ) {
+        val shareId = publicIds.share.decode(shareCode)
+            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
+        shareService.delete(userId, shareId)
     }
 
     @GetMapping

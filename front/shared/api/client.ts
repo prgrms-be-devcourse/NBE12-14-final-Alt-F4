@@ -29,12 +29,13 @@ function send(path: string, { method = "GET", body, query }: RequestOptions): Pr
   // 인증 API에는 토큰을 붙이지 않는다: 만료된 토큰이 붙으면 permitAll 경로여도 서버가 401을 낸다 (로그아웃이 안 됨)
   const token = isAuthPath(path) ? null : session.getAccessToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  if (body !== undefined) headers.set("Content-Type", "application/json");
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+  if (body !== undefined && !isFormData) headers.set("Content-Type", "application/json");
 
   return fetch(`${API_URL}${path}${toQueryString(query)}`, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
     // Refresh 쿠키(/api/v1/auth 경로)를 주고받으려면 필요하다
     credentials: "include",
   });

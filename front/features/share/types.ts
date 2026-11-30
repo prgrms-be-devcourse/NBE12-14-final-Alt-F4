@@ -1,5 +1,4 @@
-// POST /api/v1/shares: 내가 OWNER인 캘린더 여러 개를 묶은 공유 페이지
-// 공유 페이지를 보는 API(탐색·검색·상세)와 구독 등록은 아직 없다 (공유 담당)
+// POST /api/v1/shares: 공유 정보 JSON 파트와 선택 이미지 파일로 공유 페이지를 등록한다
 export type ShareCreateRequest = {
   title: string; // 255자 이하
   content: string | null;
@@ -7,4 +6,10 @@ export type ShareCreateRequest = {
   isPublic: boolean;
 };
 
-export type ShareCreateResponse = { shareId: number };
+export type ShareCreateResponse = { shareId: string };
+
+export type ShareUpdateRequest = {
+  title: string;
+  content: string | null;
+  isPublic: boolean;
+};
