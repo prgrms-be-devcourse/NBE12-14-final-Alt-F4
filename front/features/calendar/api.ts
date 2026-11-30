@@ -46,6 +46,11 @@ export function changeCalendarDisplay({ id, isVisible, color }: { id: number; is
   return api<void>(`/api/v1/calendars/${id}/display`, { method: "PATCH", body: { isVisible, color } });
 }
 
+// 이 캘린더의 일정 알림을 받을지 (역할과 상관없이 이용 관계가 있으면 된다)
+export function changeCalendarNotification({ id, enabled }: { id: number; enabled: boolean }) {
+  return api<void>(`/api/v1/calendars/${id}/notification`, { method: "PATCH", body: { notificationEnabled: enabled } });
+}
+
 // OWNER만. 일정·카테고리·다른 사람의 이용 관계까지 모두 지운다 (되돌릴 수 없음)
 export function deleteCalendar(id: number) {
   return api<void>(`/api/v1/calendars/${id}`, { method: "DELETE" });
@@ -69,4 +74,9 @@ export function updateCategory({ id, name, color }: { id: number; name: string; 
 // 이 카테고리를 단 일정은 남고 카테고리만 비워진다
 export function deleteCategory(id: number) {
   return api<void>(`/api/v1/categories/${id}`, { method: "DELETE" });
+}
+
+// 내 화면에서만 이 카테고리 일정을 숨기기·다시 보이기 (편집 권한이 없어도 된다)
+export function changeCategoryVisibility({ id, isVisible }: { id: number; isVisible: boolean }) {
+  return api<void>(`/api/v1/categories/${id}/hidden`, { method: isVisible ? "DELETE" : "PUT" });
 }

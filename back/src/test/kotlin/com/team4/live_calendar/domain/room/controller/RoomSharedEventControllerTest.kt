@@ -269,6 +269,39 @@ class RoomSharedEventControllerTest(
     }
 
     @Test
+    fun `끝 없는 방은 몇 달 뒤 공유 일정도 조회된다`() {
+        // given
+        val openRoom = roomService.create(
+            requireNotNull(guest.id),
+            RoomCreateRequest(
+                name = "스터디",
+                startDate = LocalDate.parse("2026-11-24"),
+                endDate = null,
+                dailyStartTime = LocalTime.parse("20:00"),
+                dailyEndTime = LocalTime.parse("22:00"),
+                timezone = "Asia/Seoul",
+                groupId = requireNotNull(guestGroup.id),
+            ),
+        )
+        val eventId = createEvent(start = "2027-02-24T20:00:00+09:00", end = "2027-02-24T21:00:00+09:00")
+        roomSharedEventService.share(requireNotNull(guest.id), openRoom.id, SharedEventCreateRequest(listOf(eventId)))
+
+        // when: 2/22 주 (서울)
+        val result = mockMvc.get("/api/v1/rooms/${openRoom.id}/shared-events") {
+            with(loginAs(guest))
+            param("from", "2027-02-21T15:00:00Z")
+            param("to", "2027-02-28T15:00:00Z")
+        }
+
+        // then
+        result.andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(1) }
+            jsonPath("$[0].startAt") { value("2027-02-24T11:00:00Z") }
+        }
+    }
+
+    @Test
     fun `내가 볼 수 없는 일정을 공유하면 404 EVENT_NOT_FOUND`() {
         // given
         val ownerCalendar = persist(Calendar.create("방장 개인", null, null))

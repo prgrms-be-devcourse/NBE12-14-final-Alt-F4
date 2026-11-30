@@ -1,5 +1,5 @@
 import { api } from "@/shared/api/client";
-import type { EventCreateBody, EventItem, EventUpdateBody, RecurrenceScope } from "./types";
+import type { EventCreateBody, EventItem, EventUpdateBody, RecurrenceScope, TrashedEvent } from "./types";
 
 // 기간 조회 (최대 93일). from·to는 toISOString()(Z)로, timezone은 보는 사람 시간대
 // calendarIds를 빼면 내가 이용하는 모든 캘린더
@@ -26,4 +26,36 @@ export function updateEvent({ id, scope, occurrenceStart, version, body }: Targe
 
 export function deleteEvent({ id, scope, occurrenceStart }: Target) {
   return api<void>(`/api/v1/events/${id}`, { method: "DELETE", query: { scope, occurrenceStart } });
+}
+
+// 내 화면에서만 숨기기·다시 보이기 (반복 일정은 시리즈 전체). 역할과 상관없이 이용 관계가 있으면 된다
+export function hideEvent(id: number) {
+  return api<void>(`/api/v1/events/${id}/hidden`, { method: "PUT" });
+}
+
+export function showEvent(id: number) {
+  return api<void>(`/api/v1/events/${id}/hidden`, { method: "DELETE" });
+}
+
+// 내가 숨긴 일정 (반복 일정은 시리즈 값 그대로 한 줄)
+export function fetchHiddenEvents() {
+  return api<EventItem[]>("/api/v1/events/hidden");
+}
+
+// 캘린더 휴지통 (일정 편집 권한만. 없으면 404 CALENDAR_NOT_FOUND)
+export function fetchTrash(calendarId: number) {
+  return api<TrashedEvent[]>(`/api/v1/calendars/${calendarId}/trash`);
+}
+
+// 휴지통 항목: 회차면 occurrenceStart(원래 회차 시작)를 붙인다
+type TrashTarget = { id: number; occurrenceStart?: string };
+
+// 휴지통에서 되돌리기. 휴지통에 없거나 30일이 지났으면 404 (회차는 시리즈가 휴지통에 있어도 404)
+export function restoreEvent({ id, occurrenceStart }: TrashTarget) {
+  return api<EventItem>(`/api/v1/events/${id}/restore`, { method: "POST", query: { occurrenceStart } });
+}
+
+// 휴지통에서 영구 삭제 (되돌릴 수 없다). 휴지통에 없으면 404
+export function deleteEventPermanently({ id, occurrenceStart }: TrashTarget) {
+  return api<void>(`/api/v1/events/${id}/permanent`, { method: "DELETE", query: { occurrenceStart } });
 }

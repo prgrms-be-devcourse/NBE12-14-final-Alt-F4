@@ -51,6 +51,10 @@ class ShareInfo protected constructor(
     var content: String? = content
         protected set
 
+    @Column(name = "image_object_key", length = 512)
+    var imageObjectKey: String? = null
+        protected set
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     lateinit var createdAt: Instant
@@ -65,6 +69,16 @@ class ShareInfo protected constructor(
     @ColumnDefault("0")
     var isPublic: Boolean = isPublic
         protected set
+
+    fun assignImageObjectKey(objectKey: String?) {
+        imageObjectKey = objectKey
+    }
+
+    fun update(title: String, content: String?, isPublic: Boolean) {
+        this.title = title.trim()
+        this.content = content
+        this.isPublic = isPublic
+    }
 
     companion object {
         fun create(

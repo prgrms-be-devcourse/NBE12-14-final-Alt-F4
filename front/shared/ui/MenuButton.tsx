@@ -4,7 +4,11 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Reac
 import { cn } from "@/shared/lib/cn";
 import { popoverClass, popoverPanelClass, usePopover } from "./usePopover";
 
-export type MenuItem = { label: string; onSelect: () => void; trailing?: string; type?: undefined } | { type: "separator" };
+// heading: 누를 수 없는 머리 줄 (포커스·키보드 이동에서 빠진다)
+export type MenuItem =
+  | { label: string; onSelect: () => void; trailing?: string; type?: undefined }
+  | { type: "separator" }
+  | { type: "heading"; label: string };
 
 type Props = {
   label: ReactNode; // 버튼 안 내용
@@ -14,7 +18,7 @@ type Props = {
 };
 
 type Action = Extract<MenuItem, { onSelect: () => void }>;
-const isAction = (item: MenuItem): item is Action => item.type !== "separator";
+const isAction = (item: MenuItem): item is Action => item.type === undefined;
 
 // 동작 메뉴 버튼 (값을 고르는 Dropdown과 다름, WAI-ARIA APG Menu Button)
 // - 열면 첫 항목(↑로 열면 마지막 항목)에 포커스가 실제로 옮겨 간다
@@ -103,6 +107,10 @@ export function MenuButton({ label, ariaLabel, items, className }: Props) {
                   <span className="flex-1">{item.label}</span>
                   {item.trailing && <span className="text-xs text-zinc-400">{item.trailing}</span>}
                 </button>
+              ) : item.type === "heading" ? (
+                <div key={`heading-${index}`} role="presentation" className="px-3 pb-1.5 pt-2 text-sm font-semibold text-foreground">
+                  {item.label}
+                </div>
               ) : (
                 <div key={`separator-${index}`} role="separator" className="mx-2 my-1 border-t border-line" />
               ),

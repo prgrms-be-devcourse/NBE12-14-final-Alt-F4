@@ -6,6 +6,7 @@ import com.team4.live_calendar.domain.calendar.dto.CalendarUpdateRequest
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarInvitation
+import com.team4.live_calendar.domain.calendar.entity.CalendarMemberInvitation
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepository
@@ -58,12 +59,14 @@ class CalendarServiceTest(
     private lateinit var me: User
     private lateinit var other: User
     private lateinit var third: User
+    private lateinit var invitee: User
 
     @BeforeEach
     fun setUp() {
         me = persist(User.signUp("me@mail.com", "{bcrypt}hash", "나"))
         other = persist(User.signUp("other@mail.com", "{bcrypt}hash", "다른 사람"))
         third = persist(User.signUp("third@mail.com", "{bcrypt}hash", "세 번째"))
+        invitee = persist(User.signUp("invitee@mail.com", "{bcrypt}hash", "초대받는 회원"))
     }
 
     private fun <T : Any> persist(entity: T): T = entity.also { em.persist(it) }
@@ -412,6 +415,7 @@ class CalendarServiceTest(
         val eventOption = persist(EventOption.create(viewer, events.first(), calendar, isVisible = false))
         val categoryOption = persist(CategoryOption.create(viewer, category, calendar, isVisible = false))
         val invitation = persist(CalendarInvitation.create(calendar, third, calendar.name.first().toString().repeat(64), start))
+        val memberInvitation = persist(CalendarMemberInvitation.create(calendar, me, invitee, CalendarRole.VIEWER))
         val shareConnection = persist(ShareCalendarConnection.create(persist(ShareInfo.create(me, "공유 ${calendar.name}", null, null)), calendar, 0))
         val notification = persist(Notification.create(other, calendar, NotificationType.EVENT_CREATED))
     }
@@ -460,6 +464,7 @@ class CalendarServiceTest(
         assertEquals(0, count("CategoryOption", byCalendar, targetId))
         assertEquals(0, count("Subscribe", byCalendar, targetId))
         assertEquals(0, count("CalendarInvitation", byCalendar, targetId))
+        assertEquals(0, count("CalendarMemberInvitation", byCalendar, targetId))
         assertEquals(0, count("ShareCalendarConnection", byCalendar, targetId))
 
         // 알림은 남고 캘린더 칸만 비워진다
@@ -482,6 +487,7 @@ class CalendarServiceTest(
         assertNotNull(em.find(CategoryOption::class.java, kept.categoryOption.id))
         assertEquals(3, count("Subscribe", byCalendar, keptId))
         assertNotNull(em.find(CalendarInvitation::class.java, kept.invitation.id))
+        assertNotNull(em.find(CalendarMemberInvitation::class.java, kept.memberInvitation.id))
         assertNotNull(em.find(ShareCalendarConnection::class.java, kept.shareConnection.id))
         assertEquals(keptId, em.find(Notification::class.java, kept.notification.id).calendar?.id)
     }
