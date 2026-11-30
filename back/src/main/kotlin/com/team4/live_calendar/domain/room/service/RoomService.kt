@@ -71,10 +71,11 @@ class RoomService(
             room, roomMemberRepository.findActiveMembersWithUser(requireNotNull(room.id)), userId, publicIds,
         )
 
-    // 끝 날짜는 마지막 날 포함. 기간 길이 제한은 없다 (조회 API가 from·to로 나눠 본다, PR4·5)
+    // 끝 날짜는 마지막 날 포함, 비우면 끝 없음. 기간 길이 제한은 없다 (조회 API가 from·to로 나눠 본다)
     // 시간 범위는 자정을 넘어도 되므로(22:00~02:00) 시작·끝 시각은 검사하지 않는다
     private fun validatePeriod(request: RoomCreateRequest) {
-        if (request.endDate.isBefore(request.startDate)) {
+        val endDate = request.endDate ?: return
+        if (endDate.isBefore(request.startDate)) {
             throw BusinessException(ErrorCode.INVALID_ROOM_PERIOD)
         }
     }

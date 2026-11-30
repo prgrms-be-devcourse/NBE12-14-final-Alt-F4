@@ -12,7 +12,8 @@ data class RoomDetailResponse(
     val id: String,
     val name: String,
     val startDate: LocalDate,
-    val endDate: LocalDate,
+    // null이면 끝 없음
+    val endDate: LocalDate?,
     val dailyStartTime: LocalTime,
     val dailyEndTime: LocalTime,
     val timezone: String,
