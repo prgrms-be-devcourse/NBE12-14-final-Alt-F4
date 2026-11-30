@@ -21,6 +21,21 @@ export function RoomChatPanel({ roomId }: { roomId: string }) {
 
   // 서버는 최신순으로 준다. 오래된 것이 위, 최신이 아래가 되게 뒤집는다
   const items = useMemo(() => (messages.data?.pages.flat() ?? []).slice().reverse(), [messages.data]);
+  const anchor = useRef<{ height: number; first: number } | null>(null);
+  const oldestId = items[0]?.id;
+  function loadOlder() {
+    const list = listRef.current;
+    if (!list || oldestId === undefined || !messages.hasNextPage || messages.isFetching) return;
+    anchor.current = { height: list.scrollHeight, first: oldestId };
+    void messages.fetchNextPage();
+  }
+  useEffect(() => {
+    const list = listRef.current;
+    if (list && anchor.current && oldestId !== anchor.current.first) {
+      list.scrollTop += list.scrollHeight - anchor.current.height;
+      anchor.current = null;
+    }
+  }, [oldestId]);
   const newestId = items.at(-1)?.id;
 
   // 새 메시지가 오면 맨 아래로 (이전 메시지를 더 불러올 때는 맨 아래 메시지가 그대로라 움직이지 않는다)
@@ -41,11 +56,11 @@ export function RoomChatPanel({ roomId }: { roomId: string }) {
     <section aria-label="채팅" className={cn(cardClass, "flex h-[480px] flex-col gap-3")}>
       <h2 className="text-base font-semibold">채팅</h2>
       <ul ref={listRef} onScroll={(event) => {
-        if (event.currentTarget.scrollTop < 12 && messages.hasNextPage && !messages.isFetching) void messages.fetchNextPage();
+        if (event.currentTarget.scrollTop < 12) loadOlder();
       }} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
         {messages.hasNextPage && (
           <li className="self-center">
-            <Button variant="ghost" size="sm" disabled={messages.isFetchingNextPage} onClick={() => void messages.fetchNextPage()}>
+            <Button variant="ghost" size="sm" disabled={messages.isFetchingNextPage} onClick={loadOlder}>
               이전 메시지 더 보기
             </Button>
           </li>

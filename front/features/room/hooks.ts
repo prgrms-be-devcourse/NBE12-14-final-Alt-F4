@@ -271,11 +271,13 @@ export function useSendMessage(roomId: string) {
 // roomId는 방 상세 응답의 id(서버가 정한 대문자 코드)를 넘긴다. 주소창 값(소문자일 수 있음)으로 구독하면 신호가 오지 않는다
 // 방 상세를 받기 전(undefined)에는 구독하지 않는다
 // onDeleted: 방이 삭제됐을 때 (안내 후 목록으로 보내기)
-export function useRoomChannel(roomId: string | undefined, onDeleted: () => void) {
+export function useRoomChannel(roomId: string | undefined, onDeleted: () => void, onMessage?: (message: RoomMessage) => void) {
   const queryClient = useQueryClient();
   // 화면이 다시 그려질 때마다 구독을 다시 하지 않도록 마지막 함수만 기억한다
+  const onMessageRef = useRef(onMessage);
   const onDeletedRef = useRef(onDeleted);
   useEffect(() => {
+    onMessageRef.current = onMessage;
     onDeletedRef.current = onDeleted;
   });
 
@@ -287,6 +289,7 @@ export function useRoomChannel(roomId: string | undefined, onDeleted: () => void
       switch (signal.type) {
         case "CHAT_MESSAGE":
           addMessage(queryClient, roomId, signal.message);
+          onMessageRef.current?.(signal.message);
           break;
         case "SHARED_EVENTS_CHANGED":
           invalidate(roomQueryKeys.sharedEvents(roomId), roomQueryKeys.freeTimes(roomId));

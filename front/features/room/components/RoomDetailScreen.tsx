@@ -8,6 +8,7 @@ import { browserTimeZone } from "@/shared/lib/date";
 import { cardClass } from "@/shared/ui/card";
 import { CopyButton } from "@/shared/ui/CopyButton";
 import { Spinner } from "@/shared/ui/Spinner";
+import { useMe } from "@/features/auth/hooks";
 import { ROOM_UNAVAILABLE } from "../api";
 import { roomRangeText } from "../format";
 import { useRoom, useRoomChannel } from "../hooks";
@@ -19,23 +20,36 @@ import { RoomCalendar } from "./RoomCalendar";
 import { RoomChatPanel } from "./RoomChatPanel";
 import { InviteLinkSection, TagInviteSection } from "./RoomInviteSections";
 
-// /rooms/[roomId]: 조율 범위, 참여자, (방장) 초대, 공유 일정 달력. 빈 시간·확정·채팅은 뒤에 붙인다
+// /rooms/[roomId]: 조율 달력, 방 정보, 참여자 채팅
 export function RoomDetailScreen() {
-  const roomId = useParams<{ roomId: string }>().roomId;
+  const roomId = useParams<{ roomId: string }>().roomId.toUpperCase();
   const room = useRoom(roomId);
   const router = useRouter();
+  const leaving = useRef(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const me = useMe();
+  const [unread, setUnread] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
   const [myTimeZone] = useState(browserTimeZone);
   // 방 화면을 보는 동안 채팅·방 신호를 받는다. 방이 삭제되면 목록으로
   useRoomChannel(room.data?.id, () => {
+    if (leaving.current) return;
+    leaving.current = true;
     window.alert("삭제된 방이에요.");
     router.replace("/rooms");
+  }, message => {
+    if ((!chatOpen || document.hidden) && message.senderTag !== me.data?.tag) setUnread(count => count + 1);
   });
+  useEffect(() => {
+    function seen() { if (chatOpen && !document.hidden) setUnread(0); }
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, [chatOpen]);
 
   useEffect(() => {
     function unavailable(event: Event) {
-      if ((event as CustomEvent<string>).detail.toUpperCase() === roomId.toUpperCase()) {
+      if (!leaving.current && (event as CustomEvent<string>).detail.toUpperCase() === roomId) {
+        leaving.current = true;
         router.replace("/rooms");
         window.alert("삭제됐거나 이미 나간 방이에요.");
       }
@@ -69,7 +83,7 @@ export function RoomDetailScreen() {
       <div className="flex min-w-0 gap-3">
         <div className="min-w-0 flex-1">
           <RoomCalendar room={room.data} onRefetchRoom={() => void room.refetch()} />
-          <Button variant="secondary" aria-expanded={chatOpen} onClick={() => setChatOpen(!chatOpen)}>채팅 {chatOpen ? "닫기" : "열기"}</Button>
+          <Button variant="secondary" aria-expanded={chatOpen} onClick={() => { setChatOpen(!chatOpen); setUnread(0); }}>채팅 {chatOpen ? "닫기" : "열기"}{unread > 0 && <span aria-label={`새 메시지 ${unread}개`}>{unread}</span>}</Button>
           {chatOpen && <RoomChatPanel roomId={room.data.id} />}
         </div>
         {infoOpen && <InfoPanel onClose={() => setInfoOpen(false)}>
@@ -134,7 +148,7 @@ function InfoPanel({ children, onClose }: { children: ReactNode; onClose: () => 
     desktop.addEventListener("change", sync);
     return () => desktop.removeEventListener("change", sync);
   }, []);
-  return <dialog ref={ref} aria-label="방 정보" onCancel={onClose}
+  return <dialog ref={ref} aria-label="방 정보" onCancel={e => { if (e.target === e.currentTarget) onClose(); }}
     onKeyDown={(e) => { if (e.key === "Escape" && e.target instanceof Element && e.target.closest("dialog") === ref.current) onClose(); }}
     className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-dvh w-[min(360px,100vw)] overflow-y-auto bg-white p-4 shadow-card backdrop:bg-black/25 lg:static lg:h-fit lg:max-h-[86dvh] lg:shrink-0 lg:rounded-card">
     <div className="flex flex-col gap-4"><div className="flex justify-between"><h2 className="font-semibold">방 정보</h2>
