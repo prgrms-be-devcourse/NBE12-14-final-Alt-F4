@@ -9,6 +9,8 @@ import com.team4.live_calendar.domain.category.repository.CategoryOptionReposito
 import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.room.entity.RoomMember
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
+import com.team4.live_calendar.domain.room.realtime.RoomSignalType
+import com.team4.live_calendar.domain.room.realtime.RoomSignals
 import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.domain.user.entity.User
@@ -26,6 +28,7 @@ class RoomMembership(
     private val roomSharedEventRepository: RoomSharedEventRepository,
     private val eventOptionRepository: EventOptionRepository,
     private val categoryOptionRepository: CategoryOptionRepository,
+    private val roomSignals: RoomSignals,
 ) {
 
     // 공통 캘린더를 넣을 내 그룹. 남의 그룹은 없는 그룹과 같게 404 (#33 CalendarGroupService와 같은 규칙)
@@ -41,6 +44,7 @@ class RoomMembership(
         val member = existing?.also { it.rejoin(Instant.now()) }
             ?: roomMemberRepository.save(RoomMember.create(room, user))
         showRoomCalendar(room, user, group)
+        roomSignals.publish(room, RoomSignalType.MEMBERS_CHANGED)
         return member
     }
 
@@ -49,6 +53,8 @@ class RoomMembership(
         member.leave(Instant.now())
         roomSharedEventRepository.deleteAllByMemberId(requireNotNull(member.id))
         hideRoomCalendar(requireNotNull(member.user.id), requireNotNull(member.room.calendar.id))
+        // 나간 사람의 공유 일정도 같이 빠진다. 화면은 참여자 목록과 공유 일정을 다시 부른다
+        roomSignals.publish(member.room, RoomSignalType.MEMBERS_CHANGED)
     }
 
     // 방 삭제: 모든 참여자(방장 포함)의 달력에서 공통 캘린더를 뺀다

@@ -6,6 +6,8 @@ import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
 import com.team4.live_calendar.domain.room.dto.RoomDetailResponse
 import com.team4.live_calendar.domain.room.dto.RoomSummaryResponse
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
+import com.team4.live_calendar.domain.room.realtime.RoomSignalType
+import com.team4.live_calendar.domain.room.realtime.RoomSignals
 import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
 import com.team4.live_calendar.domain.room.repository.SchedulingRoomRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
@@ -34,6 +36,7 @@ class RoomService(
     private val roomMembership: RoomMembership,
     private val publicIds: PublicIds,
     private val eventPublisher: ApplicationEventPublisher,
+    private val roomSignals: RoomSignals,
 ) {
 
     // 방과 공통 캘린더를 만들고 방장을 첫 참여자로 넣는다
@@ -90,6 +93,8 @@ class RoomService(
         roomMembership.hideRoomCalendarForAll(room)
         // 참여자 화면이 공통 캘린더 구독을 끊고 목록·일정을 다시 부른다 (이용 관계를 지워도 브로커 구독은 남아 받는다)
         eventPublisher.publishEvent(CalendarChangedEvent(SyncType.CALENDAR_DELETED, requireNotNull(room.calendar.id)))
+        // 방 화면·채팅을 열어 둔 참여자에게 (사이드바·달력은 위 캘린더 신호가 맡는다)
+        roomSignals.publish(room, RoomSignalType.ROOM_DELETED)
     }
 
     private fun toDetail(room: SchedulingRoom, userId: Long): RoomDetailResponse =

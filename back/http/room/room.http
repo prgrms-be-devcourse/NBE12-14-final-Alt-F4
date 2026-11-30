@@ -290,6 +290,40 @@ Content-Type: application/json
 DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/events/{{roomEventId}}
 Authorization: Bearer {{accessToken}}
 
+### ===== 채팅 =====
+# ※ 방에 참여한 계정으로 실행한다. 받기는 STOMP로 한다: ws://localhost:8080/ws에 CONNECT(헤더 Authorization: Bearer 토큰) → SUBSCRIBE /topic/rooms/{{roomId}}
+# ※ 방 주소로는 채팅(type CHAT_MESSAGE, message에 내용)과 방 신호(SHARED_EVENTS_CHANGED·ROOM_EVENTS_CHANGED·MEMBERS_CHANGED·ROOM_DELETED)가 온다
+
+### 채팅 보내기 (201) - 1~1000자. 방 주소를 구독한 참여자 모두에게 CHAT_MESSAGE로도 간다. 응답 id를 roomMessageId로 저장
+POST {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "content": "이번 주 언제 돼요?"
+}
+
+> {%
+    client.global.set("roomMessageId", response.body.id);
+%}
+
+### 빈칸만 보내기 (400 INVALID_INPUT)
+POST {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "content": "   "
+}
+
+### 채팅 이력 (200) - 최신순 50개
+GET {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+Authorization: Bearer {{accessToken}}
+
+### 그보다 이전 이력 (200) - before에 받은 목록의 가장 오래된 메시지 id
+GET {{baseUrl}}/api/v1/rooms/{{roomId}}/messages?before={{roomMessageId}}
+Authorization: Bearer {{accessToken}}
+
 ### ===== 나가기·삭제 =====
 # ※ 맨 마지막에 실행한다. 삭제한 방은 위 모든 요청이 404 ROOM_NOT_FOUND가 된다.
 

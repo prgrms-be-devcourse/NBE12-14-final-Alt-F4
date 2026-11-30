@@ -205,7 +205,8 @@ abstract class StompTestSupport {
 
     // 실제 변경 신호를 기다린다. 구독 확인용 TEST가 늦게 올 수 있어 건너뛰고,
     // 다른 종류의 진짜 신호가 먼저 오면 실패한다 (중복·잘못된 신호를 잡으려고)
-    protected fun awaitSignal(received: BlockingQueue<String>, type: SyncType): Map<String, Any?> {
+    // 캘린더 신호(SyncType)와 방 신호(RoomSignalType) 모두 type 이름으로 비교한다
+    protected fun awaitSignal(received: BlockingQueue<String>, type: Enum<*>): Map<String, Any?> {
         val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
         while (true) {
             val left = deadline - System.nanoTime()

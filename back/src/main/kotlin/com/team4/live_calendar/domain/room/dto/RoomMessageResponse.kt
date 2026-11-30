@@ -1,0 +1,27 @@
+package com.team4.live_calendar.domain.room.dto
+
+import com.team4.live_calendar.domain.room.entity.RoomMessage
+import com.team4.live_calendar.global.publicid.PublicIds
+import java.time.Instant
+
+// 채팅 메시지 하나. 보낸 사람은 숫자 id 대신 회원 태그로 내보낸다 (나간 사람의 메시지도 그대로 남는다)
+data class RoomMessageResponse(
+    val id: Long,
+    val senderTag: String,
+    val nickname: String,
+    val content: String,
+    val createdAt: Instant,
+) {
+    companion object {
+        fun from(message: RoomMessage, publicIds: PublicIds): RoomMessageResponse {
+            val sender = message.member.user
+            return RoomMessageResponse(
+                id = requireNotNull(message.id),
+                senderTag = publicIds.user.encode(requireNotNull(sender.id)),
+                nickname = sender.nickname,
+                content = message.content,
+                createdAt = message.createdAt,
+            )
+        }
+    }
+}
