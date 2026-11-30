@@ -12,6 +12,8 @@ import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.websocket.DisplayChangedEvent
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -28,6 +30,7 @@ class RoomService(
     private val roomAccess: RoomAccess,
     private val roomMembership: RoomMembership,
     private val publicIds: PublicIds,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
 
     // 방과 공통 캘린더를 만들고 방장을 첫 참여자로 넣는다
@@ -64,6 +67,16 @@ class RoomService(
     fun get(userId: Long, roomId: String): RoomDetailResponse {
         val member = roomAccess.currentMember(roomId, userId)
         return toDetail(member.room, userId)
+    }
+
+    // roomId는 방 코드(Sqids)
+    @Transactional
+    fun leave(userId: Long, roomId: String) {
+        val member = roomAccess.currentMember(roomId, userId)
+        if (member.room.isOwner(userId)) throw BusinessException(ErrorCode.ROOM_OWNER_CANNOT_LEAVE)
+        roomMembership.leave(member)
+        // 내 다른 기기의 사이드바에서도 공통 캘린더가 빠지도록
+        eventPublisher.publishEvent(DisplayChangedEvent(userId))
     }
 
     private fun toDetail(room: SchedulingRoom, userId: Long): RoomDetailResponse =

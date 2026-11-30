@@ -33,4 +33,12 @@ class RoomController(
         @PathVariable roomId: String,
     ): RoomDetailResponse = roomService.get(userId, roomId)
 
+    // 경로의 me: 남을 내보내는 기능(강퇴)은 없다
+    @DeleteMapping("/{roomId}/members/me")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun leave(
+        @CurrentUserId userId: Long,
+        @PathVariable roomId: String,
+    ) = roomService.leave(userId, roomId)
+
 }
