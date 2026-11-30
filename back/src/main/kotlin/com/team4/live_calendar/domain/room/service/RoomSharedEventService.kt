@@ -39,7 +39,8 @@ class RoomSharedEventService(
     fun share(userId: Long, roomId: String, request: SharedEventCreateRequest): List<MySharedEventResponse> {
         val member = roomAccess.currentMember(roomId, userId)
         val eventIds = request.eventIds.distinct()
-        val events = eventRepository.findAllById(eventIds)
+        // 휴지통 일정은 없는 일정처럼 404
+        val events = eventRepository.findAllById(eventIds).filter { it.deletedAt == null }
         if (events.size != eventIds.size) throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
 
         // 내가 이용하는 캘린더(역할 무관: OWNER·EDITOR·VIEWER·SUBSCRIBER)의 일정만. 볼 수 없는 일정은 없는 일정처럼 404

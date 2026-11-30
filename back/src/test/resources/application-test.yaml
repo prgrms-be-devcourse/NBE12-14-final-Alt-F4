@@ -26,6 +26,9 @@ app:
   notification:
     outbox-worker:
       enabled: false
+  event:
+    trash-purge:
+      enabled: false
   cors:
     allowed-origins:
       - http://localhost:3000
