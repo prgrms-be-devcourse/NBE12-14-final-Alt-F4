@@ -44,6 +44,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.event.ApplicationEvents
 import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
@@ -839,5 +840,138 @@ class EventTrashServiceTest(
         // then
         assertNull(restored.categoryId)
         assertEquals(3, restored.version) // 휴지통 이동 +1, 카테고리 삭제 +1, 복원 +1
+    }
+
+    // ===== 자동 삭제 =====
+
+    @Test
+    fun `자동 삭제는 만료된 휴지통 일정만 딸린 줄까지 지우고 만료 전 일정은 그대로 둔다`() {
+        // given
+        val expired = createSingle("만료")
+        attachChildren(expired)
+        val fresh = createSingle("만료 전")
+        val live = createSingle("휴지통 아님")
+        eventService.delete(owner.id!!, expired.id)
+        eventService.delete(owner.id!!, fresh.id)
+        expire(expired.id)
+        val cutoff = Instant.now().minus(EventService.TRASH_RETENTION)
+
+        // when
+        val ids = eventService.findExpiredTrashIds(cutoff)
+        val results = listOf(expired.id, fresh.id, live.id).map { eventService.purgeExpired(it, cutoff) }
+        em.flush()
+        em.clear()
+
+        // then
+        assertTrue(expired.id in ids)
+        assertTrue(fresh.id !in ids && live.id !in ids)
+        assertEquals(listOf(true, false, false), results)
+        assertTrue(eventRepository.findById(expired.id).isEmpty)
+        assertEquals(listOf(0, 0, 0), childCounts(expired.id))
+        assertNotNull(eventRepository.findById(fresh.id).get().deletedAt)
+        assertTrue(eventRepository.existsById(live.id))
+    }
+
+    @Test
+    fun `id를 고른 뒤 복원된 일정은 자동 삭제가 건너뛴다`() {
+        // given: 고를 때 기준을 조금 뒤로 잡아 방금 지운 일정도 대상에 들게 한다
+        val event = createSingle()
+        eventService.delete(owner.id!!, event.id)
+        val cutoff = Instant.now().plusSeconds(60)
+        val ids = eventService.findExpiredTrashIds(cutoff)
+        eventService.restore(owner.id!!, event.id)
+
+        // when
+        val purged = eventService.purgeExpired(event.id, cutoff)
+
+        // then
+        assertTrue(event.id in ids)
+        assertEquals(false, purged)
+        assertNull(reload(event.id).deletedAt)
+    }
+
+    @Test
+    fun `만료된 휴지통 회차는 자동 정리가 DELETED 줄을 남기고 내용과 휴지통 칸을 비운다`() {
+        // given: 바꿔 둔 회차(만료), 그냥 회차(만료 전), 휴지통 시리즈의 회차(만료)
+        val event = createWeekly()
+        moveOccurrence(event, "2026-11-23T08:00", "2026-11-25T10:00", "2026-11-25T11:00", 0)
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-30T08:00"))
+        expireOccurrence(event.id, kst("2026-11-23T08:00"))
+        val series = createWeekly()
+        eventService.delete(owner.id!!, series.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, series.id, RecurrenceScope.ALL)
+        expireOccurrence(series.id, kst("2026-11-23T08:00"))
+        val cutoff = Instant.now().minus(EventService.TRASH_RETENTION)
+        val expiredId = requireNotNull(exceptionOf(event.id, kst("2026-11-23T08:00"))?.id)
+        val freshId = requireNotNull(exceptionOf(event.id, kst("2026-11-30T08:00"))?.id)
+        val seriesId = requireNotNull(exceptionOf(series.id, kst("2026-11-23T08:00"))?.id)
+
+        // when
+        val targets = eventService.findExpiredTrashedOccurrences(cutoff)
+        val results = listOf(expiredId to event.id, freshId to event.id, seriesId to series.id)
+            .map { (exceptionId, eventId) -> eventService.purgeExpiredOccurrence(exceptionId, eventId, cutoff) }
+
+        // then
+        assertEquals(setOf(expiredId, seriesId), targets.map { it.exceptionId }.toSet())
+        assertEquals(listOf(true, false, true), results)
+        for (cleared in listOf(reloadException(event.id, kst("2026-11-23T08:00")), reloadException(series.id, kst("2026-11-23T08:00")))) {
+            val exception = assertNotNull(cleared)
+            assertEquals(DELETED, exception.type)
+            assertNull(exception.deletedAt)
+            assertNull(exception.deletedBy)
+            assertNull(exception.title)
+            assertNull(exception.description)
+            assertNull(exception.location)
+            assertNull(exception.startAt)
+            assertNull(exception.endAt)
+        }
+        assertNotNull(reloadException(event.id, kst("2026-11-30T08:00"))?.deletedAt)
+        // 비운 회차는 계속 안 보이고 만료 전 회차만 휴지통에 남는다
+        assertEquals(listOf("2026-11-15T23:00:00Z"), rangeStarts())
+        assertEquals(listOf(kst("2026-11-30T08:00").toInstant()), eventService.findTrash(owner.id!!, calendar.id!!).mapNotNull { it.occurrenceStart })
+    }
+
+    @Test
+    fun `대상을 고른 뒤 복원된 회차는 자동 정리가 건너뛴다`() {
+        // given: 고를 때 기준을 조금 뒤로 잡아 방금 지운 회차도 대상에 들게 한다
+        val event = createWeekly()
+        moveOccurrence(event, "2026-11-23T08:00", "2026-11-25T10:00", "2026-11-25T11:00", 0)
+        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        val cutoff = Instant.now().plusSeconds(60)
+        val target = eventService.findExpiredTrashedOccurrences(cutoff).single()
+        eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00"))
+
+        // when
+        val cleared = eventService.purgeExpiredOccurrence(target.exceptionId, target.eventId, cutoff)
+
+        // then
+        assertEquals(false, cleared)
+        val exception = assertNotNull(reloadException(event.id, kst("2026-11-23T08:00")))
+        assertEquals(MODIFIED, exception.type)
+        assertEquals("바꾼 회차", exception.title)
+    }
+
+    @Test
+    fun `스케줄러는 만료된 일정을 지우고 만료된 회차를 비운다`() {
+        // given
+        val single = createSingle()
+        eventService.delete(owner.id!!, single.id)
+        expire(single.id)
+        val weekly = createWeekly()
+        eventService.delete(owner.id!!, weekly.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        expireOccurrence(weekly.id, kst("2026-11-23T08:00"))
+
+        // when: 스케줄러를 직접 만들어 돌린다 (테스트 설정에서는 빈이 없다)
+        EventTrashPurgeScheduler(eventService).purge()
+
+        // then
+        em.flush()
+        em.clear()
+        assertTrue(eventRepository.findById(single.id).isEmpty)
+        val exception = assertNotNull(exceptionOf(weekly.id, kst("2026-11-23T08:00")))
+        assertEquals(DELETED, exception.type)
+        assertNull(exception.deletedAt)
+        assertEquals(listOf("2026-11-15T23:00:00Z", "2026-11-29T23:00:00Z"), rangeStarts())
     }
 }

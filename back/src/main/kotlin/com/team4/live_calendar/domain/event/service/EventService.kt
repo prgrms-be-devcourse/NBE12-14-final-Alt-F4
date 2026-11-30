@@ -23,6 +23,7 @@ import com.team4.live_calendar.domain.event.recurrence.ViewRange
 import com.team4.live_calendar.domain.event.repository.EventExceptionRepository
 import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.event.repository.EventRepository
+import com.team4.live_calendar.domain.event.repository.ExpiredOccurrence
 import com.team4.live_calendar.domain.notification.service.EventHistoryService
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
@@ -397,6 +398,38 @@ class EventService(
             throw BusinessException(ErrorCode.OCCURRENCE_NOT_FOUND)
         }
         return exception
+    }
+
+    // 자동 삭제 대상 일정 id (잠그지 않는다)
+    fun findExpiredTrashIds(cutoff: Instant): List<Long> = eventRepository.findExpiredTrashIds(cutoff)
+
+    // 만료된 휴지통 일정 하나를 딸린 줄까지 지운다. 스케줄러 빈에서 id마다 불러 호출마다 새 트랜잭션이 된다 (같은 빈 안에서 부르지 않는다)
+    // 잠근 뒤 만료 조건으로 다시 확인한다. 그사이 복원·영구 삭제·캘린더 삭제됐으면 false. 이력·신호는 없다
+    @Transactional
+    fun purgeExpired(eventId: Long, cutoff: Instant): Boolean {
+        val event = eventRepository.findExpiredForUpdate(eventId, cutoff) ?: return false
+        deleteWithChildren(event)
+        return true
+    }
+
+    // 만료 회차 정리 대상 (잠그지 않는다)
+    fun findExpiredTrashedOccurrences(cutoff: Instant): List<ExpiredOccurrence> =
+        eventExceptionRepository.findExpiredTrashedOccurrences(cutoff)
+
+    // 만료된 휴지통 회차 하나를 비운다. 줄은 DELETED로 남기고(지우면 회차가 되살아난다) 휴지통 칸과 남겨 둔 내용만 지운다
+    // 시리즈 줄을 먼저 잠그고(같은 시리즈의 회차 복원·영구 삭제와 차례), 예외를 다시 읽어 확인한다
+    // 그사이 복원·영구 삭제·"모든 일정" 변경으로 사라졌으면 false. 이력·신호는 없다 (화면 일정이 바뀌지 않음)
+    @Transactional
+    fun purgeExpiredOccurrence(exceptionId: Long, eventId: Long, cutoff: Instant): Boolean {
+        eventRepository.lockById(eventId) ?: return false
+        val exception = eventExceptionRepository.findByIdOrNull(exceptionId) ?: return false
+        val deletedAt = exception.deletedAt
+        if (exception.event.id != eventId || exception.type != EventExceptionType.DELETED || deletedAt == null || deletedAt >= cutoff) {
+            return false
+        }
+        exception.clearTrash()
+        eventExceptionRepository.saveAndFlush(exception)
+        return true
     }
 
     // 일정과 일정을 참조하는 줄을 지운다 (참조하는 줄 먼저, FK)

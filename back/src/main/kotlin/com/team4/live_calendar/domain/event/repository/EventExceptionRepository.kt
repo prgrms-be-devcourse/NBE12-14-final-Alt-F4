@@ -56,8 +56,22 @@ interface EventExceptionRepository : JpaRepository<EventException, Long> {
     )
     fun findTrashedOccurrencesInCalendar(calendarId: Long, cutoff: Instant): List<EventException>
 
+    // 만료 회차 정리 대상 (잠그지 않는다. 하나씩 시리즈 줄을 잠가 비운다)
+    @Query(
+        """
+        select new com.team4.live_calendar.domain.event.repository.ExpiredOccurrence(x.id, x.event.id)
+        from EventException x
+        where x.deletedAt < :cutoff
+        order by x.event.id, x.id
+        """,
+    )
+    fun findExpiredTrashedOccurrences(cutoff: Instant): List<ExpiredOccurrence>
+
     // 캘린더 삭제: 이 캘린더 일정의 회차 예외
     @Modifying
     @Query("delete from EventException x where x.event.id in (select e.id from Event e where e.calendar.id = :calendarId)")
     fun deleteAllInCalendar(calendarId: Long): Int
 }
+
+// 만료된 휴지통 회차 (예외 줄 id, 시리즈 일정 id)
+data class ExpiredOccurrence(val exceptionId: Long, val eventId: Long)

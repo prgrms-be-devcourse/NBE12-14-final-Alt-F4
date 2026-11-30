@@ -21,6 +21,20 @@ interface EventRepository : JpaRepository<Event, Long> {
     @Query("select e from Event e where e.id = :id and e.deletedAt is not null and e.deletedAt >= :cutoff")
     fun findTrashedForUpdate(id: Long, cutoff: Instant): Event?
 
+    // 자동 삭제: 만료된(deletedAt < cutoff) 휴지통 일정만 잠가 읽는다
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e from Event e where e.id = :id and e.deletedAt < :cutoff")
+    fun findExpiredForUpdate(id: Long, cutoff: Instant): Event?
+
+    // 자동 삭제 대상 id (잠그지 않는다. 하나씩 따로 잠가 지운다)
+    @Query("select e.id from Event e where e.deletedAt < :cutoff order by e.id")
+    fun findExpiredTrashIds(cutoff: Instant): List<Long>
+
+    // 만료 회차 정리: 휴지통 여부와 상관없이 일정 줄만 잠근다 (시리즈가 휴지통에 있어도 회차는 정리한다)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e.id from Event e where e.id = :id")
+    fun lockById(id: Long): Long?
+
     // 캘린더 휴지통 목록: 만료 전 일정, 최근 삭제순
     @Query(
         """
