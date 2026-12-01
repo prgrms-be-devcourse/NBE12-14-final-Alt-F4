@@ -108,7 +108,7 @@ function TrashList({ calendarId }: { calendarId: number }) {
       </div>
       {gone && (
         <p role="alert" className="text-sm text-red-600">
-          이미 다른 곳에서 처리된 일정이에요.
+          이미 복원됐거나 다른 곳에서 처리된 일정이에요.
         </p>
       )}
       {trash.isPending ? (
