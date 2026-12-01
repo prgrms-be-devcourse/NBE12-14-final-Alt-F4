@@ -181,13 +181,15 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
     <div ref={grid}><section aria-label="조율방 달력" className="flex h-[max(440px,calc(100dvh-9rem))] flex-col overflow-hidden rounded-card bg-white shadow-card">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 px-3 pb-3 pt-4 sm:px-5">
         <div className="flex flex-wrap items-center gap-1.5">
-        <h2 className="mr-1 text-lg font-semibold tracking-tight">{viewTitle(view, date)}</h2>
+        <div className="flex shrink-0 items-center gap-1.5">
         <IconButton label={view === "week" ? "이전 주" : "이전 날"} size="sm" disabled={!canPrev} onClick={() => go(view, stepDate(view, date, -1))}>
           <ChevronLeft className="h-[18px] w-[18px]" aria-hidden />
         </IconButton>
         <IconButton label={view === "week" ? "다음 주" : "다음 날"} size="sm" disabled={!canNext} onClick={() => go(view, stepDate(view, date, 1))}>
           <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
         </IconButton>
+        <h2 className="ml-1 whitespace-nowrap text-lg font-semibold tracking-tight">{viewTitle(view, date)}</h2>
+        </div>
         <div role="group" aria-label="보기" className="flex rounded-full bg-field p-[3px]">
           {(["week", "day"] as const).map((item) => (
             <button
