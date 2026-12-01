@@ -27,6 +27,7 @@ import {
 } from "../hooks";
 import { canEditEvents, canLeave, isOwner } from "../permissions";
 import type { CalendarDetail, CalendarGroup, CalendarSummary } from "../types";
+import { CalendarMemberInvitationSection } from "./CalendarMemberInvitationSection";
 import { CategorySection } from "./CategorySection";
 
 const roleNames: Record<string, string> = {
@@ -69,7 +70,12 @@ export function CalendarSettingsScreen() {
       <GroupSection calendar={calendar.data} groups={groups.data} />
       {summary && <NotificationSection calendar={summary} />}
       <CategorySection calendarId={calendarId} categories={summary?.categories ?? []} editable={canEditEvents(calendar.data.role)} />
-      {owner && <ShareCreateSection calendarId={calendarId} ownedCalendars={ownedCalendars} />}
+      {owner && (
+        <>
+          <ShareCreateSection calendarId={calendarId} ownedCalendars={ownedCalendars} />
+          <CalendarMemberInvitationSection key={`member-invite-${calendarId}`} calendarId={calendarId} />
+        </>
+      )}
       <DangerSection calendar={calendar.data} />
     </main>
   );

@@ -3,6 +3,8 @@
 import { Bell } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { CalendarInvitationDialog, type CalendarInvitationAction } from "@/features/calendar/components/CalendarInvitationInbox";
+import { useCalendarMemberInvitations } from "@/features/calendar/memberInvitationHooks";
 import { AcceptInvitationDialog } from "@/features/room/components/ReceivedInvitations";
 import { useInvitations } from "@/features/room/hooks";
 import type { RoomInvitation } from "@/features/room/types";
@@ -15,11 +17,14 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   // 받은 조율방 초대를 수락하는 창: 서랍 안에 그리면 그 창의 Esc가 서랍까지 닫아서 서랍 바깥(형제)에 그린다
   const [accepting, setAccepting] = useState<RoomInvitation | null>(null);
+  const [calendarInvitationAction, setCalendarInvitationAction] = useState<CalendarInvitationAction | null>(null);
+  const [calendarInvitationFeedback, setCalendarInvitationFeedback] = useState<string | null>(null);
   const unread = useUnreadNotificationCount(true);
   // 초대는 실시간으로 오지 않아서 60초마다 다시 조회한다 (조회가 실패하면 알림 수만 센다)
   const invitations = useInvitations({ refetchInterval: 60_000 });
+  const calendarInvitations = useCalendarMemberInvitations({ refetchInterval: 60_000 });
   const unreadCount = unread.data?.count ?? 0;
-  const invitationCount = invitations.data?.length ?? 0;
+  const invitationCount = (invitations.data?.length ?? 0) + (calendarInvitations.data?.length ?? 0);
   const count = unreadCount + invitationCount;
   const label = [
     "알림",
@@ -30,6 +35,11 @@ export function NotificationBell() {
     .join(", ");
 
   useNotificationStream(true);
+
+  function closeDrawer() {
+    setOpen(false);
+    setCalendarInvitationFeedback(null);
+  }
 
   return (
     <>
@@ -51,15 +61,38 @@ export function NotificationBell() {
           </span>
         )}
       </div>
-      {open && <NotificationDrawer unreadCount={unreadCount} onAcceptInvitation={setAccepting} onClose={() => setOpen(false)} />}
+      {open && (
+        <NotificationDrawer
+          unreadCount={unreadCount}
+          onAcceptInvitation={setAccepting}
+          onCalendarInvitationAction={(action) => {
+            setCalendarInvitationFeedback(null);
+            setCalendarInvitationAction(action);
+          }}
+          calendarInvitationFeedback={calendarInvitationFeedback}
+          onClose={closeDrawer}
+        />
+      )}
       {accepting && (
         <AcceptInvitationDialog
           invitation={accepting}
           onClose={() => setAccepting(null)}
           onAccepted={(roomId) => {
             setAccepting(null);
-            setOpen(false);
+            closeDrawer();
             router.push(`/rooms/${encodeURIComponent(roomId)}`);
+          }}
+        />
+      )}
+      {calendarInvitationAction && (
+        <CalendarInvitationDialog
+          action={calendarInvitationAction}
+          onClose={() => setCalendarInvitationAction(null)}
+          onResponded={() => {
+            setCalendarInvitationFeedback(calendarInvitationAction.type === "accept"
+              ? "캘린더가 선택한 그룹에 추가됐어요."
+              : "캘린더 초대를 거절했어요.");
+            setCalendarInvitationAction(null);
           }}
         />
       )}

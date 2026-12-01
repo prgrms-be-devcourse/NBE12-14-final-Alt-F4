@@ -1,0 +1,45 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { eventQueryKeys } from "@/features/event/hooks";
+import { hasCode } from "@/shared/api/errors";
+import { calendarQueryKeys } from "./hooks";
+import {
+  fetchCalendarMemberInvitations,
+  respondToCalendarMemberInvitation,
+  type CalendarMemberInvitation,
+} from "./memberInvitationApi";
+
+const invitationsKey = ["calendar", "member-invitations"] as const;
+
+export function useCalendarMemberInvitations(options: { refetchInterval?: number; refetchOnMount?: "always" } = {}) {
+  return useQuery({ queryKey: invitationsKey, queryFn: fetchCalendarMemberInvitations, ...options });
+}
+
+export function useRespondToCalendarMemberInvitation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: respondToCalendarMemberInvitation,
+    onSuccess: async (_result, response) => {
+      queryClient.setQueryData<CalendarMemberInvitation[]>(invitationsKey, (invitations) =>
+        invitations?.filter((invitation) => invitation.id !== response.id),
+      );
+      const refresh = [queryClient.invalidateQueries({ queryKey: invitationsKey })];
+      if (response.action === "accept") {
+        refresh.push(
+          queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups }),
+          queryClient.invalidateQueries({ queryKey: eventQueryKeys.all }),
+        );
+      }
+      await Promise.all(refresh);
+    },
+    onError: async (error) => {
+      if (hasCode(error, "INVITATION_NOT_FOUND") || hasCode(error, "INVITATION_ALREADY_RESPONDED")) {
+        await queryClient.invalidateQueries({ queryKey: invitationsKey });
+      }
+      if (hasCode(error, "GROUP_NOT_FOUND")) {
+        await queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups });
+      }
+    },
+  });
+}
