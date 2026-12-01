@@ -1,5 +1,6 @@
 import { api } from "@/shared/api/client";
 import type {
+  MyShare,
   ShareCreateRequest,
   ShareCreateResponse,
   ShareDetail,
@@ -17,8 +18,12 @@ export function createShare(body: ShareCreateRequest, image?: File) {
   return api<ShareCreateResponse>("/api/v1/shares", { method: "POST", body: formData });
 }
 
-export function updateShare(shareId: string, body: ShareUpdateRequest) {
-  return api<void>(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: "PATCH", body });
+export function updateShare(shareId: string, body: ShareUpdateRequest, image?: File) {
+  if (!image) return api<void>(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: "PATCH", body });
+  const formData = new FormData();
+  formData.append("request", new Blob([JSON.stringify(body)], { type: "application/json" }));
+  formData.append("image", image);
+  return api<void>(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: "PATCH", body: formData });
 }
 
 export function replaceShareImage(shareId: string, image: File) {
@@ -37,6 +42,10 @@ export function deleteShare(shareId: string) {
 
 export function fetchPublicShares(keyword: string) {
   return api<ShareSummary[]>("/api/v1/shares", { query: { keyword: keyword || undefined } });
+}
+
+export function fetchMyShares(keyword: string) {
+  return api<MyShare[]>("/api/v1/shares/mine", { query: { keyword: keyword || undefined } });
 }
 
 export function fetchShare(shareId: string) {

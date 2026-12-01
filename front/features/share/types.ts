@@ -16,10 +16,17 @@ export type ShareUpdateRequest = {
   title: string;
   content: string | null;
   isPublic: boolean;
+  calendarIds?: number[];
 };
 
 // GET /api/v1/shares?keyword=: 공개 공유 목록 (제목·설명에서 찾는다)
 export type ShareSummary = { shareId: string; title: string; content: string | null; imageUrl: string | null };
+
+// GET /api/v1/shares/mine: 내가 만든 공유 페이지 목록
+export type MyShare = ShareSummary & {
+  isPublic: boolean;
+  calendars: Array<{ calendarId: number; name: string }>;
+};
 
 // GET /api/v1/shares/{shareId}
 export type ShareDetail = ShareSummary & { calendars: Array<{ calendarId: number; name: string }> };

@@ -1,28 +1,30 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { ImagePlus } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import type { CalendarSummary } from "@/features/calendar/types";
 import { errorMessage, fieldError } from "@/shared/api/errors";
-import { Button } from "@/shared/ui/Button";
+import { Button, buttonClass } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
 import { CheckboxField, ErrorText, TextareaField } from "@/shared/ui/fields";
 import { CopyButton } from "@/shared/ui/CopyButton";
 import { TextField } from "@/shared/ui/TextField";
 import { createShare } from "../api";
 
-type Props = { calendarId: number; ownedCalendars: CalendarSummary[] };
+type Props = { calendarId: number; ownedCalendars: CalendarSummary[]; onCreated?: () => void; compact?: boolean };
 
 type FormErrors = { title?: string; calendarIds?: string; image?: string };
 
 // 공유 페이지 만들기: 내가 OWNER인 캘린더를 묶어서 등록한다 (이 캘린더는 기본으로 체크)
-export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
+export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, compact = false }: Props) {
   const mutation = useMutation({
     mutationFn: ({ body, image }: { body: Parameters<typeof createShare>[0]; image?: File }) => createShare(body, image),
   });
   const [errors, setErrors] = useState<FormErrors>({});
   const [created, setCreated] = useState<{ shareId: string; isPublic: boolean } | null>(null);
+  const [imageName, setImageName] = useState("");
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,7 +61,10 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
         onSuccess: ({ shareId }) => {
           // 다시 누르면 새 공유 페이지가 하나 더 생기므로 폼을 비운다 (공개 여부는 비우기 전에 읽어 둔다)
           formElement.reset();
+          setImageName("");
+          setErrors({});
           setCreated({ shareId, isPublic });
+          onCreated?.();
         },
       },
     );
@@ -70,24 +75,13 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
   const commonError = mutation.isError && !titleError && !calendarIdsError && !errors.image ? errorMessage(mutation.error) : null;
 
   return (
-    <section className={`${cardClass} flex flex-col gap-3`}>
-      <h2 className="text-base font-semibold">공유 페이지 만들기</h2>
-      <p className="text-xs text-muted">내가 만든(OWNER) 캘린더를 묶어 공유 페이지로 등록해요. 공개하면 둘러보기에 보이고, 다른 사람이 구독할 수 있어요.</p>
-      <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-3">
+    <section className={compact ? "flex flex-col gap-3" : `${cardClass} flex flex-col gap-3`}>
+      {!compact && <h2 className="text-base font-semibold">공유 페이지 만들기</h2>}
+      {!compact && <p className="text-xs text-muted">내가 만든(OWNER) 캘린더를 묶어 공유 페이지로 등록해요. 공개하면 둘러보기에 보이고, 다른 사람이 구독할 수 있어요.</p>}
+      <form noValidate onSubmit={handleSubmit} className={compact ? "flex flex-col gap-4" : "flex flex-col gap-3"}>
         <TextField label="제목" name="title" maxLength={255} error={titleError} onChange={() => setErrors((previous) => ({ ...previous, title: undefined }))} />
-        <TextareaField label="소개" name="content" />
-        <label className="flex flex-col gap-1 text-[13px] font-medium text-zinc-700">
-          대표 이미지 (선택)
-          <input
-            type="file"
-            name="image"
-            accept="image/jpeg,image/png,image/webp"
-            onChange={() => setErrors((previous) => ({ ...previous, image: undefined }))}
-            aria-describedby={errors.image ? "share-image-error" : undefined}
-          />
-          <span className="text-xs font-normal text-muted">JPEG, PNG, WebP · 최대 5MB</span>
-          {errors.image && <span id="share-image-error" className="text-sm font-normal text-red-600">{errors.image}</span>}
-        </label>
+        <TextareaField label="설명" name="content" />
+        <CheckboxField label="공개 (둘러보기에 보임)" name="isPublic" />
         <fieldset className="flex flex-col gap-1" aria-describedby={calendarIdsError ? "share-calendars-error" : undefined}>
           <legend className="text-[13px] font-medium text-zinc-700">묶을 캘린더</legend>
           {ownedCalendars.map((calendar) => (
@@ -103,7 +97,29 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
           ))}
           <ErrorText id="share-calendars-error" error={calendarIdsError} />
         </fieldset>
-        <CheckboxField label="공개 (둘러보기에 보임)" name="isPublic" />
+        <label className="flex flex-col gap-1 text-[13px] font-medium text-zinc-700">
+          대표 이미지 (선택)
+          <input
+            type="file"
+            name="image"
+            accept="image/jpeg,image/png,image/webp"
+            className="peer sr-only"
+            onChange={(event) => {
+              setImageName(event.currentTarget.files?.[0]?.name ?? "");
+              setErrors((previous) => ({ ...previous, image: undefined }));
+            }}
+            aria-describedby={errors.image ? "share-image-error" : undefined}
+          />
+          <span className="flex items-center gap-3 rounded-xl focus-within:ring-[3px] focus-within:ring-brand/30">
+            <span className={`${buttonClass("secondary", "sm")} pointer-events-none peer-focus-visible:ring-[3px] peer-focus-visible:ring-brand/30`}>
+              <ImagePlus className="h-4 w-4" aria-hidden />
+              이미지 선택
+            </span>
+            <span className="min-w-0 truncate text-xs font-normal text-muted">{imageName || "선택된 이미지 없음"}</span>
+          </span>
+          <span className="text-xs font-normal text-muted">JPEG, PNG, WebP · 최대 5MB</span>
+          {errors.image && <span id="share-image-error" className="text-sm font-normal text-red-600">{errors.image}</span>}
+        </label>
         {commonError && (
           <p role="alert" className="text-sm text-red-600">
             {commonError}
@@ -124,9 +140,11 @@ export function ShareCreateSection({ calendarId, ownedCalendars }: Props) {
             )}
           </div>
         )}
-        <Button type="submit" variant="secondary" disabled={mutation.isPending} className="self-start">
-          {mutation.isPending ? "만드는 중…" : created ? "하나 더 만들기" : "공유 페이지 만들기"}
-        </Button>
+        <div className="flex justify-end border-t border-line pt-4">
+          <Button type="submit" variant="secondary" disabled={mutation.isPending}>
+            {mutation.isPending ? "만드는 중…" : created ? "하나 더 만들기" : "공유 페이지 만들기"}
+          </Button>
+        </div>
       </form>
     </section>
   );

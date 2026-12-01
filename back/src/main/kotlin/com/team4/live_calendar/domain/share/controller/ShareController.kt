@@ -7,6 +7,7 @@ import com.team4.live_calendar.domain.share.dto.ShareCalendarPreviewResponse
 import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
 import com.team4.live_calendar.domain.share.dto.ShareCreateResponse
 import com.team4.live_calendar.domain.share.dto.ShareDetailResponse
+import com.team4.live_calendar.domain.share.dto.MyShareResponse
 import com.team4.live_calendar.domain.share.dto.ShareSummaryResponse
 import com.team4.live_calendar.domain.share.dto.ShareUpdateRequest
 import com.team4.live_calendar.domain.share.service.ShareService
@@ -74,6 +75,19 @@ class ShareController(
         shareService.update(userId, shareId, request)
     }
 
+    @PatchMapping(path = ["/{shareId}"], consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun updateWithImage(
+        @CurrentUserId userId: Long,
+        @PathVariable("shareId") shareCode: String,
+        @Valid @RequestPart("request") request: ShareUpdateRequest,
+        @RequestPart("image", required = false) image: MultipartFile?,
+    ) {
+        val shareId = publicIds.share.decode(shareCode)
+            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
+        shareService.update(userId, shareId, request, image)
+    }
+
     @PutMapping("/{shareId}/image")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun replaceImage(
@@ -116,6 +130,12 @@ class ShareController(
         @RequestParam(required = false) tag: String?,
     ): List<ShareSummaryResponse> =
         shareService.findPublicShares(keyword = keyword, tag = tag)
+
+    @GetMapping("/mine")
+    fun findMyShares(
+        @CurrentUserId userId: Long,
+        @RequestParam(required = false) keyword: String?,
+    ): List<MyShareResponse> = shareService.findMyShares(userId, keyword)
 
     @SecurityRequirements
     @GetMapping("/{shareId}")
