@@ -15,4 +15,5 @@ data class ShareCreateRequest(
     val calendarIds: List<Long>,
 
     val isPublic: Boolean = false,
+    val tags: List<String?> = emptyList(),
 )

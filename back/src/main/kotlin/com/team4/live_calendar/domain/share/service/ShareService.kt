@@ -12,9 +12,11 @@ import com.team4.live_calendar.domain.share.dto.ShareSummaryResponse
 import com.team4.live_calendar.domain.share.dto.ShareUpdateRequest
 import com.team4.live_calendar.domain.share.entity.ShareCalendarConnection
 import com.team4.live_calendar.domain.share.entity.ShareInfo
+import com.team4.live_calendar.domain.share.entity.ShareTagConnection
 import com.team4.live_calendar.domain.share.repository.ShareCalendarConnectionRepository
 import com.team4.live_calendar.domain.share.repository.ShareInfoRepository
 import com.team4.live_calendar.domain.share.repository.ShareTagConnectionRepository
+import com.team4.live_calendar.domain.share.repository.TagRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -26,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile
+import tools.jackson.databind.json.JsonMapper
 import java.time.OffsetDateTime
 
 @Service
@@ -33,6 +36,7 @@ class ShareService(
     private val shareInfoRepository: ShareInfoRepository,
     private val shareCalendarConnectionRepository: ShareCalendarConnectionRepository,
     private val shareTagConnectionRepository: ShareTagConnectionRepository,
+    private val tagRepository: TagRepository,
     private val subscribeRepository: SubscribeRepository,
     private val calendarRepository: CalendarRepository,
     private val userRepository: UserRepository,
@@ -40,11 +44,13 @@ class ShareService(
     private val eventService: EventService,
     private val eventCategoryRepository: EventCategoryRepository,
     private val shareImageStorage: ShareImageStorage,
+    private val jsonMapper: JsonMapper,
 ) {
     @Transactional
     fun create(userId: Long, request: ShareCreateRequest, image: MultipartFile? = null): Long {
         val calendarIds = request.calendarIds.distinct()
-        if (calendarIds.isEmpty()) {
+        val tagNames = request.tags.map { it?.trim().orEmpty() }
+        if (calendarIds.isEmpty() || tagNames.any { it.isEmpty() || it.length > MAX_TAG_NAME_LENGTH }) {
             throw BusinessException(ErrorCode.INVALID_INPUT)
         }
 
@@ -81,8 +87,22 @@ class ShareService(
             )
         }
         shareCalendarConnectionRepository.saveAll(connections)
+        saveTagConnections(share, tagNames)
 
         return checkNotNull(share.id)
+    }
+
+    private fun saveTagConnections(share: ShareInfo, tagNames: List<String>) {
+        if (tagNames.isEmpty()) return
+
+        val orderedNames = tagRepository.sortNamesForInsert(jsonMapper.writeValueAsString(tagNames.distinct()))
+        val tags = orderedNames.map { name ->
+            tagRepository.insertIfAbsent(name)
+            checkNotNull(tagRepository.findByNameForUpdate(name))
+        }
+        // DB에서 같은 이름으로 비교되는 태그는 공유 페이지에도 한 번만 연결한다
+        val connections = tags.distinctBy { it.id }.map { ShareTagConnection.create(share, it) }
+        shareTagConnectionRepository.saveAll(connections)
     }
 
     @Transactional
@@ -222,6 +242,7 @@ class ShareService(
     }
 
     companion object {
+        private const val MAX_TAG_NAME_LENGTH = 100
         private val logger = LoggerFactory.getLogger(ShareService::class.java)
     }
 }
