@@ -53,7 +53,11 @@ export function ShareManagementScreen() {
   const removeImage = useMutation({
     mutationFn: deleteShareImage,
     onSuccess: async (_result, shareId) => {
-      await queryClient.invalidateQueries({ queryKey: ["share", "mine"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: shareQueryKeys.myLists }),
+        queryClient.invalidateQueries({ queryKey: shareQueryKeys.lists }),
+        queryClient.invalidateQueries({ queryKey: shareQueryKeys.detail(shareId) }),
+      ]);
       setSelected((share) => share?.shareId === shareId ? { ...share, imageUrl: null } : share);
     },
   });

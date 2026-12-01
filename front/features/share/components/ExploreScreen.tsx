@@ -12,6 +12,7 @@ import { cardClass } from "@/shared/ui/card";
 import { Spinner } from "@/shared/ui/Spinner";
 import { usePublicShares } from "../hooks";
 import { MAX_SHARE_TAG_LENGTH } from "../tags";
+import { ShareCoverImage } from "./ShareCoverImage";
 
 const searchFieldClass = "flex h-10 min-w-0 items-center gap-2.5 rounded-xl bg-white px-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.06),0_0_0_1px_var(--color-line)] focus-within:shadow-[0_0_0_2px_var(--color-brand)] sm:flex-1";
 
@@ -102,6 +103,7 @@ export function ExploreScreen() {
                   href={`/shares/${share.shareId}`}
                   className="flex h-full min-h-[132px] flex-col gap-2 rounded-card bg-white p-5 shadow-card transition-shadow hover:shadow-raised focus-visible:outline-2 focus-visible:outline-brand"
                 >
+                  {share.imageUrl && <ShareCoverImage src={share.imageUrl} className="aspect-video" />}
                   <span className="text-base font-semibold">{share.title}</span>
                   {share.content && <span className="line-clamp-3 text-[13.5px] leading-[1.55] text-zinc-600">{share.content}</span>}
                   <span className="mt-auto flex items-center gap-1 text-[13px] font-semibold text-brand">
