@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { NicknameForm, WithdrawalDialog } from "./AccountSettings";
 import { HiddenEventsSection } from "@/features/event/components/HiddenEventsSection";
 import { errorMessage } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/Button";
@@ -8,9 +10,10 @@ import { CopyButton } from "@/shared/ui/CopyButton";
 import { Spinner } from "@/shared/ui/Spinner";
 import { useMe } from "../hooks";
 
-// /settings: 내 정보 (수정·탈퇴 API는 아직 없다), 숨긴 일정
+// /settings: 내 정보 수정·탈퇴, 숨긴 일정
 export function SettingsScreen() {
   const me = useMe();
+  const [withdrawalOpen, setWithdrawalOpen] = useState(false);
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-8">
@@ -28,7 +31,9 @@ export function SettingsScreen() {
             </Button>
           </div>
         ) : (
-          <dl className="flex flex-col text-sm">
+          <>
+          <NicknameForm key={me.data.id} nickname={me.data.nickname} />
+          <dl className="mt-4 flex flex-col text-sm">
             <div className="flex min-h-11 items-center border-b border-line">
               <dt className="w-24 shrink-0 text-muted">닉네임</dt>
               <dd className="min-w-0 break-words">{me.data.nickname}</dd>
@@ -48,10 +53,17 @@ export function SettingsScreen() {
               </div>
             )}
           </dl>
+          </>
         )}
       </section>
 
       <HiddenEventsSection />
+      {me.isSuccess && <section className={`${cardClass} flex flex-col gap-3`}>
+        <h2 className="text-base font-semibold">회원 탈퇴</h2>
+        <p className="text-sm text-muted">탈퇴하기 전에 삭제되는 정보와 남는 정보를 확인해 주세요.</p>
+        <Button variant="secondary" onClick={() => setWithdrawalOpen(true)}>회원 탈퇴</Button>
+      </section>}
+      {withdrawalOpen && <WithdrawalDialog onClose={() => setWithdrawalOpen(false)} />}
     </main>
   );
 }
