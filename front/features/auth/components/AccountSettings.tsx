@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
+import { announceToOtherTabs, session } from "@/shared/api/session";
 import { errorMessage, fieldError, hasCode } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
@@ -47,7 +48,13 @@ export function WithdrawalDialog({ onClose }: { onClose: () => void }) {
   const mutation = useMutation({
     mutationFn: withdraw,
     onSuccess: finish,
-    onError: error => { if (hasCode(error, "USER_NOT_FOUND")) finish(); },
+    onError: error => {
+      if (hasCode(error, "USER_NOT_FOUND")) {
+        session.signOut(true);
+        announceToOtherTabs("logout");
+        finish();
+      }
+    },
   });
   const passwordError = fieldError(mutation.error, "password")
     ?? (hasCode(mutation.error, "INVALID_PASSWORD") ? "비밀번호가 올바르지 않습니다." : undefined);

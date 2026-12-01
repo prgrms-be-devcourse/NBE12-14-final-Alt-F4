@@ -34,10 +34,6 @@ export function SettingsScreen() {
           <>
           <NicknameForm key={me.data.id} nickname={me.data.nickname} />
           <dl className="mt-4 flex flex-col text-sm">
-            <div className="flex min-h-11 items-center border-b border-line">
-              <dt className="w-24 shrink-0 text-muted">닉네임</dt>
-              <dd className="min-w-0 break-words">{me.data.nickname}</dd>
-            </div>
             <div className="flex min-h-14 items-center gap-3 border-b border-line py-2">
               <dt className="w-24 shrink-0 text-muted">태그</dt>
               <dd className="flex min-w-0 flex-1 flex-col gap-0.5">
