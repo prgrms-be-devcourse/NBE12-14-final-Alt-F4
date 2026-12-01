@@ -45,6 +45,11 @@ class User protected constructor(
     lateinit var updatedAt: Instant
         protected set
 
+    // 규칙 검사는 요청 DTO(@Nickname)에서 한다. 가입과 같이 앞뒤 공백만 정리한다
+    fun changeNickname(nickname: String) {
+        this.nickname = nickname.trim()
+    }
+
     companion object {
         fun signUp(email: String, passwordHash: String, nickname: String): User =
             User(

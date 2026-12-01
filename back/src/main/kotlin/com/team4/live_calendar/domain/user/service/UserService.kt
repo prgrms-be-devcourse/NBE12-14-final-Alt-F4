@@ -2,6 +2,7 @@ package com.team4.live_calendar.domain.user.service
 
 import com.team4.live_calendar.domain.user.dto.UserResponse
 import com.team4.live_calendar.domain.user.dto.UserTagResponse
+import com.team4.live_calendar.domain.user.dto.UserUpdateRequest
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -19,6 +20,15 @@ class UserService(
     fun getMe(userId: Long): UserResponse {
         val user = userRepository.findByIdOrNull(userId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
+        return UserResponse.from(user, publicIds)
+    }
+
+    // 닉네임을 바꿔도 태그(회원 번호)는 그대로다. 다른 화면은 닉네임을 매번 회원에서 읽어 새 닉네임이 보인다
+    @Transactional
+    fun updateMe(userId: Long, request: UserUpdateRequest): UserResponse {
+        val user = userRepository.findByIdOrNull(userId)
+            ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
+        user.changeNickname(request.nickname)
         return UserResponse.from(user, publicIds)
     }
 
