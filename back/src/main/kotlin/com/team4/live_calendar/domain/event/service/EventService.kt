@@ -625,7 +625,7 @@ class EventService(
     ) {
         // 기준은 앞 반복의 마지막 회차가 끝나는 시각. 단, 고른 회차의 원래 시작보다 늦지는 않게 한다
         // (일정 길이가 회차 간격보다 긴 반복은 앞 회차가 고른 회차 뒤에 끝난다. 고른 회차 시각부터 시작하면 원래 반복과 같은 모양이라 허용)
-        // 마지막 회차를 못 찾으면(반복 시작에서 200년 넘게 뒤의 회차) 수정 전처럼 검사하지 않는다
+        // 자른 규칙은 늘 UNTIL 규칙이라 마지막 회차를 UNTIL에서 거꾸로 찾는다 (못 찾으면 수정 전처럼 검사하지 않는다)
         val originalEnd = truncated.recurUntil?.let { minOf(it, recurrenceId) } ?: return
         val (limit, newStart) = when {
             original.isAllDay && !newEvent.isAllDay -> {
