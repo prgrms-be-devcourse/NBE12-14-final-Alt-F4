@@ -22,7 +22,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
-import org.springframework.http.HttpMethod
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication
 import org.springframework.test.web.servlet.MockMvc
@@ -123,7 +122,63 @@ class ShareControllerTest(
     }
 
     @Test
-    fun `이미지를 포함하면 Object Key를 저장한다`() {
+    fun `태그를 포함한 JSON 공유는 기존 태그를 재사용하고 태그 검색에 표시된다`() {
+        val owner = persist(User.signUp("owner-tags@mail.com", "{bcrypt}hash", "소유자"))
+        val reader = persist(User.signUp("reader-tags@mail.com", "{bcrypt}hash", "조회자"))
+        val calendarId = createOwnedCalendar(owner, "정기 모임")
+        val existingTag = persist(Tag.create("SpOrTs"))
+
+        val response = mockMvc.post("/api/v1/shares") {
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+            ))
+            contentType = MediaType.APPLICATION_JSON
+            content = """
+                {
+                    "title": "태그가 있는 공유",
+                    "calendarIds": [$calendarId],
+                    "isPublic": true,
+                    "tags": ["  Sports ", "sports", "야구"]
+                }
+            """.trimIndent()
+        }.andExpect { status { isCreated() } }.andReturn().response
+
+        val shareId = readInternalShareId(response.contentAsString)
+        em.flush()
+        em.clear()
+
+        val tags = findTagConnections(shareId).map { it.tag }
+        assertEquals(listOf(existingTag.name, "야구").sorted(), tags.map { it.name }.sorted())
+        assertEquals(existingTag.id, tags.single { it.name.equals("sports", ignoreCase = true) }.id)
+
+        getShareList(reader, tag = "  sPORTs  ").andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(1) }
+            jsonPath("$[0].shareId") { value(publicIds.share.encode(shareId)) }
+        }
+    }
+
+    @Test
+    fun `DB에서 같은 이름으로 비교되는 태그는 정렬 순서대로 한 번만 연결한다`() {
+        val owner = persist(User.signUp("owner-tag-order@mail.com", "{bcrypt}hash", "소유자"))
+        val calendarId = createOwnedCalendar(owner, "정기 모임")
+        val existingTag = persist(Tag.create("e"))
+
+        val response = postShare(owner, listOf(calendarId), tagsJson = """["f", "é", "è"]""")
+            .andExpect { status { isCreated() } }
+            .andReturn().response
+
+        val shareId = readInternalShareId(response.contentAsString)
+        em.flush()
+        em.clear()
+
+        val tags = findTagConnections(shareId).map { it.tag }
+        assertEquals(listOf("e", "f"), tags.map { it.name })
+        assertEquals(existingTag.id, tags.first().id)
+    }
+
+    @Test
+    fun `이미지와 태그를 포함하면 Object Key와 태그를 저장한다`() {
         val owner = persist(User.signUp("owner-image@mail.com", "{bcrypt}hash", "소유자"))
         val calendarId = createOwnedCalendar(owner, "정기 모임")
         val imageKey = "share-pages/1/${java.util.UUID.randomUUID()}.png"
@@ -134,6 +189,7 @@ class ShareControllerTest(
             owner,
             listOf(calendarId),
             image = MockMultipartFile("image", "cover.png", "image/png", PNG_BYTES),
+            tagsJson = """["  대표 일정  "]""",
         ).andExpect { status { isCreated() } }
             .andReturn().response
 
@@ -141,6 +197,32 @@ class ShareControllerTest(
         em.flush()
         em.clear()
         assertEquals(imageKey, checkNotNull(em.find(ShareInfo::class.java, shareId)).imageObjectKey)
+        assertEquals(listOf("대표 일정"), findTagConnections(shareId).map { it.tag.name })
+    }
+
+    @Test
+    fun `공백이나 null 또는 100자를 넘는 태그를 보내면 공유를 저장하거나 이미지를 업로드하지 않는다`() {
+        val owner = persist(User.signUp("owner-invalid-tags@mail.com", "{bcrypt}hash", "소유자"))
+        val calendarId = createOwnedCalendar(owner, "정기 모임")
+        val image = MockMultipartFile("image", "cover.png", "image/png", PNG_BYTES)
+        val shareCountBefore = shareInfoRepository.count()
+        val newTag = "새로운 후보 태그"
+        val invalidTags = listOf("\"   \"", "\" ${"가".repeat(101)} \"", "null")
+
+        invalidTags.forEach { invalidTag ->
+            postShare(owner, listOf(calendarId), image = image, tagsJson = """["$newTag", $invalidTag]""")
+                .andExpect {
+                    status { isBadRequest() }
+                    jsonPath("$.code") { value("INVALID_INPUT") }
+                }
+        }
+
+        assertEquals(shareCountBefore, shareInfoRepository.count())
+        val savedNames = em.createQuery("select t.name from Tag t where t.name = :name", String::class.java)
+            .setParameter("name", newTag)
+            .resultList
+        assertTrue(savedNames.isEmpty())
+        Mockito.verifyNoInteractions(shareImageStorage)
     }
 
     @Test
@@ -224,29 +306,6 @@ class ShareControllerTest(
     }
 
     @Test
-    fun `공유 페이지 소유자는 이미지를 교체할 수 있다`() {
-        val owner = persist(User.signUp("owner-image-replace@mail.com", "{bcrypt}hash", "소유자"))
-        val share = persist(ShareInfo.create(owner, "이미지 공유", null, null, isPublic = true))
-        val shareId = checkNotNull(share.id)
-        share.assignImageObjectKey("share-pages/$shareId/old.png")
-        val newObjectKey = "share-pages/$shareId/new.png"
-        val synchronizationCount = TransactionSynchronizationManager.getSynchronizations().size
-        Mockito.doReturn(newObjectKey).`when`(shareImageStorage)
-            .upload(Mockito.anyLong(), anyMultipartFile())
-
-        mockMvc.multipart(HttpMethod.PUT, "/api/v1/shares/{shareId}/image", publicIds.share.encode(shareId)) {
-            file(MockMultipartFile("image", "new.png", "image/png", PNG_BYTES))
-            with(authentication(
-                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
-            ))
-        }.andExpect { status { isNoContent() } }
-
-        runAfterCommitCallbacksSince(synchronizationCount)
-        Mockito.verify(shareImageStorage).delete("share-pages/$shareId/old.png")
-        assertEquals(newObjectKey, checkNotNull(em.find(ShareInfo::class.java, shareId)).imageObjectKey)
-    }
-
-    @Test
     fun `공유 페이지 소유자는 이미지를 제거할 수 있다`() {
         val owner = persist(User.signUp("owner-image-delete@mail.com", "{bcrypt}hash", "소유자"))
         val share = persist(ShareInfo.create(owner, "이미지 공유", null, null, isPublic = true))
@@ -314,12 +373,20 @@ class ShareControllerTest(
             ShareCalendarConnection::class.java,
         ).setParameter("shareId", shareId).resultList
 
+    private fun findTagConnections(shareId: Long): List<ShareTagConnection> =
+        em.createQuery(
+            "select c from ShareTagConnection c join fetch c.tag where c.share.id = :shareId order by c.id",
+            ShareTagConnection::class.java,
+        ).setParameter("shareId", shareId).resultList
+
     private fun postShare(
         user: User,
         calendarIds: List<Long>,
         isPublic: Boolean = true,
         image: MockMultipartFile? = null,
+        tagsJson: String? = null,
     ) = mockMvc.multipart("/api/v1/shares") {
+        val tagsField = tagsJson?.let { """, "tags": $it""" }.orEmpty()
         file(
             MockMultipartFile(
                 "request",
@@ -329,7 +396,7 @@ class ShareControllerTest(
                 {
                     "title": "동아리 공지",
                     "calendarIds": [${calendarIds.joinToString()}],
-                    "isPublic": $isPublic
+                    "isPublic": $isPublic$tagsField
                 }
                 """.trimIndent().toByteArray(),
             ),

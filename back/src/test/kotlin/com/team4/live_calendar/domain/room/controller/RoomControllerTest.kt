@@ -9,6 +9,7 @@ import com.team4.live_calendar.domain.room.entity.SchedulingRoom
 import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.idempotency.IdempotencyService
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
 import org.hamcrest.Matchers.nullValue
@@ -26,6 +27,7 @@ import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.UUID
 import kotlin.test.assertEquals
 
 @SpringBootTest
@@ -103,6 +105,7 @@ class RoomControllerTest(
     fun `방을 만들면 201과 방장 한 명이 참여한 방을 반환한다`() {
         // when
         val result = mockMvc.post("/api/v1/rooms") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = roomJson()
@@ -147,6 +150,7 @@ class RoomControllerTest(
     fun `남의 그룹을 고르면 404 GROUP_NOT_FOUND`() {
         // when
         val result = mockMvc.post("/api/v1/rooms") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = roomJson(groupId = otherGroup.id)
@@ -163,6 +167,7 @@ class RoomControllerTest(
     fun `끝 날짜가 시작 날짜보다 빠르면 400 INVALID_ROOM_PERIOD`() {
         // when
         val result = mockMvc.post("/api/v1/rooms") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = roomJson(startDate = "2026-11-28", endDate = "2026-11-24")
@@ -179,6 +184,7 @@ class RoomControllerTest(
     fun `끝 날짜를 보내지 않으면 끝 없는 방으로 만들어진다`() {
         // when
         val result = mockMvc.post("/api/v1/rooms") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = roomJson(endDate = null)
@@ -196,6 +202,7 @@ class RoomControllerTest(
     fun `자정을 넘는 시간 범위로도 방을 만들 수 있다`() {
         // when
         val result = mockMvc.post("/api/v1/rooms") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = roomJson(dailyStartTime = "22:00", dailyEndTime = "02:00")
@@ -213,6 +220,7 @@ class RoomControllerTest(
     fun `조율 기간 길이에는 제한이 없다`() {
         // when
         val result = mockMvc.post("/api/v1/rooms") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = roomJson(startDate = "2026-11-01", endDate = "2027-10-31")
@@ -226,6 +234,7 @@ class RoomControllerTest(
     fun `없는 시간대 이름이면 400 INVALID_INPUT`() {
         // when
         val result = mockMvc.post("/api/v1/rooms") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = roomJson(timezone = "Mars/Base")

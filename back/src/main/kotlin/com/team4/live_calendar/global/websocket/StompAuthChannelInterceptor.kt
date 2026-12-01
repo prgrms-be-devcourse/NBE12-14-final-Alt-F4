@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component
 class StompAuthChannelInterceptor(
     private val jwtDecoder: JwtDecoder,
     private val subscribeRepository: SubscribeRepository,
+    private val subscriptionRules: List<StompSubscriptionRule>,
 ) : ChannelInterceptor {
 
     override fun preSend(message: Message<*>, channel: MessageChannel): Message<*>? {
@@ -57,14 +58,15 @@ class StompAuthChannelInterceptor(
         return UsernamePasswordAuthenticationToken(userId, null, emptyList())
     }
 
-    // 정확히 두 주소만 구독할 수 있다: 내가 이용하는 캘린더 주소, 내 표시 주소
+    // 내가 이용하는 캘린더 주소, 내 표시 주소, 그 밖에는 다른 도메인이 등록한 규칙(StompSubscriptionRule)이 허용한 주소만
     // 표시 주소는 Spring이 이 뒤에 그 연결 전용 주소(/queue/display-user{세션 id})로 바꿔서 남의 신호를 받을 수 없다
     // /queue/...를 직접 구독하거나 와일드카드를 쓰면 남의 연결 전용 주소와 맞을 수 있어 막는다
     private fun canSubscribe(accessor: StompHeaderAccessor): Boolean {
         val userId = accessor.user?.name?.toLongOrNull() ?: return false
         val destination = accessor.destination ?: return false
         if (destination == SyncSignalListener.USER_DISPLAY_QUEUE) return true
-        val match = CALENDAR_TOPIC.matchEntire(destination) ?: return false
+        val match = CALENDAR_TOPIC.matchEntire(destination)
+            ?: return subscriptionRules.any { it.supports(destination) && it.canSubscribe(userId, destination) }
         val calendarId = match.groupValues[1].toLongOrNull() ?: return false
         return subscribeRepository.existsByUserIdAndCalendarId(userId, calendarId)
     }

@@ -80,6 +80,7 @@ front/
 - 입력 칸 하나의 서버 검증 오류는 `fieldError(error, "name")`, 특정 오류 코드는 `hasCode(error, "GROUP_NOT_FOUND")`.
 - 칸 검사는 `<form noValidate>` + 보내기 전 직접 검사로 합니다 (브라우저 말풍선과 문구가 두 가지로 나오지 않게).
 - 서버 데이터는 TanStack Query로 받고, 바꾼 뒤에는 `invalidateQueries`로 다시 조회합니다.
+- 한 번만 실행돼야 하는 저장 요청(일정 만들기·수정, 캘린더·그룹·카테고리 만들기, 조율방 만들기·확정·수정·취소)은 `Idempotency-Key` 헤더가 필수입니다 (`@/shared/api/idempotency`의 `useIdempotencyKey().take()`). 보내는 내용이 같으면 같은 키라 응답을 못 받고 다시 눌러도 하나만 생기고, 성공하면 `reset()`으로 키를 버립니다.
 - 일정 수정(PATCH)은 받은 일정의 `version`을 같이 보냅니다. 409 `EVENT_VERSION_CONFLICT`면 다시 불러오고, 사용자가 다시 열어 고치게 합니다.
 
 ### 선택 칸·메뉴 (Dropdown·TimezoneCombobox·MenuButton)

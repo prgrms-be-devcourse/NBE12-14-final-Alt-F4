@@ -7,6 +7,27 @@ import org.springframework.data.repository.query.Param
 
 interface ShareInfoRepository : JpaRepository<ShareInfo, Long> {
 
+    // 회원 탈퇴: 내가 만든 공유 페이지
+    fun findAllByUserId(userId: Long): List<ShareInfo>
+
+    @Query(
+        """
+        select s
+        from ShareInfo s
+        where s.user.id = :userId
+          and (
+              :keyword is null
+              or locate(lower(:keyword), lower(s.title)) > 0
+              or locate(lower(:keyword), lower(coalesce(s.content, ''))) > 0
+          )
+        order by s.createdAt desc, s.id desc
+        """,
+    )
+    fun searchMyShares(
+        @Param("userId") userId: Long,
+        @Param("keyword") keyword: String?,
+    ): List<ShareInfo>
+
     @Query(
         """
         select s

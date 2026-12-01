@@ -43,4 +43,8 @@ interface ShareCalendarConnectionRepository : JpaRepository<ShareCalendarConnect
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from ShareCalendarConnection c where c.share.id = :shareId")
     fun deleteAllByShareId(shareId: Long): Int
+
+    @Modifying(flushAutomatically = true)
+    @Query("delete from ShareCalendarConnection c where c.share.id = :shareId")
+    fun replaceAllByShareId(shareId: Long): Int
 }

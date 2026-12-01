@@ -5,9 +5,15 @@ import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
+import com.team4.live_calendar.domain.category.repository.CategoryOptionRepository
+import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.room.entity.RoomMember
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
+import com.team4.live_calendar.domain.room.realtime.RoomSignalType
+import com.team4.live_calendar.domain.room.realtime.RoomSignals
+import com.team4.live_calendar.domain.room.repository.RoomInvitationRepository
 import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
+import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -20,6 +26,11 @@ class RoomMembership(
     private val roomMemberRepository: RoomMemberRepository,
     private val subscribeRepository: SubscribeRepository,
     private val calendarGroupRepository: CalendarGroupRepository,
+    private val roomSharedEventRepository: RoomSharedEventRepository,
+    private val eventOptionRepository: EventOptionRepository,
+    private val categoryOptionRepository: CategoryOptionRepository,
+    private val roomSignals: RoomSignals,
+    private val roomInvitationRepository: RoomInvitationRepository,
 ) {
 
     // 공통 캘린더를 넣을 내 그룹. 남의 그룹은 없는 그룹과 같게 404 (#33 CalendarGroupService와 같은 규칙)
@@ -32,10 +43,29 @@ class RoomMembership(
         val existing = roomMemberRepository.findByRoomIdAndUserId(requireNotNull(room.id), requireNotNull(user.id))
         if (existing != null && existing.isActive()) return existing
 
-        val member = existing?.also { it.rejoin(Instant.now()) }
+        val now = Instant.now()
+        val member = existing?.also { it.rejoin(now) }
             ?: roomMemberRepository.save(RoomMember.create(room, user))
+        // 링크로 들어와도 대기 초대가 남지 않게 닫는다 (나간 뒤 그 초대로 새 초대 없이 돌아오지 못하게)
+        roomInvitationRepository.closePending(requireNotNull(room.id), requireNotNull(user.id), now)
         showRoomCalendar(room, user, group)
+        roomSignals.publish(room, RoomSignalType.MEMBERS_CHANGED)
         return member
+    }
+
+    // 참여 행은 남기고(채팅이 참조) 내 공유 일정과 공통 캘린더 이용 관계를 지운다
+    fun leave(member: RoomMember) {
+        member.leave(Instant.now())
+        roomSharedEventRepository.deleteAllByMemberId(requireNotNull(member.id))
+        hideRoomCalendar(requireNotNull(member.user.id), requireNotNull(member.room.calendar.id))
+        // 나간 사람의 공유 일정도 같이 빠진다. 화면은 참여자 목록과 공유 일정을 다시 부른다
+        roomSignals.publish(member.room, RoomSignalType.MEMBERS_CHANGED)
+    }
+
+    // 방 삭제: 모든 참여자(방장 포함)의 달력에서 공통 캘린더를 뺀다
+    fun hideRoomCalendarForAll(room: SchedulingRoom) {
+        // 잠금 읽기: 방 줄 잠금을 기다리는 동안 커밋된 수락의 이용 관계까지 본다 (일반 조회는 옛 스냅샷이라 놓칠 수 있다)
+        subscribeRepository.findAllByCalendarIdForUpdate(requireNotNull(room.calendar.id)).forEach(::removeSubscribe)
     }
 
     // 확정 일정이 내 달력에 뜨도록 공통 캘린더를 내가 고른 그룹에 넣는다
@@ -49,5 +79,19 @@ class RoomMembership(
             ) != null
         ) return
         subscribeRepository.save(Subscribe.create(user, group, calendar, CalendarRole.VIEWER, color = null))
+    }
+
+    // showRoomCalendar의 반대. 구독 취소(SubscribeService.cancel)와 같은 순서지만, 그쪽은 SUBSCRIBER만 찾아서
+    // VIEWER인 이 관계는 여기서 지운다
+    private fun hideRoomCalendar(userId: Long, calendarId: Long) {
+        subscribeRepository.findByUserIdAndCalendarId(userId, calendarId)?.let(::removeSubscribe)
+    }
+
+    private fun removeSubscribe(subscribe: Subscribe) {
+        val subscribeId = requireNotNull(subscribe.id)
+        // FK: 이용 관계보다 그 관계의 개인 표시 설정부터 지운다
+        eventOptionRepository.deleteAllBySubscribeId(subscribeId)
+        categoryOptionRepository.deleteAllBySubscribeId(subscribeId)
+        subscribeRepository.delete(subscribe)
     }
 }

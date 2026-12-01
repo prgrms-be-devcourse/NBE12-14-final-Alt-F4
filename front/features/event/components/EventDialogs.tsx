@@ -5,10 +5,13 @@ import { addDays, format, isSameDay } from "date-fns";
 import { EyeOff } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { colorOf } from "@/features/calendar/color";
+import Link from "next/link";
+import { useRoomIdByCalendarId } from "@/features/room/hooks";
 import { canEditEvents } from "@/features/calendar/permissions";
 import type { CalendarSummary } from "@/features/calendar/types";
 import { errorMessage } from "@/shared/api/errors";
 import { browserTimeZone, sameTimeZone } from "@/shared/lib/date";
+import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Modal } from "@/shared/ui/Modal";
@@ -79,6 +82,7 @@ function CreateEventDialog({
   onClose: () => void;
 }) {
   const mutation = useCreateEvent();
+  const idempotency = useIdempotencyKey();
   const guard = useDiscardGuard(onClose);
   const [initial] = useState(() => {
     const calendar = calendars.find((item) => !hiddenCalendarIds.has(item.id)) ?? calendars[0];
@@ -103,7 +107,18 @@ function CreateEventDialog({
         submitLabel="만들기"
         pending={mutation.isPending}
         error={mutation.error}
-        onSubmit={(body, calendarId) => mutation.mutate({ ...body, calendarId }, { onSuccess: onClose })}
+        onSubmit={(body, calendarId) => {
+          const request = { ...body, calendarId };
+          mutation.mutate(
+            { ...request, idempotencyKey: idempotency.take(request) },
+            {
+              onSuccess: () => {
+                idempotency.reset();
+                onClose();
+              },
+            },
+          );
+        }}
         onCancel={guard.requestClose}
         onDirtyChange={guard.setDirty}
       />
@@ -133,13 +148,24 @@ function EditEventDialog({
   const [openedAt] = useState(() => Date.now());
   const seriesData = series.data !== undefined && series.dataUpdatedAt >= openedAt ? series.data : undefined;
   const mutation = useUpdateEvent();
+  const idempotency = useIdempotencyKey();
   const guard = useDiscardGuard(onClose);
   const source = scope === "ALL" ? seriesData : countRule && !seriesData ? undefined : event;
   // 남은 횟수는 계산하지 않는다: 첫 회차가 아니면 종료를 다시 고르기 전까지 막는다 (첫 회차면 서버가 ALL과 같게 처리)
   const countBlocked = countRule && seriesData !== undefined && Date.parse(seriesData.startAt) !== Date.parse(event.occurrenceStart);
 
   function save(body: EventUpdateBody, version: number) {
-    mutation.mutate({ id: event.id, scope, occurrenceStart: scope ? event.occurrenceStart : undefined, version, body }, { onSuccess: onClose });
+    // version도 보내는 본문이라 지문에 넣는다 (창을 연 순간 값으로 고정돼 한 창 안에서는 바뀌지 않는다)
+    const request = { id: event.id, scope, occurrenceStart: scope ? event.occurrenceStart : undefined, version, body };
+    mutation.mutate(
+      { ...request, idempotencyKey: idempotency.take(request) },
+      {
+        onSuccess: () => {
+          idempotency.reset();
+          onClose();
+        },
+      },
+    );
   }
   const title = scope === "THIS" ? "이 일정만 수정" : scope === "THIS_AND_FOLLOWING" ? "이 일정과 이후 수정" : scope === "ALL" ? "모든 일정 수정" : "일정 수정";
 
@@ -281,6 +307,7 @@ function EventDetailDialog({
 }) {
   const calendar = calendars.find((item) => item.id === event.calendarId);
   const category = calendar?.categories.find((item) => item.id === event.categoryId);
+  const roomId = useRoomIdByCalendarId().map.get(event.calendarId);
   const canEdit = canEditEvents(calendar?.role);
   const isRecurring = event.rrule !== null;
   // 반복 일정은 수정·삭제 전에 범위를 고른다. 삭제는 범위를 고른 뒤(반복이 아니면 바로) 확인 창으로 묻는다
@@ -328,6 +355,7 @@ function EventDetailDialog({
             내 화면에서 숨기기
           </Button>
           <div className="flex-1" />
+          {roomId && <Link className="text-sm text-brand" href={`/rooms/${roomId}`}>조율방에서 바꿀 수 있어요 →</Link>}
           {canEdit && (
             <>
               <Button variant="danger" onClick={() => (isRecurring ? setChoosing("delete") : setConfirmingDelete({}))} disabled={deletion.isPending}>

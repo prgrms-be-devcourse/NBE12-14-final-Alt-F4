@@ -1,0 +1,211 @@
+package com.team4.live_calendar.global.websocket
+
+import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
+import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepository
+import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
+import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
+import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
+import com.team4.live_calendar.domain.room.dto.RoomDetailResponse
+import com.team4.live_calendar.domain.room.dto.RoomMessageRequest
+import com.team4.live_calendar.domain.room.realtime.RoomSignalListener
+import com.team4.live_calendar.domain.room.realtime.RoomSignalType
+import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
+import com.team4.live_calendar.domain.room.repository.RoomMessageRepository
+import com.team4.live_calendar.domain.room.repository.SchedulingRoomRepository
+import com.team4.live_calendar.domain.room.service.RoomMembership
+import com.team4.live_calendar.domain.room.service.RoomMessageService
+import com.team4.live_calendar.domain.room.service.RoomService
+import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIds
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.repository.findByIdOrNull
+import org.springframework.transaction.support.TransactionTemplate
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.test.assertEquals
+
+// 조율방 신호·채팅이 실제 STOMP 연결에 도착하는지 본다 (서비스를 테스트 트랜잭션 없이 불러 커밋된다)
+class RoomSyncStompTest : StompTestSupport() {
+
+    @Autowired private lateinit var roomService: RoomService
+    @Autowired private lateinit var roomMembership: RoomMembership
+    @Autowired private lateinit var roomMessageService: RoomMessageService
+    @Autowired private lateinit var roomMessageRepository: RoomMessageRepository
+    @Autowired private lateinit var publicIds: PublicIds
+    @Autowired private lateinit var transactionTemplate: TransactionTemplate
+    @Autowired private lateinit var schedulingRoomRepository: SchedulingRoomRepository
+    @Autowired private lateinit var roomMemberRepository: RoomMemberRepository
+    @Autowired private lateinit var subscribeRepository: SubscribeRepository
+    @Autowired private lateinit var calendarGroupRepository: CalendarGroupRepository
+    @Autowired private lateinit var calendarRepository: CalendarRepository
+
+    private val rooms = mutableListOf<RoomDetailResponse>()
+    private val roomUsers = mutableListOf<User>()
+    private val roomGroups = mutableListOf<CalendarGroup>()
+
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    // 부모의 cleanUp(회원 삭제)보다 먼저 돈다. 공통 캘린더는 캘린더 삭제 API가 409라 FK 순서대로 직접 지운다
+    @AfterEach
+    fun cleanUpRooms() {
+        rooms.forEach { room ->
+            val roomPk = requireNotNull(publicIds.room.decode(room.id))
+            runCatching {
+                roomMessageRepository.deleteAll(roomMessageRepository.findRecent(roomPk, null, PageRequest.of(0, 1000)))
+                roomUsers.mapNotNull { roomMemberRepository.findByRoomIdAndUserId(roomPk, requireNotNull(it.id)) }
+                    .let(roomMemberRepository::deleteAll)
+                schedulingRoomRepository.deleteById(roomPk)
+                subscribeRepository.deleteAll(subscribeRepository.findAllByCalendarId(room.calendarId))
+                calendarRepository.deleteById(room.calendarId)
+            }.onFailure { log.warn("테스트 정리: 조율방 {} 삭제 실패, 데이터가 남을 수 있다", room.id, it) }
+        }
+        runCatching { calendarGroupRepository.deleteAll(roomGroups) }
+            .onFailure { log.warn("테스트 정리: 그룹 삭제 실패, 데이터가 남을 수 있다", it) }
+    }
+
+    @Test
+    fun `방을 삭제하면 공통 캘린더를 구독한 참여자 연결이 캘린더 삭제 신호를 받는다`() {
+        // given: 참여자가 공통 캘린더를 구독하고 있다
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "/topic/calendars/${room.calendarId}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        assertReceives(destination, received)
+
+        // when
+        roomService.delete(requireNotNull(owner.id), room.id)
+
+        // then: 이용 관계를 지운 뒤에도 브로커 구독은 남아 신호가 간다
+        val signal = awaitSignal(received, SyncType.CALENDAR_DELETED)
+        assertEquals(room.calendarId, (signal["calendarId"] as Number).toLong())
+        assertNoRealSignal(received)
+    }
+
+    @Test
+    fun `나가면 나에게만 표시 신호가 가고 남은 참여자는 받지 않는다`() {
+        // given
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val guestDisplay = connect(tokenOf(guest)).subscribeTo(DISPLAY)
+        val ownerDisplay = connect(tokenOf(owner)).subscribeTo(DISPLAY)
+        assertReceivesDisplay(guest, guestDisplay)
+        assertReceivesDisplay(owner, ownerDisplay)
+
+        // when
+        roomService.leave(requireNotNull(guest.id), room.id)
+
+        // then
+        awaitSignal(guestDisplay, SyncType.DISPLAY_CHANGED)
+        assertNoRealSignal(guestDisplay)
+        assertNoRealSignal(ownerDisplay)
+    }
+
+    @Test
+    fun `참여자는 방 주소를 구독해 다른 참여자가 보낸 채팅을 받는다`() {
+        // given
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        assertReceives(destination, received)
+
+        // when
+        roomMessageService.send(requireNotNull(owner.id), room.id, RoomMessageRequest("안녕하세요", "client-1"))
+
+        // then
+        val signal = awaitSignal(received, RoomSignalType.CHAT_MESSAGE)
+        assertEquals(room.id, signal["roomId"])
+        @Suppress("UNCHECKED_CAST")
+        val message = signal["message"] as Map<String, Any?>
+        assertEquals("안녕하세요", message["content"])
+        assertNoRealSignal(received)
+    }
+
+    @Test
+    fun `참여하지 않은 회원과 와일드카드의 방 주소 구독은 조용히 버려진다`() {
+        // given
+        val owner = newRoomUser()
+        val stranger = newRoomUser()
+        val room = createRoom(owner)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val strangerSession = connect(tokenOf(stranger))
+        val ownerSession = connect(tokenOf(owner))
+        val strangerRoom = strangerSession.subscribeTo(destination)
+        val ownerWildcard = ownerSession.subscribeTo("${RoomSignalListener.ROOM_TOPIC_PREFIX}*")
+
+        // when: 거절된 구독 뒤에 허용되는 구독을 해서 앞 요청이 처리됐는지 확인한다 (연결도 끊기지 않았다)
+        val strangerDisplay = strangerSession.subscribeTo(DISPLAY)
+        val ownerRoom = ownerSession.subscribeTo(destination)
+        assertReceivesDisplay(stranger, strangerDisplay)
+        assertReceives(destination, ownerRoom)
+
+        // then
+        sendSignal(destination)
+        assertNothingReceived(strangerRoom)
+        assertNothingReceived(ownerWildcard)
+    }
+
+    @Test
+    fun `방을 삭제하면 방 주소로도 방 삭제 신호가 간다`() {
+        // given
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        assertReceives(destination, received)
+
+        // when
+        roomService.delete(requireNotNull(owner.id), room.id)
+
+        // then
+        val signal = awaitSignal(received, RoomSignalType.ROOM_DELETED)
+        assertEquals(room.id, signal["roomId"])
+    }
+
+    private fun newRoomUser(): User =
+        newUser().also { user ->
+            roomUsers += user
+            roomGroups += calendarGroupRepository.save(CalendarGroup.create(user, "모임", 0))
+        }
+
+    private fun groupOf(user: User): CalendarGroup = roomGroups.first { it.user.id == user.id }
+
+    private fun createRoom(owner: User): RoomDetailResponse =
+        roomService.create(
+            requireNotNull(owner.id),
+            RoomCreateRequest(
+                name = "실시간 확인",
+                startDate = LocalDate.parse("2026-11-24"),
+                endDate = LocalDate.parse("2026-11-28"),
+                dailyStartTime = LocalTime.parse("09:00"),
+                dailyEndTime = LocalTime.parse("18:00"),
+                timezone = "Asia/Seoul",
+                groupId = requireNotNull(groupOf(owner).id),
+            ),
+        ).also { rooms += it }
+
+    // 방 엔티티의 지연 로딩을 쓰므로 트랜잭션 안에서 참여시킨다 (초대 수락과 같은 처리)
+    private fun joinRoom(room: RoomDetailResponse, user: User) {
+        transactionTemplate.executeWithoutResult {
+            val entity = requireNotNull(schedulingRoomRepository.findByIdOrNull(requireNotNull(publicIds.room.decode(room.id))))
+            roomMembership.join(entity, user, groupOf(user))
+        }
+    }
+
+    companion object {
+        private const val DISPLAY = SyncSignalListener.USER_DISPLAY_QUEUE
+    }
+
+}

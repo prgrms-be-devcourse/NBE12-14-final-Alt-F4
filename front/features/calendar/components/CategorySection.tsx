@@ -4,6 +4,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
+import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
@@ -20,6 +21,7 @@ const nameInputClass = cn(fieldBaseClass, "h-9 min-w-0 flex-1 border-transparent
 // 숨기기(눈 아이콘)는 내 화면에만 적용되어 편집 권한이 없어도 쓸 수 있다
 export function CategorySection({ calendarId, categories, editable }: Props) {
   const create = useCreateCategory();
+  const idempotency = useIdempotencyKey();
   const [nameError, setNameError] = useState<string | null>(null);
 
   function handleCreate(event: FormEvent<HTMLFormElement>) {
@@ -32,7 +34,17 @@ export function CategorySection({ calendarId, categories, editable }: Props) {
       setNameError("이름을 입력해 주세요.");
       return;
     }
-    create.mutate({ calendarId, name, color: String(form.get("color")) }, { onSuccess: () => formElement.reset() });
+    const request = { calendarId, name, color: String(form.get("color")) };
+    // 성공하면 키를 버린다: 같은 칸에서 같은 이름을 또 만들면 새 키로 보낸다
+    create.mutate(
+      { ...request, idempotencyKey: idempotency.take(request) },
+      {
+        onSuccess: () => {
+          idempotency.reset();
+          formElement.reset();
+        },
+      },
+    );
   }
 
   const error = nameError ?? (create.isError ? errorMessage(create.error) : null);

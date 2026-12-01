@@ -1,7 +1,7 @@
 "use client";
 
 import { format } from "date-fns";
-import { Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
@@ -20,9 +20,9 @@ export function RoomListScreen() {
   const [myTimeZone] = useState(browserTimeZone);
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-8">
+    <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-5 px-4 py-6 sm:px-8 sm:py-10">
       <div className="flex items-center">
-        <h1 className="text-[22px] font-semibold">일정 조율</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">일정 조율</h1>
         <Link href="/rooms/new" className={cn(buttonClass(), "ml-auto")}>
           <Plus className="h-4 w-4" aria-hidden />새 조율방
         </Link>
@@ -44,24 +44,31 @@ export function RoomListScreen() {
           </Link>
         </div>
       )}
-      <ul className="flex flex-col gap-2">
+      <ul className="divide-y divide-line overflow-hidden rounded-card bg-white shadow-card empty:hidden">
         {rooms.data?.map((room) => {
           const past = isPastRoom(room, today);
           return (
             <li key={room.id}>
               <Link
                 href={`/rooms/${room.id}`}
-                className={cn(
-                  "flex flex-col gap-1 rounded-2xl bg-white px-5 py-4 shadow-card transition-shadow hover:shadow-raised focus-visible:outline-2 focus-visible:outline-brand",
-                  past && "opacity-60",
-                )}
+                className="group flex items-center gap-3 px-3 py-4 hover:bg-brand-soft/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:gap-5 sm:px-5"
               >
-                <span className="flex items-center gap-2 font-medium">
+                <time dateTime={room.startDate} aria-label={`조율 시작일 ${room.startDate}`} className={cn(
+                  "flex w-12 shrink-0 flex-col items-center rounded-lg py-1.5 tabular-nums",
+                  past ? "bg-field text-muted" : "bg-brand-soft text-brand-ink",
+                )}>
+                  <span className="text-xs">{Number(room.startDate.slice(5, 7))}월</span>
+                  <span className="text-2xl font-semibold leading-tight">{Number(room.startDate.slice(8, 10))}</span>
+                </time>
+                <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-2 break-all font-semibold">
                   {room.name}
                   {room.isOwner && <span className="rounded-full bg-brand-soft px-2 text-[11px] font-semibold text-brand-ink">방장</span>}
                   {past && <span className="rounded-full bg-zinc-100 px-2 text-[11px] font-semibold text-zinc-600">지난 방</span>}
                 </span>
-                <span className="text-[13px] text-muted">{roomRangeText(room, myTimeZone)}</span>
+                <span className="mt-1 block text-[13px] leading-5 text-muted">{roomRangeText(room, myTimeZone)}</span>
+                </span>
+                <ChevronRight size={16} aria-hidden className="shrink-0 text-muted group-hover:text-brand" />
               </Link>
             </li>
           );

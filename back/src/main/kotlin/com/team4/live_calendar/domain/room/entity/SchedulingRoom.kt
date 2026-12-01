@@ -77,10 +77,15 @@ class SchedulingRoom protected constructor(
     lateinit var updatedAt: Instant
         protected set
 
-    // 비어 있으면 사용 중인 방. 삭제는 이 값만 채운다 (소프트 삭제, PR7)
+    // 비어 있으면 사용 중인 방. 삭제는 이 값만 채운다 (소프트 삭제)
     @Column(name = "deleted_at")
     var deletedAt: Instant? = null
         protected set
+
+    // 처음 지운 시각을 지킨다
+    fun delete(now: Instant) {
+        if (deletedAt == null) deletedAt = now
+    }
 
     // owner는 LAZY 프록시지만 id만 읽으면 DB를 다시 조회하지 않는다
     fun isOwner(userId: Long): Boolean = owner.id == userId

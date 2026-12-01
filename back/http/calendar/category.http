@@ -7,6 +7,7 @@
 
 ### 카테고리를 둘 캘린더 생성 (201)
 POST {{baseUrl}}/api/v1/calendars
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -20,6 +21,7 @@ Content-Type: application/json
 
 ### 카테고리 생성 (201) - 본문에 calendarId. 같은 캘린더에 같은 이름도 만들 수 있습니다
 POST {{baseUrl}}/api/v1/categories
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 

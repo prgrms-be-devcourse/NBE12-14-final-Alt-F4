@@ -11,7 +11,10 @@ interface RoomSharedEventRepository : JpaRepository<RoomSharedEvent, Long> {
 
     fun findAllByMemberId(memberId: Long): List<RoomSharedEvent>
 
-    // 현재 참여자가 공유한 것만 (나간 회원 것은 PR7에서 지우지만 한 번 더 거른다)
+    // 나간 참여자의 공유 일정 정리 (다시 참여해도 이전 공유는 돌아오지 않는다)
+    fun deleteAllByMemberId(memberId: Long)
+
+    // 현재 참여자가 공유한 것만 (나간 회원 것은 나가기에서 지우지만 한 번 더 거른다)
     // 공유한 사람이 지금도 그 캘린더를 이용 중인 것만 (구독 해지·다른 방 나가기로 못 보게 된 캘린더의 일정은 뺀다)
     // 응답에 닉네임·캘린더 이름을 쓰므로 같이 가져온다
     @Query(

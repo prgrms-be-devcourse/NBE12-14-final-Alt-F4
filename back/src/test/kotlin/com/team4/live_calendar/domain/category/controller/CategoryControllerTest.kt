@@ -22,6 +22,8 @@ import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import org.springframework.transaction.annotation.Transactional
 import kotlin.test.assertNull
+import com.team4.live_calendar.global.idempotency.IdempotencyService
+import java.util.UUID
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -78,6 +80,7 @@ class CategoryControllerTest(
 
         // when
         val result = mockMvc.post("/api/v1/categories") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = createJson(calendar.id, "멘토링", "#4285F4")
@@ -106,6 +109,7 @@ class CategoryControllerTest(
         ).forEach { body ->
             // when
             val result = mockMvc.post("/api/v1/categories") {
+                header(IdempotencyService.HEADER, UUID.randomUUID().toString())
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
                 content = body
@@ -123,6 +127,7 @@ class CategoryControllerTest(
     fun `생성에서 calendarId가 없으면 400 INVALID_INPUT이고 errors에 calendarId가 나온다`() {
         // when
         val result = mockMvc.post("/api/v1/categories") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = createJson(calendarId = null)
@@ -143,6 +148,7 @@ class CategoryControllerTest(
 
         // when
         val result = mockMvc.post("/api/v1/categories") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = """{"calendarId": ${calendar.id}}"""
@@ -159,6 +165,7 @@ class CategoryControllerTest(
 
         // when
         val result = mockMvc.post("/api/v1/categories") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(other))
             contentType = MediaType.APPLICATION_JSON
             content = createJson(calendar.id)
@@ -175,6 +182,7 @@ class CategoryControllerTest(
     fun `없는 캘린더에 만들면 404 CALENDAR_NOT_FOUND`() {
         // when
         val result = mockMvc.post("/api/v1/categories") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = createJson(Long.MAX_VALUE)
@@ -321,6 +329,7 @@ class CategoryControllerTest(
     fun `로그인 없이 부르면 401 UNAUTHORIZED`() {
         // when
         val result = mockMvc.post("/api/v1/categories") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             contentType = MediaType.APPLICATION_JSON
             content = createJson(1)
         }

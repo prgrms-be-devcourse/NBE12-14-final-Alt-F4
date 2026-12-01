@@ -26,6 +26,7 @@ class RoomInviteLinkService(
     private val userRepository: UserRepository,
     private val roomAccess: RoomAccess,
     private val roomMembership: RoomMembership,
+    private val roomLocks: RoomLocks,
     private val publicIds: PublicIds,
 ) {
 
@@ -62,7 +63,12 @@ class RoomInviteLinkService(
     // 이미 참여 중이면 그대로, 나갔던 회원은 다시 참여한다
     @Transactional
     fun accept(userId: Long, rawToken: String, request: RoomJoinRequest): RoomJoinResponse {
-        val room = roomOfActiveLink(rawToken)
+        // 링크 → 방 줄 순서로 잠그고 나서 삭제 여부를 본다. 방 삭제와 겹치면 차례로 처리되어,
+        // 삭제가 먼저면 여기서 404, 수락이 먼저면 삭제가 이 사람의 공통 캘린더까지 정리한다
+        val link = roomInviteLinkRepository.findActiveForUpdate(OpaqueToken.hash(rawToken))
+            ?: throw BusinessException(ErrorCode.INVITE_LINK_NOT_FOUND)
+        val room = roomLocks.lockActive(requireNotNull(link.room.id))
+            ?: throw BusinessException(ErrorCode.INVITE_LINK_NOT_FOUND)
         val user = userRepository.findByIdOrNull(userId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val group = roomMembership.myGroup(userId, request.groupId)

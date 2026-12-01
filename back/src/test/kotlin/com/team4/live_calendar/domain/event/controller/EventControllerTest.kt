@@ -26,6 +26,8 @@ import org.springframework.test.web.servlet.put
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
 import kotlin.test.assertNotEquals
+import com.team4.live_calendar.global.idempotency.IdempotencyService
+import java.util.UUID
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -85,6 +87,7 @@ class EventControllerTest(
     fun `일정을 생성하면 201과 UTC 시간으로 바뀐 일정을 반환한다`() {
         // when
         val result = mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = timedEventJson()
@@ -108,6 +111,7 @@ class EventControllerTest(
     fun `종일 일정은 보낸 날짜 그대로 UTC 자정으로 저장된다`() {
         // when
         val result = mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """
@@ -129,6 +133,7 @@ class EventControllerTest(
     fun `제목이 비어 있으면 400 INVALID_INPUT`() {
         // when
         val result = mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = timedEventJson(title = "  ")
@@ -146,6 +151,7 @@ class EventControllerTest(
     fun `VIEWER가 일정을 생성하면 403 FORBIDDEN`() {
         // when
         val result = mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(viewer))
             contentType = MediaType.APPLICATION_JSON
             content = timedEventJson()
@@ -162,6 +168,7 @@ class EventControllerTest(
     fun `로그인하지 않으면 일정 API를 호출할 수 없다`() {
         // when
         val result = mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             contentType = MediaType.APPLICATION_JSON
             content = timedEventJson()
         }
@@ -246,6 +253,7 @@ class EventControllerTest(
 
         // when
         val result = mockMvc.patch("/api/v1/events/${created.id}") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """
@@ -269,6 +277,7 @@ class EventControllerTest(
 
         // when
         val result = mockMvc.patch("/api/v1/events/${created.id}") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """
@@ -294,6 +303,7 @@ class EventControllerTest(
              "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T16:00:00+09:00", "version": 0}
         """
         mockMvc.patch("/api/v1/events/${created.id}") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = body
@@ -304,6 +314,7 @@ class EventControllerTest(
 
         // when: 옛 version 0으로 다시 고친다
         val result = mockMvc.patch("/api/v1/events/${created.id}") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = body
@@ -340,6 +351,7 @@ class EventControllerTest(
 
     private fun createRecurringEvent(): Long {
         val body = mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = recurringEventJson("FREQ=WEEKLY;BYDAY=MO")
@@ -351,6 +363,7 @@ class EventControllerTest(
     fun `반복 일정을 JSON으로 생성하면 정리된 rrule과 occurrenceStart를 반환한다`() {
         // when
         val result = mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = recurringEventJson("rrule:byday=MO;freq=weekly")
@@ -370,6 +383,7 @@ class EventControllerTest(
     fun `잘못된 반복 규칙으로 생성하면 400 INVALID_RECURRENCE`() {
         // when
         val result = mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = recurringEventJson("FREQ=HOURLY")
@@ -389,6 +403,7 @@ class EventControllerTest(
 
         // when: 뉴욕 시간 화요일 10시 매주
         val result = mockMvc.patch("/api/v1/events/$id") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             param("scope", "ALL")
             contentType = MediaType.APPLICATION_JSON
@@ -442,6 +457,7 @@ class EventControllerTest(
 
         // when: 11/23 회차만 10시로 (+09:00은 param으로 넣으면 그대로 전달된다)
         val result = mockMvc.patch("/api/v1/events/$id") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             param("scope", "THIS")
             param("occurrenceStart", "2026-11-23T08:00:00+09:00")
@@ -495,6 +511,7 @@ class EventControllerTest(
 
         // when: 12/7 회차부터 10시로
         val body = mockMvc.patch("/api/v1/events/$id") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             param("scope", "THIS_AND_FOLLOWING")
             param("occurrenceStart", "2026-12-07T08:00:00+09:00")
@@ -522,6 +539,7 @@ class EventControllerTest(
 
         // when: 12/7 회차부터인데 새 시작이 앞 회차(11/30 08:00~09:00) 도중
         val result = mockMvc.patch("/api/v1/events/$id") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             param("scope", "THIS_AND_FOLLOWING")
             param("occurrenceStart", "2026-12-07T08:00:00+09:00")
