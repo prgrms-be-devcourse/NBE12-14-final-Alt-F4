@@ -25,6 +25,7 @@ import com.team4.live_calendar.domain.event.repository.EventExceptionRepository
 import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.event.repository.ExpiredOccurrence
+import com.team4.live_calendar.domain.notification.entity.EventHistoryActionType
 import com.team4.live_calendar.domain.notification.service.EventHistoryService
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
 import com.team4.live_calendar.domain.room.realtime.SharedEventRoomSignals
@@ -380,7 +381,13 @@ class EventService(
                         event.markChanged()
                         endRecurrenceBefore(event, recurrenceId, truncated)
                         val savedEvent = eventRepository.saveAndFlush(event)
-                        eventHistoryService.recordUpdated(savedEvent, userId, beforeData, recurrenceId)
+                        // 사용자에게는 그 회차부터 지운 것이라 삭제 이력(일정 삭제 알림)으로 남긴다
+                        eventHistoryService.save(
+                            savedEvent, userId, EventHistoryActionType.DELETE,
+                            recurrenceId = recurrenceId,
+                            beforeData = beforeData,
+                            afterData = eventHistoryService.captureSnapshot(savedEvent),
+                        )
                         return
                     }
                 }
@@ -592,9 +599,8 @@ class EventService(
         val savedNewEvent = eventRepository.saveAndFlush(newEvent)
         copyHiddenAndShares(event, savedNewEvent)
 
-        eventHistoryService.recordUpdated(savedOriginal, userId, beforeData, recurrenceId)
-
-        eventHistoryService.recordCreated(savedNewEvent, userId)
+        // 사용자에게는 일정 하나를 고친 것이라 원래 일정의 수정 이력 하나만 남긴다 (새 일정의 생성 이력·알림은 없다). 제목은 새 제목
+        eventHistoryService.recordUpdated(savedOriginal, userId, beforeData, recurrenceId, eventTitle = savedNewEvent.title)
 
         return EventResponse.from(savedNewEvent)
     }
@@ -660,12 +666,14 @@ class EventService(
     private fun deleteOccurrence(userId: Long, event: Event, occurrenceStart: OffsetDateTime?) {
         val (recurrenceId, exception) = findOccurrence(event, occurrenceStart)
         val beforeData = eventHistoryService.captureOccurrenceSnapshot(event, recurrenceId, exception)
+        // 알림 제목은 지운 회차의 제목 (이 일정만 고친 회차면 고친 제목)
+        val title = exception?.title ?: event.title
         event.markChanged()
         val trashed = exception ?: EventException.create(event, recurrenceId, EventExceptionType.DELETED)
         trashed.moveToTrash(userId, Instant.now())
         eventExceptionRepository.saveAndFlush(trashed)
 
-        eventHistoryService.recordOccurrenceDeleted(event, userId, recurrenceId, beforeData)
+        eventHistoryService.recordOccurrenceDeleted(event, userId, recurrenceId, beforeData, eventTitle = title)
     }
 
     // 이 일정만(이 일정과 이후도) 수정·삭제할 회차와 그 회차의 예외. 실제 회차가 아니거나 이미 지운 회차면 404
