@@ -7,6 +7,7 @@ import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.dto.RecurrenceScope
+import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.event.service.EventService
 import com.team4.live_calendar.domain.notification.entity.EventHistoryActionType
 import com.team4.live_calendar.domain.notification.entity.EventHistoryTargetType
@@ -29,10 +30,14 @@ import kotlin.test.assertTrue
 @Transactional
 class EventHistoryIntegrationTest(
     @Autowired private val eventService: EventService,
+    @Autowired private val eventRepository: EventRepository,
     @Autowired private val eventHistoryRepository: EventHistoryRepository,
     @Autowired private val outboxRepository: NotificationOutboxRepository,
     @Autowired private val entityManager: EntityManager,
 ) {
+
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
     private lateinit var actor: User
     private lateinit var calendar: Calendar
 
@@ -48,7 +53,7 @@ class EventHistoryIntegrationTest(
     fun `일정 생성 수정 삭제마다 스냅샷과 Outbox가 함께 쌓인다`() {
         val created = eventService.create(checkNotNull(actor.id), createRequest())
         val updated = eventService.update(checkNotNull(actor.id), created.id, updateRequest(version = created.version))
-        eventService.delete(checkNotNull(actor.id), updated.id)
+        eventService.delete(checkNotNull(actor.id), updated.id, versionOf(updated.id))
 
         entityManager.flush()
         val histories = eventHistoryRepository.findAllByEventIdOrderByIdAsc(created.id)

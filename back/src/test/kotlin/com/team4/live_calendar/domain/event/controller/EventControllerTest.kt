@@ -333,13 +333,56 @@ class EventControllerTest(
         val created = createEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/${created.id}") { with(loginAs(owner)) }
+        val result = mockMvc.delete("/api/v1/events/${created.id}") {
+            with(loginAs(owner))
+            param("version", created.version.toString())
+        }
 
         // then
         result.andExpect { status { isNoContent() } }
         mockMvc.get("/api/v1/events/${created.id}") { with(loginAs(owner)) }
             .andExpect { status { isNotFound() } }
     }
+
+    @Test
+    fun `일정을 version 없이 삭제하면 400 INVALID_INPUT이고 일정은 남는다`() {
+        // given
+        val created = createEvent()
+
+        // when
+        val result = mockMvc.delete("/api/v1/events/${created.id}") { with(loginAs(owner)) }
+
+        // then
+        result.andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_INPUT") }
+        }
+        mockMvc.get("/api/v1/events/${created.id}") { with(loginAs(owner)) }
+            .andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `다른 곳에서 먼저 고친 일정을 옛 version으로 삭제하면 409 EVENT_VERSION_CONFLICT이고 일정은 남는다`() {
+        // given
+        val created = createEvent()
+
+        // when
+        val result = mockMvc.delete("/api/v1/events/${created.id}") {
+            with(loginAs(owner))
+            param("version", (created.version + 1).toString())
+        }
+
+        // then
+        result.andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("EVENT_VERSION_CONFLICT") }
+        }
+        mockMvc.get("/api/v1/events/${created.id}") { with(loginAs(owner)) }
+            .andExpect { status { isOk() } }
+    }
+
+    // 지금 일정의 version (상세 조회 응답의 값)
+    private fun versionOf(id: Long): Long = eventService.get(owner.id!!, id).version
 
     // ===== 반복 일정 =====
 
@@ -487,6 +530,7 @@ class EventControllerTest(
         // when
         val result = mockMvc.delete("/api/v1/events/$id") {
             with(loginAs(owner))
+            param("version", versionOf(id).toString())
             param("scope", "THIS")
             param("occurrenceStart", "2026-11-22T23:00:00Z")
         }
@@ -567,6 +611,7 @@ class EventControllerTest(
         // when
         val result = mockMvc.delete("/api/v1/events/$id") {
             with(loginAs(owner))
+            param("version", versionOf(id).toString())
             param("scope", "THIS_AND_FOLLOWING")
             param("occurrenceStart", "2026-12-06T23:00:00Z")
         }
@@ -581,7 +626,10 @@ class EventControllerTest(
         val id = createRecurringEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/$id") { with(loginAs(owner)) }
+        val result = mockMvc.delete("/api/v1/events/$id") {
+            with(loginAs(owner))
+            param("version", versionOf(id).toString())
+        }
 
         // then
         result.andExpect {
@@ -613,7 +661,10 @@ class EventControllerTest(
         val created = createEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/${created.id}") { with(loginAs(viewer)) }
+        val result = mockMvc.delete("/api/v1/events/${created.id}") {
+            with(loginAs(viewer))
+            param("version", created.version.toString())
+        }
 
         // then
         result.andExpect {

@@ -24,6 +24,7 @@ import com.team4.live_calendar.domain.notification.entity.EventHistoryTargetType
 import com.team4.live_calendar.domain.notification.repository.EventHistoryRepository
 import com.team4.live_calendar.domain.room.dto.SharedEventCreateRequest
 import com.team4.live_calendar.domain.room.entity.RoomMember
+import com.team4.live_calendar.domain.room.realtime.RoomSignal
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
@@ -70,6 +71,9 @@ class EventTrashServiceTest(
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val em: EntityManager,
 ) {
+
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
 
     @Autowired
     lateinit var events: ApplicationEvents
@@ -214,7 +218,7 @@ class EventTrashServiceTest(
         persist(EventOption.create(ownerSubscribe, ref, calendar, isVisible = false))
         persist(RoomSharedEvent.create(member, ref))
         if (occurrence != null) {
-            eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, occurrence)
+            eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, occurrence)
         }
     }
 
@@ -227,7 +231,7 @@ class EventTrashServiceTest(
         attachChildren(event)
 
         // when
-        eventService.delete(owner.id!!, event.id)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id))
 
         // then
         val saved = reload(event.id)
@@ -247,8 +251,8 @@ class EventTrashServiceTest(
         val following = createWeekly()
 
         // when
-        eventService.delete(editor.id!!, all.id, RecurrenceScope.ALL)
-        eventService.delete(owner.id!!, following.id, RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-11-16T08:00"))
+        eventService.delete(editor.id!!, all.id, versionOf(all.id), RecurrenceScope.ALL)
+        eventService.delete(owner.id!!, following.id, versionOf(following.id), RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-11-16T08:00"))
 
         // then
         val savedAll = reload(all.id)
@@ -269,8 +273,8 @@ class EventTrashServiceTest(
         val event = createWeekly()
 
         // when
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-11-30T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-11-30T08:00"))
 
         // then
         assertNull(reload(event.id).deletedAt)
@@ -285,7 +289,7 @@ class EventTrashServiceTest(
         val event = createWeekly()
 
         // when
-        eventService.delete(editor.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(editor.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
 
         // then
         val exception = assertNotNull(reloadException(event.id, kst("2026-11-23T08:00")))
@@ -295,7 +299,7 @@ class EventTrashServiceTest(
         assertNull(exception.startAt)
         assertEquals(listOf("2026-11-15T23:00:00Z", "2026-11-29T23:00:00Z"), rangeStarts())
         assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) {
-            eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+            eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         }
         assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) {
             eventService.update(
@@ -312,7 +316,7 @@ class EventTrashServiceTest(
         moveOccurrence(event, "2026-11-23T08:00", "2026-11-25T10:00", "2026-11-25T11:00", 0)
 
         // when
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
 
         // then
         val exception = assertNotNull(reloadException(event.id, kst("2026-11-23T08:00")))
@@ -339,8 +343,8 @@ class EventTrashServiceTest(
         val kept = createSingle("남는 일정")
 
         // when
-        eventService.delete(owner.id!!, single.id)
-        eventService.delete(owner.id!!, weekly.id, RecurrenceScope.ALL)
+        eventService.delete(owner.id!!, single.id, versionOf(single.id))
+        eventService.delete(owner.id!!, weekly.id, versionOf(weekly.id), RecurrenceScope.ALL)
 
         // then
         assertEquals(listOf(kept.id), rangeIds())
@@ -350,14 +354,14 @@ class EventTrashServiceTest(
     fun `휴지통 일정은 상세·수정·다시 삭제·숨김·숨김 해제가 404다`() {
         // given
         val event = createSingle()
-        eventService.delete(owner.id!!, event.id)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id))
         em.flush()
         em.clear()
 
         // when, then
         assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.get(owner.id!!, event.id) }
         assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.update(owner.id!!, event.id, updateRequest(1)) }
-        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.delete(owner.id!!, event.id) }
+        assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.delete(owner.id!!, event.id, versionOf(event.id)) }
         assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.hide(owner.id!!, event.id) }
         assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.show(owner.id!!, event.id) }
     }
@@ -369,7 +373,7 @@ class EventTrashServiceTest(
         eventService.hide(owner.id!!, event.id)
 
         // when
-        eventService.delete(owner.id!!, event.id)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id))
         em.flush()
         em.clear()
 
@@ -384,7 +388,7 @@ class EventTrashServiceTest(
         val kept = createSingle("남는 일정")
 
         // when
-        eventService.delete(owner.id!!, event.id)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id))
 
         // then
         val ids = eventService.findForSharePreview(calendar.id!!, kst("2026-11-16T00:00"), kst("2026-12-01T00:00"), null).map { it.id }
@@ -401,9 +405,9 @@ class EventTrashServiceTest(
         assertEquals(setOf(shared.id, weekly.id), roomIds().toSet())
 
         // when
-        eventService.delete(owner.id!!, shared.id)
-        eventService.delete(owner.id!!, weekly.id, RecurrenceScope.ALL)
-        eventService.delete(owner.id!!, other.id)
+        eventService.delete(owner.id!!, shared.id, versionOf(shared.id))
+        eventService.delete(owner.id!!, weekly.id, versionOf(weekly.id), RecurrenceScope.ALL)
+        eventService.delete(owner.id!!, other.id, versionOf(other.id))
         em.flush()
         em.clear()
 
@@ -428,12 +432,12 @@ class EventTrashServiceTest(
             owner.id!!,
             EventCreateRequest(otherCalendar.id!!, null, "다른 캘린더 일정", null, null, startAt = kst("2026-11-18T14:00"), endAt = kst("2026-11-18T15:00")),
         )
-        eventService.delete(owner.id!!, expired.id)
+        eventService.delete(owner.id!!, expired.id, versionOf(expired.id))
         expire(expired.id)
-        eventService.delete(owner.id!!, first.id)
+        eventService.delete(owner.id!!, first.id, versionOf(first.id))
         Thread.sleep(5)
-        eventService.delete(editor.id!!, second.id)
-        eventService.delete(owner.id!!, other.id)
+        eventService.delete(editor.id!!, second.id, versionOf(second.id))
+        eventService.delete(owner.id!!, other.id, versionOf(other.id))
         em.flush()
         em.clear()
 
@@ -454,9 +458,9 @@ class EventTrashServiceTest(
         val first = createSingle("먼저 만듦")
         val second = createSingle("나중에 만듦")
         val weekly = createWeekly()
-        eventService.delete(owner.id!!, weekly.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, first.id)
-        eventService.delete(owner.id!!, second.id)
+        eventService.delete(owner.id!!, weekly.id, versionOf(weekly.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, first.id, versionOf(first.id))
+        eventService.delete(owner.id!!, second.id, versionOf(second.id))
         em.flush()
         val exceptionId = requireNotNull(exceptionOf(weekly.id, kst("2026-11-23T08:00"))?.id)
         assertEquals(
@@ -500,7 +504,7 @@ class EventTrashServiceTest(
         // given
         val event = createWeekly()
         attachChildren(event, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.ALL)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.ALL)
         em.flush()
         em.clear()
         val signalsBefore = events.stream(CalendarChangedEvent::class.java).count()
@@ -531,9 +535,9 @@ class EventTrashServiceTest(
         val live = createSingle()
         val expired = createSingle("만료")
         val trashed = createSingle("휴지통")
-        eventService.delete(owner.id!!, expired.id)
+        eventService.delete(owner.id!!, expired.id, versionOf(expired.id))
         expire(expired.id)
-        eventService.delete(owner.id!!, trashed.id)
+        eventService.delete(owner.id!!, trashed.id, versionOf(trashed.id))
 
         // when, then
         assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.restore(owner.id!!, live.id) }
@@ -552,11 +556,11 @@ class EventTrashServiceTest(
         val single = createSingle()
         val weekly = createWeekly()
         moveOccurrence(weekly, "2026-11-30T08:00", "2026-12-01T10:00", "2026-12-01T11:00", 0)
-        eventService.delete(owner.id!!, weekly.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, weekly.id, versionOf(weekly.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         Thread.sleep(5)
-        eventService.delete(owner.id!!, single.id)
+        eventService.delete(owner.id!!, single.id, versionOf(single.id))
         Thread.sleep(5)
-        eventService.delete(editor.id!!, weekly.id, RecurrenceScope.THIS, kst("2026-11-30T08:00"))
+        eventService.delete(editor.id!!, weekly.id, versionOf(weekly.id), RecurrenceScope.THIS, kst("2026-11-30T08:00"))
         em.flush()
         em.clear()
 
@@ -592,11 +596,11 @@ class EventTrashServiceTest(
             ),
         )
         val expired = createWeekly()
-        eventService.delete(owner.id!!, expired.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, expired.id, versionOf(expired.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         expireOccurrence(expired.id, kst("2026-11-23T08:00"))
         val series = createWeekly()
-        eventService.delete(owner.id!!, series.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, series.id, RecurrenceScope.ALL)
+        eventService.delete(owner.id!!, series.id, versionOf(series.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, series.id, versionOf(series.id), RecurrenceScope.ALL)
 
         // when
         val result = eventService.findTrash(owner.id!!, calendar.id!!)
@@ -609,7 +613,7 @@ class EventTrashServiceTest(
     fun `그냥 회차를 복원하면 예외 줄이 사라지고 원래 회차가 다시 보이며 version이 오르고 신호를 보낸다`() {
         // given
         val event = createWeekly()
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         em.flush()
         em.clear()
         val signalsBefore = events.stream(CalendarChangedEvent::class.java).count()
@@ -635,7 +639,7 @@ class EventTrashServiceTest(
         // given
         val event = createWeekly()
         moveOccurrence(event, "2026-11-23T08:00", "2026-11-25T10:00", "2026-11-25T11:00", 0)
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         em.flush()
         em.clear()
 
@@ -659,15 +663,15 @@ class EventTrashServiceTest(
         // given: 그냥 회차와 바꿔 둔 회차를 지웠다가 복원
         val event = createWeekly()
         moveOccurrence(event, "2026-11-30T08:00", "2026-12-01T10:00", "2026-12-01T11:00", 0)
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-30T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-30T08:00"))
         eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00"))
         val restored = eventService.restore(owner.id!!, event.id, kst("2026-11-30T08:00"))
 
         // when
         moveOccurrence(event, "2026-11-30T08:00", "2026-12-02T10:00", "2026-12-02T11:00", restored.version)
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-30T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-30T08:00"))
 
         // then
         em.flush()
@@ -682,12 +686,12 @@ class EventTrashServiceTest(
     fun `휴지통 회차가 아니거나 만료됐거나 시리즈가 휴지통이거나 편집 권한이 없으면 회차 복원은 404다`() {
         // given
         val event = createWeekly()
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-30T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-30T08:00"))
         expireOccurrence(event.id, kst("2026-11-30T08:00"))
         val series = createWeekly()
-        eventService.delete(owner.id!!, series.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, series.id, RecurrenceScope.ALL)
+        eventService.delete(owner.id!!, series.id, versionOf(series.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, series.id, versionOf(series.id), RecurrenceScope.ALL)
 
         // when, then
         assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { eventService.restore(owner.id!!, event.id, kst("2026-11-16T08:00")) }
@@ -704,7 +708,7 @@ class EventTrashServiceTest(
         // given
         val event = createWeekly()
         moveOccurrence(event, "2026-11-23T08:00", "2026-11-25T10:00", "2026-11-25T11:00", 0)
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         em.flush()
         em.clear()
         val signalsBefore = events.stream(CalendarChangedEvent::class.java).count()
@@ -728,7 +732,7 @@ class EventTrashServiceTest(
         assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { eventService.deletePermanently(owner.id!!, event.id, kst("2026-11-30T08:00")) }
         assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00")) }
         assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) {
-            eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+            eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         }
     }
 
@@ -736,7 +740,7 @@ class EventTrashServiceTest(
     fun `회차를 휴지통에 넣은 뒤 모든 일정으로 시간을 바꾸면 그 휴지통 회차도 사라진다 (알려진 한계)`() {
         // given
         val event = createWeekly()
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
 
         // when: 시작 시각을 1시간 늦춘다
         eventService.update(
@@ -757,7 +761,7 @@ class EventTrashServiceTest(
         // given
         val event = createWeekly()
         attachChildren(event, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.ALL)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.ALL)
         em.flush()
         val historiesBefore = eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size
 
@@ -787,9 +791,9 @@ class EventTrashServiceTest(
         // given
         val expired = createSingle("만료")
         val trashed = createSingle("휴지통")
-        eventService.delete(owner.id!!, expired.id)
+        eventService.delete(owner.id!!, expired.id, versionOf(expired.id))
         expire(expired.id)
-        eventService.delete(owner.id!!, trashed.id)
+        eventService.delete(owner.id!!, trashed.id, versionOf(trashed.id))
 
         // when, then
         assertErrorCode(ErrorCode.EVENT_NOT_FOUND) { eventService.deletePermanently(owner.id!!, expired.id) }
@@ -807,7 +811,7 @@ class EventTrashServiceTest(
         val event = createSingle()
         val ref = eventRepository.getReferenceById(event.id)
         persist(EventOption.create(ownerSubscribe, ref, calendar, isVisible = false))
-        eventService.delete(owner.id!!, event.id)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id))
         em.flush()
 
         // when
@@ -828,7 +832,7 @@ class EventTrashServiceTest(
             owner.id!!,
             EventCreateRequest(calendar.id!!, category.id, "회의", null, null, startAt = kst("2026-11-18T14:00"), endAt = kst("2026-11-18T15:00")),
         )
-        eventService.delete(owner.id!!, event.id)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id))
         em.flush()
 
         // when
@@ -851,8 +855,8 @@ class EventTrashServiceTest(
         attachChildren(expired)
         val fresh = createSingle("만료 전")
         val live = createSingle("휴지통 아님")
-        eventService.delete(owner.id!!, expired.id)
-        eventService.delete(owner.id!!, fresh.id)
+        eventService.delete(owner.id!!, expired.id, versionOf(expired.id))
+        eventService.delete(owner.id!!, fresh.id, versionOf(fresh.id))
         expire(expired.id)
         val cutoff = Instant.now().minus(EventService.TRASH_RETENTION)
 
@@ -876,7 +880,7 @@ class EventTrashServiceTest(
     fun `id를 고른 뒤 복원된 일정은 자동 삭제가 건너뛴다`() {
         // given: 고를 때 기준을 조금 뒤로 잡아 방금 지운 일정도 대상에 들게 한다
         val event = createSingle()
-        eventService.delete(owner.id!!, event.id)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id))
         val cutoff = Instant.now().plusSeconds(60)
         val ids = eventService.findExpiredTrashIds(cutoff)
         eventService.restore(owner.id!!, event.id)
@@ -895,12 +899,12 @@ class EventTrashServiceTest(
         // given: 바꿔 둔 회차(만료), 그냥 회차(만료 전), 휴지통 시리즈의 회차(만료)
         val event = createWeekly()
         moveOccurrence(event, "2026-11-23T08:00", "2026-11-25T10:00", "2026-11-25T11:00", 0)
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-30T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-30T08:00"))
         expireOccurrence(event.id, kst("2026-11-23T08:00"))
         val series = createWeekly()
-        eventService.delete(owner.id!!, series.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
-        eventService.delete(owner.id!!, series.id, RecurrenceScope.ALL)
+        eventService.delete(owner.id!!, series.id, versionOf(series.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, series.id, versionOf(series.id), RecurrenceScope.ALL)
         expireOccurrence(series.id, kst("2026-11-23T08:00"))
         val cutoff = Instant.now().minus(EventService.TRASH_RETENTION)
         val expiredId = requireNotNull(exceptionOf(event.id, kst("2026-11-23T08:00"))?.id)
@@ -937,7 +941,7 @@ class EventTrashServiceTest(
         // given: 고를 때 기준을 조금 뒤로 잡아 방금 지운 회차도 대상에 들게 한다
         val event = createWeekly()
         moveOccurrence(event, "2026-11-23T08:00", "2026-11-25T10:00", "2026-11-25T11:00", 0)
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         val cutoff = Instant.now().plusSeconds(60)
         val target = eventService.findExpiredTrashedOccurrences(cutoff).single()
         eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00"))
@@ -956,10 +960,10 @@ class EventTrashServiceTest(
     fun `스케줄러는 만료된 일정을 지우고 만료된 회차를 비운다`() {
         // given
         val single = createSingle()
-        eventService.delete(owner.id!!, single.id)
+        eventService.delete(owner.id!!, single.id, versionOf(single.id))
         expire(single.id)
         val weekly = createWeekly()
-        eventService.delete(owner.id!!, weekly.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, weekly.id, versionOf(weekly.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         expireOccurrence(weekly.id, kst("2026-11-23T08:00"))
 
         // when: 스케줄러를 직접 만들어 돌린다 (테스트 설정에서는 빈이 없다)
@@ -973,5 +977,93 @@ class EventTrashServiceTest(
         assertEquals(DELETED, exception.type)
         assertNull(exception.deletedAt)
         assertEquals(listOf("2026-11-15T23:00:00Z", "2026-11-29T23:00:00Z"), rangeStarts())
+    }
+
+    // ===== 삭제 version =====
+
+    // 삭제가 409로 막혔을 때: 일정·딸린 줄·이력·신호(캘린더·조율방)가 모두 그대로인지
+    private fun assertUntouched(eventId: Long, version: Long, children: List<Int>, histories: Int) {
+        val saved = reload(eventId)
+        assertNull(saved.deletedAt)
+        assertEquals(version, saved.version)
+        assertEquals(children, childCounts(eventId))
+        assertEquals(histories, eventHistoryRepository.findAllByEventIdOrderByIdAsc(eventId).size)
+        assertEquals(0, events.stream(CalendarChangedEvent::class.java).count())
+        assertEquals(0, events.stream(RoomSignal::class.java).count())
+    }
+
+    @Test
+    fun `다른 곳에서 먼저 고친 뒤 옛 version으로 지우면 409이고 일정·숨김·공유·이력·신호가 그대로다`() {
+        // given: 숨김·공유를 달고, 다른 곳에서 고쳐 version이 1이 된다
+        val event = createSingle()
+        attachChildren(event)
+        eventService.update(editor.id!!, event.id, updateRequest(version = event.version))
+        val histories = eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size
+        events.clear()
+
+        // when, then
+        assertErrorCode(ErrorCode.EVENT_VERSION_CONFLICT) { eventService.delete(owner.id!!, event.id, event.version) }
+        assertUntouched(event.id, version = 1, children = listOf(1, 0, 1), histories = histories)
+    }
+
+    @Test
+    fun `지금 version으로 지우면 고친 뒤에도 휴지통으로 옮겨진다`() {
+        // given
+        val event = createSingle()
+        val updated = eventService.update(editor.id!!, event.id, updateRequest(version = event.version))
+
+        // when
+        eventService.delete(owner.id!!, event.id, updated.version)
+
+        // then
+        assertNotNull(reload(event.id).deletedAt)
+    }
+
+    @Test
+    fun `다른 사람이 반복을 푼 뒤 옛 version으로 이 일정만 삭제하면 409이고 일정은 휴지통에 가지 않는다`() {
+        // given: 상세 창을 연 사이 편집자가 반복을 푼다 (rrule 없이 모든 일정 수정)
+        val event = createWeekly()
+        eventService.update(
+            editor.id!!, event.id, updateRequest(version = event.version, start = "2026-11-16T08:00", end = "2026-11-16T09:00"),
+            RecurrenceScope.ALL,
+        )
+        val histories = eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size
+        events.clear()
+
+        // when, then: 옛 창의 "이 일정만 삭제"가 일정 전체를 휴지통으로 보내지 않는다
+        assertErrorCode(ErrorCode.EVENT_VERSION_CONFLICT) {
+            eventService.delete(owner.id!!, event.id, event.version, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        }
+        assertUntouched(event.id, version = 1, children = listOf(0, 0, 0), histories = histories)
+        assertNull(reload(event.id).rrule)
+    }
+
+    @Test
+    fun `다른 회차를 이 일정만 수정해 시리즈 version이 오른 뒤 옛 version으로 지우면 범위와 상관없이 409다`() {
+        // 범위 이름 to (범위, 회차)
+        val cases = listOf(
+            "이 일정만" to (RecurrenceScope.THIS to kst("2026-11-23T08:00")),
+            "두 번째 회차부터" to (RecurrenceScope.THIS_AND_FOLLOWING to kst("2026-11-23T08:00")),
+            "첫 회차부터" to (RecurrenceScope.THIS_AND_FOLLOWING to kst("2026-11-16T08:00")),
+            "모든 일정" to (RecurrenceScope.ALL to null),
+        )
+
+        cases.forEach { (name, scopeAndOccurrence) ->
+            // given: 11/30 회차만 옮겨 시리즈 version이 1이 된다
+            val event = createWeekly()
+            moveOccurrence(event, "2026-11-30T08:00", "2026-11-30T10:00", "2026-11-30T11:00", version = event.version)
+            val histories = eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size
+            events.clear()
+
+            // when
+            val e = assertThrows<BusinessException> {
+                eventService.delete(owner.id!!, event.id, event.version, scopeAndOccurrence.first, scopeAndOccurrence.second)
+            }
+
+            // then: 옮긴 회차 예외 하나만 남고 반복 규칙도 그대로
+            assertEquals(ErrorCode.EVENT_VERSION_CONFLICT, e.errorCode, name)
+            assertUntouched(event.id, version = 1, children = listOf(0, 1, 0), histories = histories)
+            assertEquals("FREQ=WEEKLY;BYDAY=MO", reload(event.id).rrule, name)
+        }
     }
 }

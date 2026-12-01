@@ -352,10 +352,14 @@ function EventDetailDialog({
   const [myTimeZone] = useState(browserTimeZone);
 
   function remove(scope?: RecurrenceScope) {
-    deletion.mutate({ id: event.id, scope, occurrenceStart: scope ? event.occurrenceStart : undefined }, { onSuccess: onClose });
+    deletion.mutate({ id: event.id, scope, occurrenceStart: scope ? event.occurrenceStart : undefined, version: event.version }, { onSuccess: onClose });
   }
 
   if (isGoneError(deletion.error)) return <GoneDialog title={event.title} message={goneMessage(deletion.error)} onClose={onClose} />;
+  // 목록은 이미 다시 불러왔다. 이 창의 옛 내용으로 다시 지우지 않고 닫은 뒤 새로 열게 한다
+  if (isConflictError(deletion.error)) {
+    return <GoneDialog title={event.title} message="다른 곳에서 먼저 수정했어요. 최신 내용을 불러왔으니 다시 열어 확인해 주세요." onClose={onClose} />;
+  }
 
   return (
     <Modal title={event.title} onClose={onClose} busy={deletion.isPending}>

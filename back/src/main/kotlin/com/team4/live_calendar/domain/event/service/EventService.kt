@@ -248,7 +248,7 @@ class EventService(
     ): EventResponse {
         val event = findEventForUpdate(eventId)
         authorize(event)
-        checkVersion(event, request)
+        checkVersion(event, requireNotNull(request.version))
         val wasRecurring = event.rrule != null
         // 반복 없는 일정은 scope 없이 아래 기존 흐름. 반복 일정은 범위를 빠짐없이 나눈다 (값이 늘면 컴파일러가 알려준다)
         if (wasRecurring) {
@@ -321,25 +321,33 @@ class EventService(
 
     // 반복 일정은 scope가 필요하다. THIS면 그 회차만 휴지통으로, THIS_AND_FOLLOWING이면 그 회차부터 바로 지운다
     // ALL(첫 회차 THIS_AND_FOLLOWING 포함)과 반복 없는 일정은 일정 전체를 휴지통으로 옮긴다 (30일 안에 복원 가능)
+    // version이 지금 일정과 다르면 409 (수정과 같은 규칙, 반복 일정은 범위와 상관없이 시리즈의 version)
     @Transactional
-    fun delete(userId: Long, eventId: Long, scope: RecurrenceScope? = null, occurrenceStart: OffsetDateTime? = null) =
-        deleteInternal(userId, eventId, scope, occurrenceStart) { checkEditable(userId, it.calendar) }
+    fun delete(userId: Long, eventId: Long, version: Long, scope: RecurrenceScope? = null, occurrenceStart: OffsetDateTime? = null) =
+        deleteInternal(userId, eventId, version, scope, occurrenceStart) { checkEditable(userId, it.calendar) }
 
     // 캘린더 역할 대신 다른 권한 규칙을 쓰는 곳이 부른다 (createWithAuthorization과 같음). 반복 없는 일정만
+    // 서버 안에서 부르는 경로라 version을 받지 않는다 (조율방 확정 일정 취소)
     @Transactional
     fun deleteWithAuthorization(userId: Long, eventId: Long, authorize: (Event) -> Unit) =
-        deleteInternal(userId, eventId, scope = null, occurrenceStart = null, authorize)
+        deleteInternal(userId, eventId, version = null, scope = null, occurrenceStart = null, authorize)
 
     // authorize는 잠금 조회 다음에 실행된다 (잠금이 트랜잭션의 첫 조회여야 한다)
+    // version이 null이면 검사하지 않는다 (deleteWithAuthorization)
+    // 휴지통 이동·회차 삭제는 UPDATE·INSERT(event_exceptions → events FK)만 해서 캘린더 줄 S 잠금이 없다
+    // 캘린더 삭제와 순환이 없으므로 캘린더 잠금을 넣지 않는다 (복원·영구 삭제·자동 정리도 같다)
     private fun deleteInternal(
         userId: Long,
         eventId: Long,
+        version: Long?,
         scope: RecurrenceScope?,
         occurrenceStart: OffsetDateTime?,
         authorize: (Event) -> Unit,
     ) {
         val event = findEventForUpdate(eventId)
         authorize(event)
+        // 알림·방 신호보다 먼저 검사한다 (409면 아무것도 남기지 않는다)
+        if (version != null) checkVersion(event, version)
         // 범위와 상관없이 여기서 한 번만 알린다 (반복 일정은 전체)
         publishEventsChanged(event, if (event.rrule != null) null else changedPeriod(event.startAt, event.endAt, event.isAllDay))
         // 반복 없는 일정은 scope 없이 아래 기존 흐름. 반복 일정은 범위를 빠짐없이 나눈다
@@ -713,9 +721,9 @@ class EventService(
         }
     }
 
-    // 수정 폼을 연 뒤 다른 곳에서 먼저 바꿨으면 409 (반복 일정은 범위와 상관없이 시리즈의 version)
-    private fun checkVersion(event: Event, request: EventUpdateRequest) {
-        if (requireNotNull(request.version) != event.version) {
+    // 수정 폼·상세 창을 연 뒤 다른 곳에서 먼저 바꿨으면 409 (반복 일정은 범위와 상관없이 시리즈의 version)
+    private fun checkVersion(event: Event, version: Long) {
+        if (version != event.version) {
             throw BusinessException(ErrorCode.EVENT_VERSION_CONFLICT)
         }
     }

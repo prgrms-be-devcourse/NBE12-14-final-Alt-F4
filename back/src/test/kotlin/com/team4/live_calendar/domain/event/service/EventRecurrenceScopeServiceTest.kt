@@ -41,6 +41,9 @@ class EventRecurrenceScopeServiceTest(
     @Autowired private val em: EntityManager,
 ) {
 
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
+
     private lateinit var owner: User
     private lateinit var viewer: User
     private lateinit var calendar: Calendar
@@ -142,7 +145,7 @@ class EventRecurrenceScopeServiceTest(
         eventService.update(owner.id!!, event.id, request, RecurrenceScope.THIS, occurrence)
 
     private fun deleteThis(event: EventResponse, occurrence: OffsetDateTime) =
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, occurrence)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, occurrence)
 
     // 한국 날짜 [from, to) 조회
     private fun findKst(fromDate: String, toDate: String, calendarIds: Collection<Long>? = null) =
@@ -409,7 +412,7 @@ class EventRecurrenceScopeServiceTest(
         assertErrorCode(ErrorCode.RECURRENCE_SCOPE_REQUIRED) {
             eventService.update(owner.id!!, event.id, timedUpdate("2026-11-16T08:00", "2026-11-16T09:00"))
         }
-        assertErrorCode(ErrorCode.RECURRENCE_SCOPE_REQUIRED) { eventService.delete(owner.id!!, event.id) }
+        assertErrorCode(ErrorCode.RECURRENCE_SCOPE_REQUIRED) { eventService.delete(owner.id!!, event.id, versionOf(event.id)) }
     }
 
     // ===== 오류 =====
@@ -421,7 +424,7 @@ class EventRecurrenceScopeServiceTest(
 
         // then
         assertErrorCode(ErrorCode.INVALID_INPUT) {
-            eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, null)
+            eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, null)
         }
     }
 
@@ -471,10 +474,10 @@ class EventRecurrenceScopeServiceTest(
 
         // then: 회차가 있는지 알 수 없도록 회차 확인보다 권한 검사가 먼저다
         assertErrorCode(ErrorCode.FORBIDDEN) {
-            eventService.delete(viewer.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+            eventService.delete(viewer.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         }
         assertErrorCode(ErrorCode.FORBIDDEN) {
-            eventService.delete(viewer.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-24T08:00"))
+            eventService.delete(viewer.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-24T08:00"))
         }
         assertErrorCode(ErrorCode.FORBIDDEN) {
             eventService.update(

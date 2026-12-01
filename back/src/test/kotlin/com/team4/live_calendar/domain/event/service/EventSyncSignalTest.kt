@@ -8,6 +8,7 @@ import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.dto.RecurrenceScope
+import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.websocket.CalendarChangedEvent
@@ -34,8 +35,12 @@ import kotlin.test.assertNull
 @RecordApplicationEvents
 class EventSyncSignalTest(
     @Autowired private val eventService: EventService,
+    @Autowired private val eventRepository: EventRepository,
     @Autowired private val em: EntityManager,
 ) {
+
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
 
     // 생성자 주입은 안 된다 (테스트 인스턴스를 만든 뒤에 등록된다)
     @Autowired
@@ -207,7 +212,7 @@ class EventSyncSignalTest(
         events.clear()
 
         // when
-        eventService.delete(owner.id!!, event.id)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id))
 
         // then
         val signal = singleSignal()
@@ -223,7 +228,7 @@ class EventSyncSignalTest(
         events.clear()
 
         // when
-        eventService.delete(owner.id!!, event.id)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id))
 
         // then
         val signal = singleSignal()
@@ -247,7 +252,7 @@ class EventSyncSignalTest(
             events.clear()
 
             // when
-            eventService.delete(owner.id!!, event.id, scopeAndOccurrence.first, scopeAndOccurrence.second)
+            eventService.delete(owner.id!!, event.id, versionOf(event.id), scopeAndOccurrence.first, scopeAndOccurrence.second)
 
             // then
             val signals = signals()
@@ -271,7 +276,7 @@ class EventSyncSignalTest(
         assertThrows<BusinessException> {
             eventService.update(stranger.id!!, event.id, timedUpdate("2026-11-18T16:00", "2026-11-18T17:00", rrule = null))
         }
-        assertThrows<BusinessException> { eventService.delete(stranger.id!!, event.id) }
+        assertThrows<BusinessException> { eventService.delete(stranger.id!!, event.id, versionOf(event.id)) }
         assertThrows<BusinessException> { eventService.create(owner.id!!, timedCreate(calendarId = Long.MAX_VALUE)) }
 
         // then

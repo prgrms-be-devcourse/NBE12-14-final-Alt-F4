@@ -59,6 +59,9 @@ class EventLockTest(
     @Autowired transactionManager: PlatformTransactionManager,
 ) {
 
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
+
     private val transactionTemplate = TransactionTemplate(transactionManager)
     private val log = LoggerFactory.getLogger(javaClass)
     private lateinit var pool: ExecutorService
@@ -211,14 +214,33 @@ class EventLockTest(
     }
 
     @Test
-    fun `같은 회차를 동시에 고치고 지우면 둘 다 성공하고 예외는 DELETED 한 줄이다`() {
+    fun `같은 회차를 같은 version으로 동시에 고치고 지우면 뒤 삭제는 409이고 고친 회차가 남는다`() {
         // given
         val event = createWeekly()
 
-        // when
+        // when: 둘 다 창을 열 때 받은 version(0)을 보낸다
         val (first, second) = race(
-            { updateThis(event, version = 0) },
-            { eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00")) },
+            { updateThis(event, version = event.version) },
+            { eventService.delete(owner.id!!, event.id, event.version, RecurrenceScope.THIS, kst("2026-11-23T08:00")) },
+        )
+
+        // then: 요청2는 잠금 뒤 요청1이 올린 version을 보고 409 (중복 키 500 없음)
+        assertTrue(first.isSuccess, "요청1 실패: ${first.cause()}")
+        assertEquals(ErrorCode.EVENT_VERSION_CONFLICT, (second.cause() as? BusinessException)?.errorCode, "요청2 결과: ${second.cause()}")
+        val exceptions = eventExceptionRepository.findAll().filter { it.event.id == event.id }
+        assertEquals(listOf(EventExceptionType.MODIFIED), exceptions.map { it.type })
+        assertEquals(1, eventRepository.findById(event.id).get().version)
+    }
+
+    @Test
+    fun `같은 회차를 고치는 사이 고친 뒤 version으로 지우면 고친 회차를 DELETED로 바꾼다`() {
+        // given
+        val event = createWeekly()
+
+        // when: 삭제는 수정이 끝난 뒤의 version(1)을 보낸다 (수정 응답을 받고 바로 지운 경우)
+        val (first, second) = race(
+            { updateThis(event, version = event.version) },
+            { eventService.delete(owner.id!!, event.id, event.version + 1, RecurrenceScope.THIS, kst("2026-11-23T08:00")) },
         )
 
         // then: 요청2는 잠금 뒤 요청1이 만든 예외를 보고 DELETED로 바꾼다 (중복 키 500 없음)
@@ -332,7 +354,7 @@ class EventLockTest(
     // ===== 휴지통 =====
 
     // 일정을 휴지통에 넣는다 (커밋됨)
-    private fun trashedSingle(): EventResponse = createSingle().also { eventService.delete(owner.id!!, it.id) }
+    private fun trashedSingle(): EventResponse = createSingle().also { eventService.delete(owner.id!!, it.id, versionOf(it.id)) }
 
     @Test
     fun `복원 중에 영구 삭제하면 영구 삭제는 404이고 일정은 복원된다`() {
@@ -375,7 +397,7 @@ class EventLockTest(
 
         // when
         val (first, second) = race(
-            { eventService.delete(owner.id!!, event.id) },
+            { eventService.delete(owner.id!!, event.id, versionOf(event.id)) },
             { eventService.update(owner.id!!, event.id, request("요청2의 제목", "2026-11-18T14:00", "2026-11-18T16:00", version = 0, rrule = null)) },
         )
 
@@ -393,7 +415,7 @@ class EventLockTest(
     private fun <T> raceCalendarDeleteWithPurge(purge: (cutoff: Instant, ids: List<Long>) -> T): Triple<Result<Unit>, Result<T>, List<Long>> {
         val first = createSingle()
         eventService.hide(owner.id!!, first.id)
-        eventService.delete(owner.id!!, first.id)
+        eventService.delete(owner.id!!, first.id, versionOf(first.id))
         val second = trashedSingle()
         assertEquals(2, jdbcTemplate.update("update events set deleted_at = deleted_at - interval 31 day where id in (?, ?)", first.id, second.id))
         val cutoff = Instant.now().minus(EventService.TRASH_RETENTION)
@@ -454,7 +476,7 @@ class EventLockTest(
 
     // 11/23 회차를 이 일정만 삭제해 휴지통에 넣은 반복 일정
     private fun weeklyWithTrashedOccurrence(): EventResponse = createWeekly().also {
-        eventService.delete(owner.id!!, it.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, it.id, versionOf(it.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
     }
 
     private fun occurrenceException(eventId: Long) =
@@ -521,7 +543,7 @@ class EventLockTest(
 
         // when
         val (first, second) = race(
-            { eventService.delete(owner.id!!, event.id, RecurrenceScope.ALL) },
+            { eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.ALL) },
             { eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00")) },
         )
 

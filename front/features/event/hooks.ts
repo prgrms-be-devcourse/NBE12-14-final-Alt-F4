@@ -97,7 +97,7 @@ export function useDeleteEvent() {
     mutationFn: deleteEvent,
     onSuccess: invalidate,
     onError: (error) => {
-      if (isGoneError(error)) void invalidate();
+      if (isGoneError(error) || isConflictError(error)) void invalidate();
     },
   });
 }
