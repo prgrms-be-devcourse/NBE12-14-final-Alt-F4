@@ -192,6 +192,7 @@ function EditEventDialog({
           scope={scope}
           calendars={calendars}
           countBlocked={countBlocked}
+          firstOccurrence={firstOccurrence}
           pending={mutation.isPending}
           error={mutation.error}
           onResetError={mutation.reset}
@@ -211,6 +212,7 @@ function EditEventForm({
   scope,
   calendars,
   countBlocked,
+  firstOccurrence,
   pending,
   error,
   onResetError,
@@ -222,6 +224,7 @@ function EditEventForm({
   scope?: RecurrenceScope;
   calendars: CalendarSummary[];
   countBlocked: boolean;
+  firstOccurrence: boolean;
   pending: boolean;
   error: unknown;
   onResetError: () => void;
@@ -231,8 +234,13 @@ function EditEventForm({
 }) {
   const [opened] = useState(source);
   const [initial] = useState(() => eventToValues(opened));
-  // "모든 일정"에서 일정 값이 바뀌면 서버가 예외 회차를 지운다 → 저장 전에 묻는다
+  // 첫 회차인지도 연 순간 값으로 고정한다 (실시간 신호로 시리즈가 다시 조회돼도 확인 창 조건이 바뀌지 않게)
+  const [first] = useState(firstOccurrence);
+  // 저장 전에 묻는다: 서버가 따로 바꾸거나 지운 회차를 원래대로 돌린다
+  // - 모든 일정(첫 회차의 이후 포함): 일정 값이 바뀌면 예외를 모두 지운다
+  // - 이 일정과 이후(첫 회차 아님): 글자만 바꿔도 고른 회차부터의 예외를 지운다 (프론트는 뒤쪽 예외 유무를 모른다)
   const [confirmBody, setConfirmBody] = useState<EventUpdateBody | null>(null);
+  const following = scope === "THIS_AND_FOLLOWING";
 
   return (
     <>
@@ -247,7 +255,8 @@ function EditEventForm({
         pending={pending}
         error={error}
         onSubmit={(body, _calendarId, changed) => {
-          if (scope === "ALL" && opened.rrule !== null && changed) setConfirmBody(body);
+          const ask = opened.rrule !== null && ((scope === "ALL" && changed) || (following && (!first || changed)));
+          if (ask) setConfirmBody(body);
           else onSave(body, opened.version);
         }}
         onCancel={onCancel}
@@ -255,8 +264,12 @@ function EditEventForm({
       />
       {confirmBody && (
         <ConfirmDialog
-          title="모든 일정 수정"
-          message="일정 시간이나 반복을 바꾸면, 이 일정만 바꾸거나 지운 회차가 원래대로 돌아가요. 저장할까요?"
+          title={following ? "이 일정과 이후 수정" : "모든 일정 수정"}
+          message={
+            following
+              ? "이 일정과 이후를 수정하면, 이후에 따로 바꾸거나 지운 회차가 원래대로 돌아가요. 저장할까요?"
+              : "일정 시간이나 반복을 바꾸면, 이 일정만 바꾸거나 지운 회차가 원래대로 돌아가요. 저장할까요?"
+          }
           confirmLabel="저장"
           pending={pending}
           error={error ? errorMessage(error) : null}
