@@ -5,6 +5,7 @@
 
 ### 그룹 생성 (201) - 순서(displayOrder)는 내 그룹 중 가장 뒤
 POST {{baseUrl}}/api/v1/groups
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -18,6 +19,7 @@ Content-Type: application/json
 
 ### 그룹 이름이 비어 있음 (400 INVALID_INPUT) - 앞뒤 공백만 있어도, 100자를 넘어도 400
 POST {{baseUrl}}/api/v1/groups
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -40,6 +42,7 @@ Content-Type: application/json
 
 ### 그룹에 캘린더 넣기 (201) - 캘린더 든 그룹 삭제를 확인하려고 만듭니다
 POST {{baseUrl}}/api/v1/calendars
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 

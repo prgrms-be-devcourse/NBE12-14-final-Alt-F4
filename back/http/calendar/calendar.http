@@ -6,6 +6,7 @@
 
 ### 그룹 없이 캘린더 생성 (201) - 그룹이 하나도 없으면 "내 캘린더" 그룹이 생기고, 있으면 내 첫 그룹에 들어갑니다
 POST {{baseUrl}}/api/v1/calendars
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -22,6 +23,7 @@ Content-Type: application/json
 
 ### 잘못된 시간대 (400 INVALID_INPUT) - 이름이 비었거나 100자를 넘어도 400
 POST {{baseUrl}}/api/v1/calendars
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -46,6 +48,7 @@ Content-Type: application/json
 
 ### 옮길 그룹 만들기 (201)
 POST {{baseUrl}}/api/v1/groups
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
