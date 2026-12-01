@@ -202,7 +202,7 @@ class RoomLeaveDeleteControllerTest(
     fun `나가도 내가 보낸 채팅은 남는다`() {
         // given
         val member = requireNotNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
-        roomMessageRepository.save(RoomMessage.create(member, "안녕하세요"))
+        roomMessageRepository.save(RoomMessage.create(member, "안녕하세요", "client-1"))
 
         // when
         leave(guest)

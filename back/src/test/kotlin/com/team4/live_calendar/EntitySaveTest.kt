@@ -79,7 +79,7 @@ class EntitySaveTest(
         val member = save(RoomMember.create(room, user))
         save(RoomInvitation.create(room, user, guest))
         save(RoomInviteLink.create(room, user, hash))
-        save(RoomMessage.create(member, "언제 괜찮으세요?"))
+        save(RoomMessage.create(member, "언제 괜찮으세요?", "client-1"))
         save(RoomSharedEvent.create(member, event))
         em.flush()
         em.clear()

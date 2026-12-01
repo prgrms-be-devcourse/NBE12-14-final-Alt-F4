@@ -114,8 +114,9 @@ export function fetchMessages({ roomId, before }: { roomId: string; before?: num
 }
 
 // 1~1000자. 방 주소를 구독한 참여자 모두에게 CHAT_MESSAGE로도 간다 (나에게도)
-export function sendMessage({ roomId, content }: { roomId: string; content: string }) {
-  return roomApi<RoomMessage>(roomId, `/messages`, { method: "POST", body: { content } });
+// clientMessageId: 메시지마다 만든 id. 실패 뒤 같은 id로 다시 보내면 서버가 한 번만 저장한다
+export function sendMessage({ roomId, content, clientMessageId }: { roomId: string; content: string; clientMessageId: string }) {
+  return roomApi<RoomMessage>(roomId, `/messages`, { method: "POST", body: { content, clientMessageId } });
 }
 
 export function leaveRoom(roomId: string) {

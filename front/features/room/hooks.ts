@@ -272,12 +272,17 @@ function addMessage(queryClient: QueryClient, roomId: string, message: RoomMessa
   });
 }
 
-// 보내는 동안 isPending으로 전송 버튼을 막는다 (연타하면 두 개 저장된다)
+// 보내는 동안 isPending으로 전송 버튼을 막는다
+// 같은 내용을 다시 보내면(실패 뒤 재전송) 같은 clientMessageId라 서버가 한 번만 저장한다. 성공하면 새 id를 쓴다
 export function useSendMessage(roomId: string) {
   const queryClient = useQueryClient();
+  const messageId = useIdempotencyKey();
   return useMutation({
-    mutationFn: (content: string) => sendMessage({ roomId, content }),
-    onSuccess: (message) => addMessage(queryClient, roomId, message),
+    mutationFn: (content: string) => sendMessage({ roomId, content, clientMessageId: messageId.take(content) }),
+    onSuccess: (message) => {
+      messageId.reset();
+      addMessage(queryClient, roomId, message);
+    },
   });
 }
 

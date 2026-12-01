@@ -29,6 +29,7 @@ import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.UUID
 import kotlin.test.assertEquals
 
 @SpringBootTest
@@ -82,11 +83,11 @@ class RoomMessageControllerTest(
     private fun loginAs(user: User) =
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
-    private fun send(by: User, text: String) =
+    private fun send(by: User, text: String, clientMessageId: String = UUID.randomUUID().toString()) =
         mockMvc.post("/api/v1/rooms/${room.id}/messages") {
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"content": "$text"}"""
+            content = """{"content": "$text", "clientMessageId": "$clientMessageId"}"""
         }
 
     private fun messages(user: User, before: Long? = null) =
@@ -96,7 +97,7 @@ class RoomMessageControllerTest(
         }
 
     private fun saveMessage(by: User, content: String): Long =
-        roomMessageService.send(requireNotNull(by.id), room.id, RoomMessageRequest(content)).id
+        roomMessageService.send(requireNotNull(by.id), room.id, RoomMessageRequest(content, UUID.randomUUID().toString())).id
 
     @Test
     fun `참여자가 보내면 보낸 사람 태그와 닉네임이 담긴 메시지가 저장된다`() {
