@@ -76,9 +76,11 @@ class CategoryService(
     // 내 이용 관계 줄을 잠가 같은 사람의 동시 요청을 차례로 처리한다
     // READ_COMMITTED: 잠금을 얻은 뒤의 조회가 앞 요청이 방금 저장한 줄을 보도록 (MySQL 기본 REPEATABLE READ면 못 봐서 중복 저장)
     // 다른 트랜잭션 안에서 부르지 않는다 (격리 수준이 무시된다)
+    // 캘린더 줄 S → 내 이용 관계 X → 숨김 줄 순서로 잠근다 (lockCalendarOf)
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun hide(userId: Long, categoryId: Long) {
         val category = findCategory(categoryId)
+        lockCalendarOf(category)
         val subscribe = subscribeRepository.findForUpdate(userId, requireNotNull(category.calendar.id))
             ?: throw BusinessException(ErrorCode.FORBIDDEN)
         // 내 화면만 바뀌므로 캘린더 신호가 아니라 내 다른 기기에만 알린다 (이미 숨겼어도 한 번)
@@ -98,6 +100,7 @@ class CategoryService(
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun show(userId: Long, categoryId: Long) {
         val category = findCategory(categoryId)
+        lockCalendarOf(category)
         val subscribe = subscribeRepository.findForUpdate(userId, requireNotNull(category.calendar.id))
             ?: throw BusinessException(ErrorCode.FORBIDDEN)
         eventPublisher.publishEvent(DisplayChangedEvent(userId))
@@ -107,6 +110,15 @@ class CategoryService(
     // 카테고리가 바뀌면 그 캘린더 화면이 그룹 목록과 일정을 다시 불러온다 (지우면 일정의 카테고리가 비므로)
     private fun publishCategoriesChanged(calendarId: Long) {
         eventPublisher.publishEvent(CalendarChangedEvent(SyncType.CATEGORIES_CHANGED, calendarId))
+    }
+
+    // 캘린더 삭제(캘린더 X → 이용 관계 X → 숨김 줄)와 같은 순서가 되도록 이용 관계 잠금보다 먼저 캘린더 줄을 S로 잠근다
+    // 숨김 줄 INSERT가 FK로 캘린더 줄 S를 걸어, 이용 관계를 먼저 잡으면 캘린더 삭제와 순환이 생긴다
+    // 카테고리 조회는 일반 조회라 잠금이 없어 먼저 해도 순서에 영향이 없다 (READ_COMMITTED라 문장마다 최신 값을 읽는다)
+    // 기다리는 사이 캘린더가 지워졌으면 404
+    private fun lockCalendarOf(category: EventCategory) {
+        calendarRepository.lockForShare(requireNotNull(category.calendar.id))
+            ?: throw BusinessException(ErrorCode.CATEGORY_NOT_FOUND)
     }
 
     // 없는 카테고리는 404

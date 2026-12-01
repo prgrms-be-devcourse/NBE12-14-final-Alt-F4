@@ -2,7 +2,9 @@ package com.team4.live_calendar.domain.room.repository
 
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 
@@ -38,6 +40,11 @@ interface RoomSharedEventRepository : JpaRepository<RoomSharedEvent, Long> {
 
     // 이 일정의 조율방 공유 (이 일정과 이후 수정에서 새 일정으로 복사)
     fun findAllByEventId(eventId: Long): List<RoomSharedEvent>
+
+    // 위와 같지만 잠금 조회(for share)로 최신 커밋 값을 읽는다 ("이후" 수정의 복사용, EventOptionRepository.findHiddenByEventIdForShare와 같은 이유)
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select s from RoomSharedEvent s where s.event.id = :eventId")
+    fun findAllByEventIdForShare(eventId: Long): List<RoomSharedEvent>
 
     // 캘린더 삭제: 이 캘린더 일정의 조율방 공유 (다른 사람의 방에 공유한 것도 포함)
     @Modifying

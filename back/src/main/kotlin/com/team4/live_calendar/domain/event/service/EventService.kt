@@ -98,8 +98,10 @@ class EventService(
     // 내 이용 관계 줄을 잠가 같은 사람의 동시 요청을 차례로 처리한다
     // READ_COMMITTED: 잠금을 얻은 뒤의 조회가 앞 요청이 방금 저장한 줄을 보도록 (MySQL 기본 REPEATABLE READ면 못 봐서 중복 저장)
     // 다른 트랜잭션 안에서 부르지 않는다 (격리 수준이 무시된다)
+    // 캘린더 줄 S → 내 이용 관계 X → 숨김 줄 순서로 잠근다 (캘린더 삭제와 같은 순서, lockCalendarOf)
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun hide(userId: Long, eventId: Long) {
+        lockCalendarOf(eventId)
         val event = findEvent(eventId)
         val subscribe = subscribeRepository.findForUpdate(userId, event.calendar.idOrThrow())
             ?: throw BusinessException(ErrorCode.FORBIDDEN)
@@ -116,8 +118,10 @@ class EventService(
     // 숨긴 일정을 다시 보이게 한다: 내 줄만 지운다 (다른 사람의 숨김은 그대로). 숨긴 적 없어도 그대로
     // 벌크 delete라 잠금이 없어도 결과는 맞지만, 숨김과 같은 차례로 처리되도록 같은 모양으로 둔다
     // 다른 트랜잭션 안에서 부르지 않는다 (격리 수준이 무시된다)
+    // 잠금 순서는 숨기기와 같다 (숨김 줄 DELETE가 캘린더 삭제의 숨김 줄 삭제와 엇갈리지 않게)
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun show(userId: Long, eventId: Long) {
+        lockCalendarOf(eventId)
         val event = findEvent(eventId)
         val subscribe = subscribeRepository.findForUpdate(userId, event.calendar.idOrThrow())
             ?: throw BusinessException(ErrorCode.FORBIDDEN)
@@ -237,7 +241,8 @@ class EventService(
         authorize: (Event) -> Unit,
     ): EventResponse = updateInternal(userId, eventId, request, scope = null, occurrenceStart = null, authorize)
 
-    // authorize는 잠금 조회 다음에 실행된다 (잠금이 트랜잭션의 첫 조회여야 한다)
+    // authorize는 잠금 조회 다음에 실행된다
+    // 캘린더 줄 S → 일정 줄 X 순서로 잠근다 ("이후" 수정의 새 일정·숨김 줄 INSERT가 캘린더 줄 S를 걸어서, 캘린더 삭제와 순서를 맞춘다)
     private fun updateInternal(
         userId: Long,
         eventId: Long,
@@ -246,6 +251,7 @@ class EventService(
         occurrenceStart: OffsetDateTime?,
         authorize: (Event) -> Unit,
     ): EventResponse {
+        lockCalendarOf(eventId)
         val event = findEventForUpdate(eventId)
         authorize(event)
         checkVersion(event, requireNotNull(request.version))
@@ -615,13 +621,15 @@ class EventService(
     }
 
     // 원래 일정을 숨긴 설정과 조율방 공유를 새 일정에도 둔다 (사용자에게는 같은 일정의 시간 변경)
+    // 잠금 조회로 읽는다: 수정의 읽기 기준은 잠금을 기다리기 전에 정해져서, 일반 조회면 그사이 커밋된 숨김·공유를 놓치고
+    // 구독 취소로 지워진 숨김을 복사하다 FK 오류(500)가 난다. 잠금 조회는 최신 커밋 값을 읽는다
     private fun copyHiddenAndShares(from: Event, to: Event) {
         val fromId = requireNotNull(from.id)
         eventOptionRepository.saveAll(
-            eventOptionRepository.findHiddenByEventId(fromId).map { EventOption.create(it.subscribe, to, it.calendar, isVisible = false) },
+            eventOptionRepository.findHiddenByEventIdForShare(fromId).map { EventOption.create(it.subscribe, to, it.calendar, isVisible = false) },
         )
         roomSharedEventRepository.saveAll(
-            roomSharedEventRepository.findAllByEventId(fromId).map { RoomSharedEvent.create(it.member, to, it.displayMode) },
+            roomSharedEventRepository.findAllByEventIdForShare(fromId).map { RoomSharedEvent.create(it.member, to, it.displayMode) },
         )
     }
 
@@ -700,9 +708,23 @@ class EventService(
     // 수정·삭제할 일정을 잠가 읽는다 (같은 일정의 동시 요청을 차례로 처리). 휴지통 일정은 없는 것으로 본다
     // 트랜잭션의 첫 조회여야 한다. InnoDB REPEATABLE READ는 첫 일반 조회 때 읽기 기준을 정해서, 그 뒤에 잠그면 앞 요청이 넣은 줄을 못 본다
     // 일반 조회로 이미 읽은 일정은 잠금 조회도 그 옛 값을 그대로 돌려준다 (Hibernate). 그래서 findEvent 뒤에 부르면 안 된다
+    // 예외: 수정(updateInternal)은 lockCalendarOf의 일반 조회(캘린더 id만, 엔티티 아님)가 먼저라 읽기 기준이 잠금 대기 전에 정해진다
+    //   일정 칸은 이 잠금 조회가 최신 값을 읽고 version 검사가 막는다. 복사할 숨김·공유는 잠금 조회로 최신 값을 읽는다 (copyHiddenAndShares)
+    //   나머지 잠금 뒤 일반 조회(authorize의 이용 관계·조율방 참여자, findCategoryIn)는 잠금 전 시점을 본다
+    //   기다리는 사이 빠진 권한은 옛 값대로 판단될 수 있다 (드물어서 허용. 카테고리 삭제는 일정 version을 올려 409로 먼저 막힌다)
     // 읽기 전용 트랜잭션에서 부르면 MySQL 1792 오류. update·delete의 메서드 @Transactional을 유지한다
     private fun findEventForUpdate(eventId: Long): Event =
         eventRepository.findForUpdate(eventId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+
+    // 캘린더 줄을 S로 잠근다. 캘린더 삭제(캘린더 X → 일정 X)와 같은 순서가 되도록 일정 잠금·숨김 줄보다 먼저 부른다
+    // 수정·숨기기·보이기만 부른다. 새 일정·숨김 줄 INSERT가 FK로 캘린더 줄 S를 걸어, 일정 줄을 먼저 잡으면 캘린더 삭제와 순환이 생긴다
+    // 휴지통 이동·복원·영구 삭제·자동 정리는 캘린더 줄을 거는 FK INSERT가 없어 순환이 없으므로 부르지 않는다
+    // (복원·영구 삭제에 넣으면 영구 삭제 뒤 복원이 성공해 회차가 되살아나는 등 결과가 바뀐다)
+    // 일정이 없으면 404. 캘린더가 그사이 지워졌으면 뒤의 일정 조회가 404를 낸다
+    private fun lockCalendarOf(eventId: Long) {
+        val calendarId = eventRepository.findCalendarIdById(eventId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+        calendarRepository.lockForShare(calendarId)
+    }
 
     // 복원·영구 삭제할 휴지통 일정을 잠가 읽는다 (만료 전만). 트랜잭션의 첫 조회여야 한다 (findEventForUpdate와 같은 규칙)
     private fun findTrashedForUpdate(eventId: Long): Event =
