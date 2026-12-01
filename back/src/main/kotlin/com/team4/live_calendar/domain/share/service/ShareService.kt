@@ -131,6 +131,14 @@ class ShareService(
                 },
             )
         }
+        request.tags?.let { requestedTags ->
+            val tagNames = requestedTags.map(String::trim)
+            if (tagNames.any { it.isEmpty() || it.length > MAX_TAG_NAME_LENGTH }) {
+                throw BusinessException(ErrorCode.INVALID_INPUT)
+            }
+            shareTagConnectionRepository.replaceAllByShareId(shareId)
+            saveTagConnections(share, tagNames)
+        }
         if (image != null) {
             val previousObjectKey = share.imageObjectKey
             val newObjectKey = shareImageStorage.upload(shareId, image)
@@ -138,16 +146,6 @@ class ShareService(
             registerImageCompensation(newObjectKey)
             previousObjectKey?.takeIf { it != newObjectKey }?.let(::deleteImageAfterCommit)
         }
-    }
-
-    @Transactional
-    fun replaceImage(userId: Long, shareId: Long, image: MultipartFile) {
-        val share = findOwnedShare(userId, shareId)
-        val previousObjectKey = share.imageObjectKey
-        val newObjectKey = shareImageStorage.upload(shareId, image)
-        share.assignImageObjectKey(newObjectKey)
-        registerImageCompensation(newObjectKey)
-        previousObjectKey?.takeIf { it != newObjectKey }?.let(::deleteImageAfterCommit)
     }
 
     @Transactional
@@ -251,6 +249,7 @@ class ShareService(
                 publicIds = publicIds,
                 imageUrl = share.imageObjectKey?.let(shareImageStorage::presignedGetUrl),
                 connections = shareCalendarConnectionRepository.findAllWithCalendarByShareId(requireNotNull(share.id)),
+                tags = shareTagConnectionRepository.findAllWithTagByShareId(requireNotNull(share.id)).map { it.tag.name },
             )
         }
     }

@@ -11,6 +11,7 @@ data class MyShareResponse(
     val imageUrl: String?,
     val isPublic: Boolean,
     val calendars: List<SharedCalendar>,
+    val tags: List<String>,
 ) {
     data class SharedCalendar(val calendarId: Long, val name: String)
 
@@ -20,6 +21,7 @@ data class MyShareResponse(
             publicIds: PublicIds,
             imageUrl: String?,
             connections: List<ShareCalendarConnection>,
+            tags: List<String>,
         ): MyShareResponse =
             MyShareResponse(
                 shareId = publicIds.share.encode(requireNotNull(share.id)),
@@ -33,6 +35,7 @@ data class MyShareResponse(
                         name = connection.calendar.name,
                     )
                 },
+                tags = tags,
             )
     }
 }

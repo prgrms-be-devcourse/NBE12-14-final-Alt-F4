@@ -26,12 +26,6 @@ export function updateShare(shareId: string, body: ShareUpdateRequest, image?: F
   return api<void>(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: "PATCH", body: formData });
 }
 
-export function replaceShareImage(shareId: string, image: File) {
-  const formData = new FormData();
-  formData.append("image", image);
-  return api<void>(`/api/v1/shares/${encodeURIComponent(shareId)}/image`, { method: "PUT", body: formData });
-}
-
 export function deleteShareImage(shareId: string) {
   return api<void>(`/api/v1/shares/${encodeURIComponent(shareId)}/image`, { method: "DELETE" });
 }

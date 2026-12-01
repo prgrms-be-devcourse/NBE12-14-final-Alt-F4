@@ -18,6 +18,7 @@ import { deleteShare, deleteShareImage, updateShare } from "../api";
 import { useMyShares } from "../hooks";
 import type { MyShare, ShareUpdateRequest } from "../types";
 import { ShareCreateSection } from "./ShareCreateSection";
+import { ShareTagField } from "./ShareTagField";
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -241,6 +242,7 @@ function ShareEditor({
           title,
           content,
           isPublic: form.get("isPublic") === "on",
+          tags: form.getAll("tags").map(String),
           ...(ownedCalendars.length ? { calendarIds } : {}),
         }, image);
       }}
@@ -277,6 +279,7 @@ function ShareEditor({
           <p className="text-xs text-muted">수정할 수 있는 내 캘린더가 없어요. 캘린더 연결은 현재 설정대로 유지됩니다.</p>
         )}
       </fieldset>
+      <ShareTagField initialTags={share.tags} />
       <label className="flex flex-col gap-1 text-[13px] font-medium text-zinc-700">
         대표 이미지 변경 (선택)
         <input

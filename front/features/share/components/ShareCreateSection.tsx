@@ -12,6 +12,7 @@ import { CheckboxField, ErrorText, TextareaField } from "@/shared/ui/fields";
 import { CopyButton } from "@/shared/ui/CopyButton";
 import { TextField } from "@/shared/ui/TextField";
 import { createShare } from "../api";
+import { ShareTagField } from "./ShareTagField";
 
 type Props = { calendarId: number; ownedCalendars: CalendarSummary[]; onCreated?: () => void; compact?: boolean };
 
@@ -25,6 +26,7 @@ export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, comp
   const [errors, setErrors] = useState<FormErrors>({});
   const [created, setCreated] = useState<{ shareId: string; isPublic: boolean } | null>(null);
   const [imageName, setImageName] = useState("");
+  const [tagFieldKey, setTagFieldKey] = useState(0);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,6 +56,7 @@ export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, comp
           content: String(form.get("content") ?? "").trim() || null,
           calendarIds,
           isPublic,
+          tags: form.getAll("tags").map(String),
         },
         image,
       },
@@ -63,6 +66,7 @@ export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, comp
           formElement.reset();
           setImageName("");
           setErrors({});
+          setTagFieldKey((key) => key + 1);
           setCreated({ shareId, isPublic });
           onCreated?.();
         },
@@ -97,6 +101,7 @@ export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, comp
           ))}
           <ErrorText id="share-calendars-error" error={calendarIdsError} />
         </fieldset>
+        <ShareTagField key={tagFieldKey} />
         <label className="flex flex-col gap-1 text-[13px] font-medium text-zinc-700">
           대표 이미지 (선택)
           <input

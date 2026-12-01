@@ -8,6 +8,7 @@ export type ShareCreateRequest = {
   content: string | null;
   calendarIds: number[]; // 1개 이상, 모두 내가 OWNER
   isPublic: boolean;
+  tags: string[];
 };
 
 export type ShareCreateResponse = { shareId: string };
@@ -17,6 +18,7 @@ export type ShareUpdateRequest = {
   content: string | null;
   isPublic: boolean;
   calendarIds?: number[];
+  tags?: string[];
 };
 
 // GET /api/v1/shares?keyword=: 공개 공유 목록 (제목·설명에서 찾는다)
@@ -26,6 +28,7 @@ export type ShareSummary = { shareId: string; title: string; content: string | n
 export type MyShare = ShareSummary & {
   isPublic: boolean;
   calendars: Array<{ calendarId: number; name: string }>;
+  tags: string[];
 };
 
 // GET /api/v1/shares/{shareId}

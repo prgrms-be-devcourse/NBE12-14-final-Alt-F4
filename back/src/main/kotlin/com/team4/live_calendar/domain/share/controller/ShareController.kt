@@ -25,7 +25,6 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -86,18 +85,6 @@ class ShareController(
         val shareId = publicIds.share.decode(shareCode)
             ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
         shareService.update(userId, shareId, request, image)
-    }
-
-    @PutMapping("/{shareId}/image")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun replaceImage(
-        @CurrentUserId userId: Long,
-        @PathVariable("shareId") shareCode: String,
-        @RequestPart("image") image: MultipartFile,
-    ) {
-        val shareId = publicIds.share.decode(shareCode)
-            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
-        shareService.replaceImage(userId, shareId, image)
     }
 
     @DeleteMapping("/{shareId}/image")
