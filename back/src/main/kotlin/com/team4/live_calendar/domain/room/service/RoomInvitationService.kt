@@ -12,6 +12,8 @@ import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
+import org.hibernate.exception.ConstraintViolationException
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -26,6 +28,7 @@ class RoomInvitationService(
     private val roomAccess: RoomAccess,
     private val publicIds: PublicIds,
     private val roomMembership: RoomMembership,
+    private val roomLocks: RoomLocks,
 ) {
 
     @Transactional
@@ -33,10 +36,10 @@ class RoomInvitationService(
     fun invite(userId: Long, roomId: String, request: RoomInvitationCreateRequest): RoomInvitationResponse {
         val room = roomAccess.ownedRoom(roomId, userId)
         val roomPk = requireNotNull(room.id)
-        // 못 읽는 태그도 없는 회원과 같은 404
+        // 못 읽는 태그, 탈퇴한 회원도 없는 회원과 같은 404
         val inviteeId = publicIds.user.decode(request.inviteeTag)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
-        val invitee = userRepository.findByIdOrNull(inviteeId)
+        val invitee = userRepository.findByIdAndDeletedAtIsNull(inviteeId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
 
         // 나갔던 회원은 현재 참여자가 아니므로 다시 초대할 수 있다
@@ -52,7 +55,13 @@ class RoomInvitationService(
             throw BusinessException(ErrorCode.DUPLICATE_INVITATION)
         }
 
-        val invitation = roomInvitationRepository.save(RoomInvitation.create(room, room.owner, invitee))
+        // 위 확인과 저장 사이에 같은 초대가 동시에 들어오면 대기 초대 UNIQUE(V14)가 막는다
+        val invitation = try {
+            roomInvitationRepository.saveAndFlush(RoomInvitation.create(room, room.owner, invitee))
+        } catch (e: DataIntegrityViolationException) {
+            if (e.violatesConstraint(PENDING_UNIQUE)) throw BusinessException(ErrorCode.DUPLICATE_INVITATION)
+            throw e
+        }
         return RoomInvitationResponse.from(invitation, publicIds)
     }
 
@@ -62,12 +71,14 @@ class RoomInvitationService(
 
     @Transactional
     fun accept(userId: Long, invitationId: Long, request: RoomJoinRequest): RoomJoinResponse {
-        val invitation = roomInvitationRepository.findByIdOrNull(invitationId)
+        // 초대 → 방 줄 순서로 잠그고 나서 삭제 여부를 본다 (링크 수락과 같은 순서, 방 삭제와 겹치면 차례로)
+        val invitation = roomInvitationRepository.findForUpdate(invitationId)
         // 남에게 온 초대도 "없는 초대"로 답한다 (초대 ID를 바꿔 가며 남의 초대를 확인하지 못하게)
-        if (invitation == null || invitation.invitee.id != userId || invitation.room.deletedAt != null) {
+        if (invitation == null || invitation.invitee.id != userId) {
             throw BusinessException(ErrorCode.INVITATION_NOT_FOUND)
         }
-        val room = invitation.room
+        val room = roomLocks.lockActive(requireNotNull(invitation.room.id))
+            ?: throw BusinessException(ErrorCode.INVITATION_NOT_FOUND)
         val roomCode = publicIds.room.encode(requireNotNull(room.id))
         val group = roomMembership.myGroup(userId, request.groupId)
 
@@ -86,6 +97,15 @@ class RoomInvitationService(
 
         roomMembership.join(room, invitation.invitee, group)
         return RoomJoinResponse(roomCode)
+    }
+
+    private fun DataIntegrityViolationException.violatesConstraint(constraintName: String): Boolean =
+        generateSequence<Throwable>(this) { it.cause }
+            .filterIsInstance<ConstraintViolationException>()
+            .any { it.constraintName?.substringAfterLast('.') == constraintName }
+
+    companion object {
+        private const val PENDING_UNIQUE = "uk_room_invitations_pending"
     }
 
 }

@@ -6,9 +6,14 @@ import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
 import com.team4.live_calendar.domain.room.dto.RoomDetailResponse
+import com.team4.live_calendar.domain.room.dto.RoomMessageRequest
+import com.team4.live_calendar.domain.room.realtime.RoomSignalListener
+import com.team4.live_calendar.domain.room.realtime.RoomSignalType
 import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
+import com.team4.live_calendar.domain.room.repository.RoomMessageRepository
 import com.team4.live_calendar.domain.room.repository.SchedulingRoomRepository
 import com.team4.live_calendar.domain.room.service.RoomMembership
+import com.team4.live_calendar.domain.room.service.RoomMessageService
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.publicid.PublicIds
@@ -16,17 +21,20 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.data.domain.PageRequest
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.test.assertEquals
 
-// 조율방 나가기·삭제 신호가 실제 STOMP 연결에 도착하는지 본다 (서비스를 테스트 트랜잭션 없이 불러 커밋된다)
+// 조율방 신호·채팅이 실제 STOMP 연결에 도착하는지 본다 (서비스를 테스트 트랜잭션 없이 불러 커밋된다)
 class RoomSyncStompTest : StompTestSupport() {
 
     @Autowired private lateinit var roomService: RoomService
     @Autowired private lateinit var roomMembership: RoomMembership
+    @Autowired private lateinit var roomMessageService: RoomMessageService
+    @Autowired private lateinit var roomMessageRepository: RoomMessageRepository
     @Autowired private lateinit var publicIds: PublicIds
     @Autowired private lateinit var transactionTemplate: TransactionTemplate
     @Autowired private lateinit var schedulingRoomRepository: SchedulingRoomRepository
@@ -47,6 +55,7 @@ class RoomSyncStompTest : StompTestSupport() {
         rooms.forEach { room ->
             val roomPk = requireNotNull(publicIds.room.decode(room.id))
             runCatching {
+                roomMessageRepository.deleteAll(roomMessageRepository.findRecent(roomPk, null, PageRequest.of(0, 1000)))
                 roomUsers.mapNotNull { roomMemberRepository.findByRoomIdAndUserId(roomPk, requireNotNull(it.id)) }
                     .let(roomMemberRepository::deleteAll)
                 schedulingRoomRepository.deleteById(roomPk)
@@ -97,6 +106,72 @@ class RoomSyncStompTest : StompTestSupport() {
         awaitSignal(guestDisplay, SyncType.DISPLAY_CHANGED)
         assertNoRealSignal(guestDisplay)
         assertNoRealSignal(ownerDisplay)
+    }
+
+    @Test
+    fun `참여자는 방 주소를 구독해 다른 참여자가 보낸 채팅을 받는다`() {
+        // given
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        assertReceives(destination, received)
+
+        // when
+        roomMessageService.send(requireNotNull(owner.id), room.id, RoomMessageRequest("안녕하세요", "client-1"))
+
+        // then
+        val signal = awaitSignal(received, RoomSignalType.CHAT_MESSAGE)
+        assertEquals(room.id, signal["roomId"])
+        @Suppress("UNCHECKED_CAST")
+        val message = signal["message"] as Map<String, Any?>
+        assertEquals("안녕하세요", message["content"])
+        assertNoRealSignal(received)
+    }
+
+    @Test
+    fun `참여하지 않은 회원과 와일드카드의 방 주소 구독은 조용히 버려진다`() {
+        // given
+        val owner = newRoomUser()
+        val stranger = newRoomUser()
+        val room = createRoom(owner)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val strangerSession = connect(tokenOf(stranger))
+        val ownerSession = connect(tokenOf(owner))
+        val strangerRoom = strangerSession.subscribeTo(destination)
+        val ownerWildcard = ownerSession.subscribeTo("${RoomSignalListener.ROOM_TOPIC_PREFIX}*")
+
+        // when: 거절된 구독 뒤에 허용되는 구독을 해서 앞 요청이 처리됐는지 확인한다 (연결도 끊기지 않았다)
+        val strangerDisplay = strangerSession.subscribeTo(DISPLAY)
+        val ownerRoom = ownerSession.subscribeTo(destination)
+        assertReceivesDisplay(stranger, strangerDisplay)
+        assertReceives(destination, ownerRoom)
+
+        // then
+        sendSignal(destination)
+        assertNothingReceived(strangerRoom)
+        assertNothingReceived(ownerWildcard)
+    }
+
+    @Test
+    fun `방을 삭제하면 방 주소로도 방 삭제 신호가 간다`() {
+        // given
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        assertReceives(destination, received)
+
+        // when
+        roomService.delete(requireNotNull(owner.id), room.id)
+
+        // then
+        val signal = awaitSignal(received, RoomSignalType.ROOM_DELETED)
+        assertEquals(room.id, signal["roomId"])
     }
 
     private fun newRoomUser(): User =

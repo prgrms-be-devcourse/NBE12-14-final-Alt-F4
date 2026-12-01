@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.room.controller
 
+import com.team4.live_calendar.domain.category.entity.EventCategory
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -99,11 +100,12 @@ class RoomSharedEventControllerTest(
         calendarId: Long = requireNotNull(guestCalendar.id),
         by: User = guest,
         rrule: String? = null,
+        categoryId: Long? = null,
     ): Long = eventService.create(
         requireNotNull(by.id),
         EventCreateRequest(
             calendarId = calendarId,
-            categoryId = null,
+            categoryId = categoryId,
             title = title,
             description = null,
             location = null,
@@ -327,7 +329,8 @@ class RoomSharedEventControllerTest(
     @Test
     fun `다른 참여자에게는 제목과 캘린더 이름 없이 시간과 닉네임만 보인다`() {
         // given
-        share(createEvent("비밀 회의"))
+        val category = persist(EventCategory.create(guestCalendar, "업무", null))
+        share(createEvent("비밀 회의", categoryId = category.id))
 
         // when
         val result = sharedEvents(owner)
@@ -339,6 +342,8 @@ class RoomSharedEventControllerTest(
             jsonPath("$[0].isMine") { value(false) }
             jsonPath("$[0].title") { doesNotExist() }
             jsonPath("$[0].eventId") { doesNotExist() }
+            jsonPath("$[0].categoryId") { doesNotExist() }
+            jsonPath("$[0].calendarId") { doesNotExist() }
             jsonPath("$[0].calendarName") { doesNotExist() }
             jsonPath("$[0].startAt") { value("2026-11-25T01:00:00Z") }
         }
@@ -347,7 +352,8 @@ class RoomSharedEventControllerTest(
     @Test
     fun `내가 공유한 일정에는 제목과 일정 id가 보인다`() {
         // given
-        val eventId = createEvent("비밀 회의")
+        val category = persist(EventCategory.create(guestCalendar, "업무", null))
+        val eventId = createEvent("비밀 회의", categoryId = category.id)
         share(eventId)
 
         // when
@@ -359,6 +365,8 @@ class RoomSharedEventControllerTest(
             jsonPath("$[0].isMine") { value(true) }
             jsonPath("$[0].title") { value("비밀 회의") }
             jsonPath("$[0].eventId") { value(eventId) }
+            jsonPath("$[0].calendarId") { value(requireNotNull(guestCalendar.id)) }
+            jsonPath("$[0].categoryId") { value(requireNotNull(category.id)) }
         }
     }
 

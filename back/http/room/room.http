@@ -7,6 +7,7 @@
 ### 조율방 생성 (201) - 응답의 id(방 코드)를 roomId로 저장
 POST {{baseUrl}}/api/v1/rooms
 Authorization: Bearer {{accessToken}}
+Idempotency-Key: {{$uuid}}
 Content-Type: application/json
 
 {
@@ -26,6 +27,7 @@ Content-Type: application/json
 ### 끝 날짜 없는 조율방 생성 (201) - endDate를 빼면 시작 날짜부터 계속 조율한다. 응답 endDate는 null
 POST {{baseUrl}}/api/v1/rooms
 Authorization: Bearer {{accessToken}}
+Idempotency-Key: {{$uuid}}
 Content-Type: application/json
 
 {
@@ -52,6 +54,7 @@ Authorization: Bearer {{accessToken}}
 ### 기간이 거꾸로면 400 INVALID_ROOM_PERIOD
 POST {{baseUrl}}/api/v1/rooms
 Authorization: Bearer {{accessToken}}
+Idempotency-Key: {{$uuid}}
 Content-Type: application/json
 
 {
@@ -230,6 +233,7 @@ Authorization: Bearer {{accessToken}}
 ### 일정 확정 (201, 참여자 누구나) - 응답 id를 roomEventId, version을 roomEventVersion으로 저장
 POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
 Authorization: Bearer {{accessToken}}
+Idempotency-Key: {{$uuid}}
 Content-Type: application/json
 
 {
@@ -246,12 +250,60 @@ Content-Type: application/json
 ### 조율 범위 밖 확정 (400 OUT_OF_ROOM_RANGE)
 POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
 Authorization: Bearer {{accessToken}}
+Idempotency-Key: {{$uuid}}
 Content-Type: application/json
 
 {
   "title": "아침",
   "startAt": "2026-11-25T08:00:00+09:00",
   "endAt": "2026-11-25T09:00:00+09:00"
+}
+
+### 같은 키로 다시 확정 (201, 첫 응답 그대로) - 응답 유실 뒤 재시도. 아래 두 요청은 같은 키라 일정은 하나만 생긴다
+POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: example-confirm-retry-1
+Content-Type: application/json
+
+{
+  "title": "재시도 확인",
+  "startAt": "2026-11-27T14:00:00+09:00",
+  "endAt": "2026-11-27T15:00:00+09:00"
+}
+
+### 같은 키로 다시 확정 (201, 위와 같은 id) - 24시간 안에 다시 실행하면 처음 응답을 계속 받는다
+POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: example-confirm-retry-1
+Content-Type: application/json
+
+{
+  "title": "재시도 확인",
+  "startAt": "2026-11-27T14:00:00+09:00",
+  "endAt": "2026-11-27T15:00:00+09:00"
+}
+
+### 같은 키로 다른 내용 (422 IDEMPOTENCY_KEY_REUSED)
+POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: example-confirm-retry-1
+Content-Type: application/json
+
+{
+  "title": "다른 내용",
+  "startAt": "2026-11-27T16:00:00+09:00",
+  "endAt": "2026-11-27T17:00:00+09:00"
+}
+
+### Idempotency-Key 없이 확정 (400 IDEMPOTENCY_KEY_REQUIRED) - 확정·수정·취소·방 만들기는 키가 필수
+POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "title": "키 없음",
+  "startAt": "2026-11-27T10:00:00+09:00",
+  "endAt": "2026-11-27T11:00:00+09:00"
 }
 
 ### 확정 일정 조회 (200) - 서울 11/24 00:00 ~ 12/1 00:00 주간. 공유 일정·빈 시간 조회와 같은 from·to(최대 93일)
@@ -261,6 +313,7 @@ Authorization: Bearer {{accessToken}}
 ### 확정 일정 수정 (200) - version은 받은 값 그대로. 응답 version을 다시 저장
 PATCH {{baseUrl}}/api/v1/rooms/{{roomId}}/events/{{roomEventId}}
 Authorization: Bearer {{accessToken}}
+Idempotency-Key: {{$uuid}}
 Content-Type: application/json
 
 {
@@ -277,6 +330,7 @@ Content-Type: application/json
 ### 옛 version으로 수정 (409 EVENT_VERSION_CONFLICT) - 위 수정 뒤 처음 version(0)으로 보낸다
 PATCH {{baseUrl}}/api/v1/rooms/{{roomId}}/events/{{roomEventId}}
 Authorization: Bearer {{accessToken}}
+Idempotency-Key: {{$uuid}}
 Content-Type: application/json
 
 {
@@ -288,6 +342,53 @@ Content-Type: application/json
 
 ### 확정 일정 취소 (204)
 DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/events/{{roomEventId}}
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: {{$uuid}}
+
+### ===== 채팅 =====
+# ※ 방에 참여한 계정으로 실행한다. 받기는 STOMP로 한다: ws://localhost:8080/ws에 CONNECT(헤더 Authorization: Bearer 토큰) → SUBSCRIBE /topic/rooms/{{roomId}}
+# ※ 방 주소로는 채팅(type CHAT_MESSAGE, message에 내용)과 방 신호(SHARED_EVENTS_CHANGED·ROOM_EVENTS_CHANGED·MEMBERS_CHANGED·ROOM_DELETED)가 온다
+
+### 채팅 보내기 (201) - 1~1000자. 방 주소를 구독한 참여자 모두에게 CHAT_MESSAGE로도 간다. 응답 id를 roomMessageId로 저장
+POST {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "content": "이번 주 언제 돼요?",
+  "clientMessageId": "{{$uuid}}"
+}
+
+> {%
+    client.global.set("roomMessageId", response.body.id);
+%}
+
+### 같은 clientMessageId로 다시 보내기 (201, 첫 메시지 그대로) - 실패 뒤 재전송. 두 번 실행해도 메시지는 하나, 방 신호도 한 번
+POST {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "content": "재전송 확인",
+  "clientMessageId": "example-chat-retry-1"
+}
+
+### 빈칸만 보내기 (400 INVALID_INPUT)
+POST {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "content": "   ",
+  "clientMessageId": "{{$uuid}}"
+}
+
+### 채팅 이력 (200) - 최신순 50개
+GET {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+Authorization: Bearer {{accessToken}}
+
+### 그보다 이전 이력 (200) - before에 받은 목록의 가장 오래된 메시지 id
+GET {{baseUrl}}/api/v1/rooms/{{roomId}}/messages?before={{roomMessageId}}
 Authorization: Bearer {{accessToken}}
 
 ### ===== 나가기·삭제 =====

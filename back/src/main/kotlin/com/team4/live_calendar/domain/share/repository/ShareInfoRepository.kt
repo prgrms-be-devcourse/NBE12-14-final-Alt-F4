@@ -7,6 +7,9 @@ import org.springframework.data.repository.query.Param
 
 interface ShareInfoRepository : JpaRepository<ShareInfo, Long> {
 
+    // 회원 탈퇴: 내가 만든 공유 페이지
+    fun findAllByUserId(userId: Long): List<ShareInfo>
+
     @Query(
         """
         select s
