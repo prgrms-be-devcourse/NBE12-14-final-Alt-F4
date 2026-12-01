@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { calendarQueryKeys } from "@/features/calendar/hooks";
 import { eventQueryKeys } from "@/features/event/hooks";
+import { invalidateRoomShares } from "@/features/room/invalidate";
 import { fetchMyShares, fetchPublicShares, fetchShare, fetchSharePreview, findShareTags, subscribeFromShare } from "./api";
 import { MAX_SHARE_TAG_LENGTH } from "./tags";
 
@@ -70,6 +71,8 @@ export function useSubscribeFromShare() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups }),
         queryClient.invalidateQueries({ queryKey: eventQueryKeys.all }),
+        // 예전에 조율방에 공유한 캘린더면 가려졌던 공유가 다시 보인다
+        invalidateRoomShares(queryClient),
       ]);
     },
   });
