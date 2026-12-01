@@ -162,10 +162,17 @@ class ShareService(
     fun delete(userId: Long, shareId: Long) {
         val share = findOwnedShare(userId, shareId)
         val imageObjectKey = share.imageObjectKey
+        if (imageObjectKey != null) {
+            try {
+                shareImageStorage.delete(imageObjectKey)
+            } catch (exception: Exception) {
+                logger.error("Failed to delete S3 share image before deleting share: {}", imageObjectKey, exception)
+                throw BusinessException(ErrorCode.SHARE_IMAGE_DELETE_FAILED)
+            }
+        }
         shareCalendarConnectionRepository.deleteAllByShareId(shareId)
         shareTagConnectionRepository.deleteAllByShareId(shareId)
         shareInfoRepository.deleteById(shareId)
-        imageObjectKey?.let(::deleteImageAfterCommit)
     }
 
     @Transactional(readOnly = true)

@@ -13,7 +13,8 @@ import { cardClass } from "@/shared/ui/card";
 import { Modal } from "@/shared/ui/Modal";
 import { Spinner } from "@/shared/ui/Spinner";
 import { TextField } from "@/shared/ui/TextField";
-import { deleteShareImage, updateShare } from "../api";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
+import { deleteShare, deleteShareImage, updateShare } from "../api";
 import { useMyShares } from "../hooks";
 import type { MyShare, ShareUpdateRequest } from "../types";
 import { ShareCreateSection } from "./ShareCreateSection";
@@ -32,6 +33,7 @@ export function ShareManagementScreen() {
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<MyShare | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const ownedCalendars = (groups.data ?? []).flatMap((group) => group.calendars).filter((calendar) => isOwner(calendar.role));
   const update = useMutation({
     mutationFn: ({ shareId, body, image }: { shareId: string; body: ShareUpdateRequest; image?: File }) => updateShare(shareId, body, image),
@@ -52,11 +54,21 @@ export function ShareManagementScreen() {
       setSelected((share) => share?.shareId === shareId ? { ...share, imageUrl: null } : share);
     },
   });
+  const removeShare = useMutation({
+    mutationFn: deleteShare,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["share"] });
+      setDeleteConfirmOpen(false);
+      setSelected(null);
+    },
+  });
 
   function closeEditor() {
     setSelected(null);
+    setDeleteConfirmOpen(false);
     update.reset();
     removeImage.reset();
+    removeShare.reset();
   }
 
   function handleSearch(event: FormEvent<HTMLFormElement>) {
@@ -142,7 +154,7 @@ export function ShareManagementScreen() {
       )}
 
       {selected && (
-        <Modal title="공유 페이지 수정" onClose={closeEditor} busy={update.isPending || removeImage.isPending}>
+        <Modal title="공유 페이지 수정" onClose={closeEditor} busy={update.isPending || removeImage.isPending || removeShare.isPending}>
           <ShareEditor
             share={selected}
             ownedCalendars={ownedCalendars}
@@ -152,8 +164,27 @@ export function ShareManagementScreen() {
             deletingError={removeImage.isError ? errorMessage(removeImage.error) : null}
             onSave={(body, image) => update.mutate({ shareId: selected.shareId, body, image })}
             onDeleteImage={() => removeImage.mutate(selected.shareId)}
+            onRequestDelete={() => {
+              removeShare.reset();
+              setDeleteConfirmOpen(true);
+            }}
             onClose={closeEditor}
           />
+          {deleteConfirmOpen && (
+            <ConfirmDialog
+              title="공유 페이지 삭제"
+              message="공유페이지를 삭제하시겠습니까?"
+              confirmLabel="삭제"
+              danger
+              pending={removeShare.isPending}
+              error={removeShare.isError ? errorMessage(removeShare.error) : null}
+              onConfirm={() => removeShare.mutate(selected.shareId)}
+              onClose={() => {
+                setDeleteConfirmOpen(false);
+                removeShare.reset();
+              }}
+            />
+          )}
         </Modal>
       )}
     </main>
@@ -169,6 +200,7 @@ function ShareEditor({
   deletingError,
   onSave,
   onDeleteImage,
+  onRequestDelete,
   onClose,
 }: {
   share: MyShare;
@@ -179,6 +211,7 @@ function ShareEditor({
   deletingError: string | null;
   onSave: (body: ShareUpdateRequest, image?: File) => void;
   onDeleteImage: () => void;
+  onRequestDelete: () => void;
   onClose: () => void;
 }) {
   const [imageError, setImageError] = useState<string | null>(null);
@@ -273,9 +306,12 @@ function ShareEditor({
           {deletingImage ? "이미지 삭제 중…" : "대표 이미지 삭제"}
         </Button>
       )}
-      <div className="flex justify-end gap-2 border-t border-line pt-4">
-        <Button type="button" variant="ghost" onClick={onClose} disabled={saving || deletingImage}>취소</Button>
-        <Button type="submit" disabled={saving || deletingImage}>{saving ? "저장 중…" : "저장"}</Button>
+      <div className="flex items-center justify-between gap-2 border-t border-line pt-4">
+        <Button type="button" variant="danger" className="bg-red-600 text-white hover:bg-red-700 disabled:bg-red-300" onClick={onRequestDelete} disabled={saving || deletingImage}>삭제</Button>
+        <div className="flex gap-2">
+          <Button type="button" variant="ghost" onClick={onClose} disabled={saving || deletingImage}>취소</Button>
+          <Button type="submit" disabled={saving || deletingImage}>{saving ? "저장 중…" : "저장"}</Button>
+        </div>
       </div>
     </form>
   );
