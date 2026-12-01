@@ -363,9 +363,9 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
     </section>
       {freeTimesContainer && createPortal(
         <details open className="rounded-2xl border border-line-strong bg-white p-4 text-sm">
-          <summary className="cursor-pointer font-semibold marker:text-zinc-400">모두 가능한 시간</summary>
+          <summary className="cursor-pointer font-semibold marker:text-zinc-400">겹치지 않는 시간</summary>
           <p className="mt-2 text-xs leading-5 text-zinc-600">
-            공유된 일정 기준이에요. 실제 참석 가능 시간은 다를 수 있어요.
+            공유 일정과 이 방의 확정 일정을 제외한 시간이에요. 공유하지 않은 일정은 반영되지 않아요.
           </p>
           <label className="my-3 flex items-center justify-between gap-2 border-y border-line py-2.5">
             <span className="font-medium">최소 길이</span>
@@ -406,7 +406,7 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
               </section>
             ))}
           </div>
-          {free.isSuccess && !available.length && <p className="text-sm text-muted">이 구간에 조건에 맞는 시간이 없어요. {canNext && <button className="text-brand" onClick={() => go(view, stepDate(view, date, 1))}>다음 {view === "day" ? "날" : "주"} 보기</button>}</p>}
+          {free.isSuccess && !available.length && <p className="text-sm text-muted">이 구간에 조건에 맞는 겹치지 않는 시간이 없어요. {canNext && <button className="text-brand" onClick={() => go(view, stepDate(view, date, 1))}>다음 {view === "day" ? "날" : "주"} 보기</button>}</p>}
         </details>, freeTimesContainer)}
       {editing && <RoomEventDialog room={room} {...editing} onClose={() => setEditing(null)} />}
     </div>

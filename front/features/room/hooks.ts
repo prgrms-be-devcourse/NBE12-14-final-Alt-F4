@@ -343,7 +343,7 @@ export function useRoomChannel(roomId: string | undefined, onDeleted: () => void
           invalidate(roomQueryKeys.sharedEvents(roomId), roomQueryKeys.freeTimes(roomId));
           break;
         case "ROOM_EVENTS_CHANGED":
-          invalidate(roomQueryKeys.events(roomId));
+          invalidate(roomQueryKeys.events(roomId), roomQueryKeys.freeTimes(roomId));
           break;
         case "MEMBERS_CHANGED":
           invalidate(roomQueryKeys.detail(roomId), roomQueryKeys.sharedEvents(roomId), roomQueryKeys.freeTimes(roomId));
