@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { calendarQueryKeys } from "@/features/calendar/hooks";
 import { watchRoom } from "@/features/sync/connection";
 import { hasCode } from "@/shared/api/errors";
+import { useIdempotencyKey } from "@/shared/api/idempotency";
 import {
   acceptInvitation,
   acceptInviteLink,
@@ -26,7 +27,7 @@ import {
   unshareEvent,
 } from "./api";
 import { splitRange } from "./period";
-import type { RoomMessage, RoomSignal, SharedEventDisplayMode } from "./types";
+import type { RoomCreateRequest, RoomMessage, RoomSignal, SharedEventDisplayMode } from "./types";
 
 export const roomQueryKeys = {
   list: ["room", "list"] as const,
@@ -64,11 +65,14 @@ export function useRoom(roomId: string) {
 
 // 방을 만들면 공통 캘린더가 내 그룹에 생기므로 사이드바도 다시 조회한다
 // 받은 응답은 상세 캐시에 넣어 두어 이동한 뒤 다시 요청하지 않는다
+// 버튼을 다시 눌러도(응답 유실 뒤) 같은 내용이면 같은 Idempotency-Key라 방이 하나만 생긴다
 export function useCreateRoom() {
   const queryClient = useQueryClient();
+  const idempotency = useIdempotencyKey();
   return useMutation({
-    mutationFn: createRoom,
+    mutationFn: (body: RoomCreateRequest) => createRoom({ body, idempotencyKey: idempotency.take(body) }),
     onSuccess: async (room) => {
+      idempotency.reset();
       queryClient.setQueryData(roomQueryKeys.detail(room.id), room);
       await queryClient.invalidateQueries({ queryKey: roomQueryKeys.list });
       await queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups });
@@ -268,12 +272,17 @@ function addMessage(queryClient: QueryClient, roomId: string, message: RoomMessa
   });
 }
 
-// 보내는 동안 isPending으로 전송 버튼을 막는다 (연타하면 두 개 저장된다)
+// 보내는 동안 isPending으로 전송 버튼을 막는다
+// 같은 내용을 다시 보내면(실패 뒤 재전송) 같은 clientMessageId라 서버가 한 번만 저장한다. 성공하면 새 id를 쓴다
 export function useSendMessage(roomId: string) {
   const queryClient = useQueryClient();
+  const messageId = useIdempotencyKey();
   return useMutation({
-    mutationFn: (content: string) => sendMessage({ roomId, content }),
-    onSuccess: (message) => addMessage(queryClient, roomId, message),
+    mutationFn: (content: string) => sendMessage({ roomId, content, clientMessageId: messageId.take(content) }),
+    onSuccess: (message) => {
+      messageId.reset();
+      addMessage(queryClient, roomId, message);
+    },
   });
 }
 

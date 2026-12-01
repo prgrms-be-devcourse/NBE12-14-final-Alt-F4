@@ -21,6 +21,7 @@ import java.time.Instant
 class RoomMessage protected constructor(
     member: RoomMember,
     content: String,
+    clientMessageId: String?,
 ) {
 
     @Id
@@ -37,13 +38,18 @@ class RoomMessage protected constructor(
     var content: String = content
         protected set
 
+    // 프론트가 메시지마다 만든 id. 같은 사람이 같은 id로 다시 보내면 한 번만 저장한다 (이전 메시지는 null)
+    @Column(name = "client_message_id", updatable = false, length = 100)
+    var clientMessageId: String? = clientMessageId
+        protected set
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     lateinit var createdAt: Instant
         protected set
 
     companion object {
-        fun create(member: RoomMember, content: String): RoomMessage =
-            RoomMessage(member = member, content = content)
+        fun create(member: RoomMember, content: String, clientMessageId: String): RoomMessage =
+            RoomMessage(member = member, content = content, clientMessageId = clientMessageId)
     }
 }

@@ -120,7 +120,7 @@ class RoomSyncStompTest : StompTestSupport() {
         assertReceives(destination, received)
 
         // when
-        roomMessageService.send(requireNotNull(owner.id), room.id, RoomMessageRequest("안녕하세요"))
+        roomMessageService.send(requireNotNull(owner.id), room.id, RoomMessageRequest("안녕하세요", "client-1"))
 
         // then
         val signal = awaitSignal(received, RoomSignalType.CHAT_MESSAGE)

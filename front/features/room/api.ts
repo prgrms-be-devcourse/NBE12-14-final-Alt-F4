@@ -1,5 +1,6 @@
 import { api } from "@/shared/api/client";
 import { hasCode } from "@/shared/api/errors";
+import { IDEMPOTENCY_HEADER } from "@/shared/api/idempotency";
 import type {
   InviteLink,
   InvitePreview,
@@ -37,8 +38,9 @@ export function fetchRoom(roomId: string) {
 }
 
 // 만든 사람이 방장이 되고, 공통 캘린더가 함께 만들어진다
-export function createRoom(body: RoomCreateRequest) {
-  return api<RoomDetail>("/api/v1/rooms", { method: "POST", body });
+// idempotencyKey: 응답이 유실돼 다시 보내도 방이 하나만 생기게 한다 (useIdempotencyKey)
+export function createRoom({ body, idempotencyKey }: { body: RoomCreateRequest; idempotencyKey: string }) {
+  return api<RoomDetail>("/api/v1/rooms", { method: "POST", body, headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
 }
 
 // ===== 초대 =====
@@ -112,8 +114,9 @@ export function fetchMessages({ roomId, before }: { roomId: string; before?: num
 }
 
 // 1~1000자. 방 주소를 구독한 참여자 모두에게 CHAT_MESSAGE로도 간다 (나에게도)
-export function sendMessage({ roomId, content }: { roomId: string; content: string }) {
-  return roomApi<RoomMessage>(roomId, `/messages`, { method: "POST", body: { content } });
+// clientMessageId: 메시지마다 만든 id. 실패 뒤 같은 id로 다시 보내면 서버가 한 번만 저장한다
+export function sendMessage({ roomId, content, clientMessageId }: { roomId: string; content: string; clientMessageId: string }) {
+  return roomApi<RoomMessage>(roomId, `/messages`, { method: "POST", body: { content, clientMessageId } });
 }
 
 export function leaveRoom(roomId: string) {

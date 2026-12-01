@@ -5,7 +5,10 @@ import com.team4.live_calendar.domain.room.dto.RoomMessageResponse
 import com.team4.live_calendar.domain.room.entity.RoomMessage
 import com.team4.live_calendar.domain.room.realtime.RoomSignals
 import com.team4.live_calendar.domain.room.repository.RoomMessageRepository
+import com.team4.live_calendar.global.exception.BusinessException
+import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -23,7 +26,16 @@ class RoomMessageService(
     @Transactional
     fun send(userId: Long, roomId: String, request: RoomMessageRequest): RoomMessageResponse {
         val member = roomAccess.currentMember(roomId, userId)
-        val saved = roomMessageRepository.save(RoomMessage.create(member, request.content))
+        val clientMessageId = request.clientMessageId.trim()
+        // 응답이 유실돼 같은 id로 다시 보낸 경우: 저장된 메시지를 돌려주고 신호는 다시 보내지 않는다 (다른 화면에 두 줄이 되지 않게)
+        roomMessageRepository.findByMemberIdAndClientMessageId(requireNotNull(member.id), clientMessageId)
+            ?.let { return RoomMessageResponse.from(it, publicIds) }
+        // 같은 id가 동시에 들어오면 UNIQUE(V14)가 두 번째를 막는다. 잠시 뒤 다시 보내면 위에서 저장된 메시지를 받는다
+        val saved = try {
+            roomMessageRepository.saveAndFlush(RoomMessage.create(member, request.content, clientMessageId))
+        } catch (e: DataIntegrityViolationException) {
+            throw BusinessException(ErrorCode.IDEMPOTENCY_REQUEST_IN_PROGRESS)
+        }
         val response = RoomMessageResponse.from(saved, publicIds)
         roomSignals.chat(member.room, response)
         return response

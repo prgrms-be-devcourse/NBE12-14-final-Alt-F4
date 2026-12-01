@@ -10,6 +10,13 @@ enum class ErrorCode(
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "입력값이 올바르지 않습니다."),
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다."),
 
+    // 멱등성 키 (한 번만 실행돼야 하는 쓰기 요청)
+    IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "Idempotency-Key 헤더가 필요합니다."),
+    // 같은 키로 다른 요청을 보냈다 (프론트가 키를 잘못 재사용함). IETF 멱등성 키 초안의 권고대로 422
+    IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "이미 다른 요청에 쓴 Idempotency-Key입니다."),
+    // 같은 키의 첫 요청이 아직 처리 중이다. 잠시 뒤 같은 키로 다시 보내면 첫 응답을 받는다
+    IDEMPOTENCY_REQUEST_IN_PROGRESS(HttpStatus.CONFLICT, "같은 요청을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+
     // 인증 · 회원
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),

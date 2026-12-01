@@ -4,6 +4,7 @@ import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
 import com.team4.live_calendar.domain.room.dto.RoomDetailResponse
 import com.team4.live_calendar.domain.room.dto.RoomSummaryResponse
 import com.team4.live_calendar.domain.room.service.RoomService
+import com.team4.live_calendar.global.idempotency.IdempotencyService
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -13,14 +14,20 @@ import org.springframework.web.bind.annotation.*
 @RequestMapping("/api/v1/rooms")
 class RoomController(
     private val roomService: RoomService,
+    private val idempotencyService: IdempotencyService,
 ) {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    // Idempotency-Key 필수: 응답이 유실돼 다시 보내도 방은 하나만 생기고 첫 방의 응답을 받는다
     fun create(
         @CurrentUserId userId: Long,
+        @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
         @Valid @RequestBody request: RoomCreateRequest,
-    ): RoomDetailResponse = roomService.create(userId, request)
+    ): RoomDetailResponse =
+        idempotencyService.execute(userId, idempotencyKey, "POST /rooms", request, RoomDetailResponse::class.java) {
+            roomService.create(userId, request)
+        }
 
     @GetMapping
     fun findMine(@CurrentUserId userId: Long): List<RoomSummaryResponse> =

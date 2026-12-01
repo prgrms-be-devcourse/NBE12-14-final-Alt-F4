@@ -12,7 +12,7 @@ class RefreshTokenTest {
     private val user = User.signUp("test@mail.com", "{bcrypt}hash", "test")
 
     private fun tokenExpiringAt(expiresAt: Instant) =
-        RefreshToken.create(user = user, tokenHash = "hash", expiresAt = expiresAt)
+        RefreshToken.create(user = user, tokenHash = "hash", expiresAt = expiresAt, familyId = "family")
 
     @Test
     fun `만료 시각과 같거나 지났으면 만료다`() {

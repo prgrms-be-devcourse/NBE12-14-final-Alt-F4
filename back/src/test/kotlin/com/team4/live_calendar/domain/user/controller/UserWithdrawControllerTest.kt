@@ -333,7 +333,7 @@ class UserWithdrawControllerTest(
         val ownedRoom = createRoom(member, requireNotNull(memberGroup.id))
         val joinedRoom = createRoom(other, requireNotNull(otherGroup.id))
         roomMembership.join(requireNotNull(schedulingRoomRepository.findByIdOrNull(roomPk(joinedRoom))), member, memberGroup)
-        roomMessageService.send(requireNotNull(member.id), joinedRoom.id, RoomMessageRequest("안녕하세요"))
+        roomMessageService.send(requireNotNull(member.id), joinedRoom.id, RoomMessageRequest("안녕하세요", "client-1"))
 
         // when
         withdraw().andExpect { status { isNoContent() } }

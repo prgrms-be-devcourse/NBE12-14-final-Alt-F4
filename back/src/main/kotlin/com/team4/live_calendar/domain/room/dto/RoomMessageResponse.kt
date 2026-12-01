@@ -10,6 +10,8 @@ data class RoomMessageResponse(
     val senderTag: String,
     val nickname: String,
     val content: String,
+    // 보낸 사람 화면이 "전송 중" 말풍선과 응답·신호로 온 메시지를 짝짓는 데 쓴다 (이전 메시지는 null)
+    val clientMessageId: String?,
     val createdAt: Instant,
 ) {
     companion object {
@@ -20,6 +22,7 @@ data class RoomMessageResponse(
                 senderTag = publicIds.user.encode(requireNotNull(sender.id)),
                 nickname = sender.nickname,
                 content = message.content,
+                clientMessageId = message.clientMessageId,
                 createdAt = message.createdAt,
             )
         }

@@ -20,4 +20,7 @@ interface RoomMessageRepository : JpaRepository<RoomMessage, Long> {
         """,
     )
     fun findRecent(roomId: Long, before: Long?, pageable: Pageable): List<RoomMessage>
+
+    // 같은 사람이 같은 클라이언트 id로 이미 보낸 메시지 (다시 보낸 요청)
+    fun findByMemberIdAndClientMessageId(memberId: Long, clientMessageId: String): RoomMessage?
 }
