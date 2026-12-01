@@ -6,6 +6,7 @@ import com.team4.live_calendar.domain.calendar.dto.CalendarGroupMoveRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarUpdateRequest
 import com.team4.live_calendar.domain.calendar.service.CalendarService
+import com.team4.live_calendar.global.idempotency.IdempotencyService
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
@@ -24,14 +26,20 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/api/v1/calendars")
 class CalendarController(
     private val calendarService: CalendarService,
+    private val idempotencyService: IdempotencyService,
 ) {
 
+    // Idempotency-Key 필수: 응답이 유실돼 다시 보내도 캘린더는 하나만 생기고 첫 응답을 받는다
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun create(
         @CurrentUserId userId: Long,
+        @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
         @Valid @RequestBody request: CalendarCreateRequest,
-    ): CalendarResponse = calendarService.create(userId, request)
+    ): CalendarResponse =
+        idempotencyService.execute(userId, idempotencyKey, "POST /calendars", request, CalendarResponse::class.java) {
+            calendarService.create(userId, request)
+        }
 
     @GetMapping("/{id}")
     fun get(

@@ -22,6 +22,8 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
+import com.team4.live_calendar.global.idempotency.IdempotencyService
+import java.util.UUID
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -54,6 +56,7 @@ class CalendarGroupControllerTest(
     fun `그룹을 만들면 201과 그룹을 반환한다`() {
         // when
         val result = mockMvc.post("/api/v1/groups") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = nameJson("운동")
@@ -73,6 +76,7 @@ class CalendarGroupControllerTest(
         listOf("", "   ", "가".repeat(101)).forEach { name ->
             // when
             val result = mockMvc.post("/api/v1/groups") {
+                header(IdempotencyService.HEADER, UUID.randomUUID().toString())
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
                 content = nameJson(name)
@@ -91,6 +95,7 @@ class CalendarGroupControllerTest(
     fun `그룹 이름 칸이 없으면 400`() {
         // when
         val result = mockMvc.post("/api/v1/groups") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = "{}"

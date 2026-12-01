@@ -4,6 +4,7 @@ import com.team4.live_calendar.domain.category.dto.CategoryCreateRequest
 import com.team4.live_calendar.domain.category.dto.CategoryResponse
 import com.team4.live_calendar.domain.category.dto.CategoryUpdateRequest
 import com.team4.live_calendar.domain.category.service.CategoryService
+import com.team4.live_calendar.global.idempotency.IdempotencyService
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
@@ -22,15 +24,21 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/api/v1/categories")
 class CategoryController(
     private val categoryService: CategoryService,
+    private val idempotencyService: IdempotencyService,
 ) {
 
     // 본문에 calendarId (일정 생성과 같음)
+    // Idempotency-Key 필수: 응답이 유실돼 다시 보내도 카테고리는 하나만 생기고 첫 응답을 받는다
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun create(
         @CurrentUserId userId: Long,
+        @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
         @Valid @RequestBody request: CategoryCreateRequest,
-    ): CategoryResponse = categoryService.create(userId, request)
+    ): CategoryResponse =
+        idempotencyService.execute(userId, idempotencyKey, "POST /categories", request, CategoryResponse::class.java) {
+            categoryService.create(userId, request)
+        }
 
     // 모든 칸 보내기 (안 보낸 color는 비워짐)
     @PatchMapping("/{id}")
