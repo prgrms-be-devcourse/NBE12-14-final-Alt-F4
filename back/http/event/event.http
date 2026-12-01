@@ -6,6 +6,7 @@
 
 ### 시간 일정 생성 (201)
 POST {{baseUrl}}/api/v1/events
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -22,6 +23,7 @@ Content-Type: application/json
 
 ### 종일 일정 생성 (201) - endDate는 마지막 날 포함
 POST {{baseUrl}}/api/v1/events
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -35,6 +37,7 @@ Content-Type: application/json
 
 ### 제목이 비어 있음 (400 INVALID_INPUT)
 POST {{baseUrl}}/api/v1/events
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -47,6 +50,7 @@ Content-Type: application/json
 
 ### 종료가 시작보다 빠름 (400 INVALID_EVENT_TIME)
 POST {{baseUrl}}/api/v1/events
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -76,6 +80,7 @@ Authorization: Bearer {{accessToken}}
 ### 수정 (200) - 모든 필드를 다시 보냄
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
 PATCH {{baseUrl}}/api/v1/events/1
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -92,6 +97,7 @@ Content-Type: application/json
 ### 반복 일정 생성 (201) - 격주 월·수 한국 오전 10시, 12/31까지
 # 시간 일정을 반복하려면 timezone(지역 이름)이 꼭 필요합니다. UNTIL은 UTC 날짜시각(…Z)
 POST {{baseUrl}}/api/v1/events
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -106,6 +112,7 @@ Content-Type: application/json
 
 ### 종일 반복 일정 생성 (201) - 매월 마지막 날, 10번. 종일 일정은 timezone이 필요 없고 UNTIL은 날짜(yyyyMMdd)
 POST {{baseUrl}}/api/v1/events
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -120,6 +127,7 @@ Content-Type: application/json
 
 ### 잘못된 반복 규칙 (400 INVALID_RECURRENCE) - 하루 여러 번(BYHOUR·BYMINUTE·BYSECOND)은 사용할 수 없음
 POST {{baseUrl}}/api/v1/events
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -137,6 +145,7 @@ Content-Type: application/json
 # 이 일정만 수정에서는 제목·설명·장소·시간만 바뀝니다. 종일 여부·카테고리는 반복 일정과 같아야 하고 rrule, timezone은 무시합니다
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
 PATCH {{baseUrl}}/api/v1/events/1?scope=THIS&occurrenceStart=2026-11-30T10:00:00%2B09:00
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -165,6 +174,7 @@ Authorization: Bearer {{accessToken}}
 # COUNT가 있는 반복이면 남은 횟수는 프론트가 계산해서 rrule에 넣습니다. 숨김 설정과 조율방 공유는 새 일정에도 따라갑니다
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
 PATCH {{baseUrl}}/api/v1/events/1?scope=THIS_AND_FOLLOWING&occurrenceStart=2026-12-28T10:00:00%2B09:00
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -184,6 +194,7 @@ Content-Type: application/json
 # 12/16(수) 회차를 골랐으므로 앞에 남는 마지막 회차는 12/14(월) 10~11시입니다. 새 시작 12/14 10:30은 그보다 앞이라 거절됩니다
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
 PATCH {{baseUrl}}/api/v1/events/1?scope=THIS_AND_FOLLOWING&occurrenceStart=2026-12-16T01:00:00Z
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -210,6 +221,7 @@ Authorization: Bearer {{accessToken}}
 # 회차의 시간을 보내면 반복의 시작이 그 회차로 옮겨지고, 이 일정만 수정·삭제한 회차도 원래대로 돌아갑니다
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
 PATCH {{baseUrl}}/api/v1/events/1?scope=ALL
+Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 

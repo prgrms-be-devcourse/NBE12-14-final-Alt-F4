@@ -127,6 +127,8 @@ class CalendarService(
     // FK 때문에 실패할 수 있다 (드물어서 막지 않음)
     @Transactional
     fun delete(userId: Long, calendarId: Long) {
+        // 구독 취소·회원 탈퇴와 같은 순서로 캘린더 줄을 먼저 잠근다 (순서가 다르면 서로의 이용 관계 줄을 기다리다 교착이 난다)
+        lockForLeave(calendarId)
         // 링크 재발급과 같은 순서로 소유자 이용 관계를 먼저 잠근다
         val owner = subscribeRepository.findForUpdate(userId, calendarId)
         if (owner == null) {
@@ -137,6 +139,28 @@ class CalendarService(
         if (schedulingRoomRepository.existsByCalendarId(calendarId)) {
             throw BusinessException(ErrorCode.CALENDAR_IN_USE_BY_ROOM)
         }
+        deleteWithData(calendarId)
+    }
+
+    // 이용 관계를 빼기 전에 부른다 (구독 취소, 회원 탈퇴). 같은 캘린더에서 동시에 빠지는 요청을 차례로 처리해서,
+    // 마지막 두 사람이 동시에 빠져도 뒤에 처리되는 쪽이 deleteIfUnused로 캘린더를 지운다
+    // 관계를 지운 뒤에 잠그면 서로 상대의 관계 줄을 기다리다 교착이 나므로 반드시 먼저 부른다
+    @Transactional
+    fun lockForLeave(calendarId: Long) {
+        calendarRepository.findForUpdate(calendarId)
+    }
+
+    // 마지막 이용 관계가 빠진 캘린더를 지운다 (lockForLeave로 잠그고 관계를 지운 뒤 부른다)
+    // 이용하는 사람이 없으면 OWNER 확인을 할 사람도 없어서 권한 확인 없이 지운다. 남겨 두면 아무도 지울 수 없는 캘린더가 된다
+    // 조율방이 쓰는 캘린더는 이용 관계가 없어도 방이 가리키므로 남긴다 (방 삭제 뒤의 공통 캘린더)
+    @Transactional
+    fun deleteIfUnused(calendarId: Long) {
+        if (subscribeRepository.findAllByCalendarIdForUpdate(calendarId).isNotEmpty()) return
+        if (schedulingRoomRepository.existsByCalendarId(calendarId)) return
+        deleteWithData(calendarId)
+    }
+
+    private fun deleteWithData(calendarId: Long) {
         // 일정 수정이 일정 줄을 먼저 잠그므로, 삭제도 첫 삭제 전에 일정 줄을 같은 순서(id 순)로 잠가 데드락을 막는다
         // 권한 확인 뒤에 잠가 권한 없는 요청이 남의 일정 줄을 잠그지 못하게 한다
         eventRepository.lockAllInCalendar(calendarId)

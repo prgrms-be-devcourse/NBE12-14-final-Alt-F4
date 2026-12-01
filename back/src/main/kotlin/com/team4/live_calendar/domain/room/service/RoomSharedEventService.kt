@@ -10,6 +10,8 @@ import com.team4.live_calendar.domain.room.dto.SharedEventResponse
 import com.team4.live_calendar.domain.room.entity.RoomMember
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
+import com.team4.live_calendar.domain.room.realtime.RoomSignalType
+import com.team4.live_calendar.domain.room.realtime.RoomSignals
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -31,6 +33,7 @@ class RoomSharedEventService(
     private val roomAccess: RoomAccess,
     private val eventOccurrenceReader: EventOccurrenceReader,
     private val publicIds: PublicIds,
+    private val roomSignals: RoomSignals,
 ) {
 
     // 이미 공유한 일정은 그대로 두고 새 일정만 추가한다 (모두 "시간만" 표시로 시작)
@@ -56,6 +59,7 @@ class RoomSharedEventService(
         val result = events.map { event ->
             alreadyShared[event.id] ?: roomSharedEventRepository.save(RoomSharedEvent.create(member, event))
         }
+        roomSignals.publish(member.room, RoomSignalType.SHARED_EVENTS_CHANGED)
         return result.map(MySharedEventResponse::from)
     }
 
@@ -63,6 +67,7 @@ class RoomSharedEventService(
     fun unshare(userId: Long, roomId: String, sharedEventId: Long) {
         val member = roomAccess.currentMember(roomId, userId)
         roomSharedEventRepository.delete(findMine(member, sharedEventId))
+        roomSignals.publish(member.room, RoomSignalType.SHARED_EVENTS_CHANGED)
     }
 
     // 달력 화면이 보고 있는 구간 [from, to)만 본다 (일정 기간 조회와 같은 규칙, 최대 93일)
@@ -83,6 +88,7 @@ class RoomSharedEventService(
         val member = roomAccess.currentMember(roomId, userId)
         val shared = findMine(member, sharedEventId)
         shared.changeDisplayMode(request.displayMode)
+        roomSignals.publish(member.room, RoomSignalType.SHARED_EVENTS_CHANGED)
         return MySharedEventResponse.from(shared)
     }
 

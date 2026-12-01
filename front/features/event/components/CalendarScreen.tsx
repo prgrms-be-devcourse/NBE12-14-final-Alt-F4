@@ -10,7 +10,7 @@ import { GroupNameDialog } from "@/features/calendar/components/GroupNameDialog"
 import { useChangeCalendarDisplay, useGroups } from "@/features/calendar/hooks";
 import { formatDateParam, parseDateParam } from "@/shared/lib/date";
 import { MenuButton } from "@/shared/ui/MenuButton";
-import { agendaTitle, stepDate, toView, weekDays } from "../lib/viewRange";
+import { stepDate, toView, weekDays } from "../lib/viewRange";
 import { setShortcutsEnabled, useShortcutsEnabled } from "../shortcutsSetting";
 import type { CalendarView } from "../types";
 import { CalendarToolbar } from "./CalendarToolbar";
@@ -36,8 +36,6 @@ export function CalendarScreen() {
   const [creating, setCreating] = useState<"calendar" | "group" | null>(null);
   const shortcutsEnabled = useShortcutsEnabled();
   // 일정 보기가 받은 범위. 제목은 받은 범위를 보인다 (지금 시작 날짜의 범위일 때만. 아니면 받기 전 제목)
-  const [agendaRange, setAgendaRange] = useState<{ from: number; end: number } | null>(null);
-  const agendaRangeTitle = view === "agenda" && agendaRange?.from === startOfDay(date).getTime() ? agendaTitle(date, new Date(agendaRange.end)) : undefined;
 
   const groups = useGroups();
   const changeDisplay = useChangeCalendarDisplay();
@@ -114,7 +112,6 @@ export function CalendarScreen() {
           view={view}
           date={date}
           today={today}
-          title={agendaRangeTitle}
           shortcutsEnabled={shortcutsEnabled}
           onChange={navigate}
           onToggleShortcuts={() => setShortcutsEnabled(!shortcutsEnabled)}
@@ -148,7 +145,6 @@ export function CalendarScreen() {
             colorByCalendar={colorByCalendar}
             hiddenCalendarIds={hiddenCalendarIds}
             onEventClick={(event) => setDialog({ kind: "detail", event })}
-            onLoadedRangeChange={setAgendaRange}
           />
         )}
         </div>

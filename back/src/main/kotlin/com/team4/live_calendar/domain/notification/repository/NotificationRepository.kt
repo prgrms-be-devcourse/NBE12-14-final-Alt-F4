@@ -16,6 +16,11 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
     @Query("update Notification n set n.calendar = null where n.calendar.id = :calendarId")
     fun clearCalendar(calendarId: Long): Int
 
+    // 회원 탈퇴: 내가 받은 알림
+    @Modifying
+    @Query("delete from Notification n where n.user.id = :userId")
+    fun deleteAllByUserId(userId: Long): Int
+
     // 사용자별 알림 목록 조회
     fun findAllByUserIdOrderByCreatedAtDesc(
         userId: Long,

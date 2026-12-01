@@ -5,6 +5,7 @@ import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.category.repository.EventCategoryRepository
 import com.team4.live_calendar.domain.event.service.EventService
+import com.team4.live_calendar.domain.share.dto.MyShareResponse
 import com.team4.live_calendar.domain.share.dto.ShareCalendarPreviewResponse
 import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
 import com.team4.live_calendar.domain.share.dto.ShareDetailResponse
@@ -12,9 +13,11 @@ import com.team4.live_calendar.domain.share.dto.ShareSummaryResponse
 import com.team4.live_calendar.domain.share.dto.ShareUpdateRequest
 import com.team4.live_calendar.domain.share.entity.ShareCalendarConnection
 import com.team4.live_calendar.domain.share.entity.ShareInfo
+import com.team4.live_calendar.domain.share.entity.ShareTagConnection
 import com.team4.live_calendar.domain.share.repository.ShareCalendarConnectionRepository
 import com.team4.live_calendar.domain.share.repository.ShareInfoRepository
 import com.team4.live_calendar.domain.share.repository.ShareTagConnectionRepository
+import com.team4.live_calendar.domain.share.repository.TagRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -26,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile
+import tools.jackson.databind.json.JsonMapper
 import java.time.OffsetDateTime
 
 @Service
@@ -33,6 +37,7 @@ class ShareService(
     private val shareInfoRepository: ShareInfoRepository,
     private val shareCalendarConnectionRepository: ShareCalendarConnectionRepository,
     private val shareTagConnectionRepository: ShareTagConnectionRepository,
+    private val tagRepository: TagRepository,
     private val subscribeRepository: SubscribeRepository,
     private val calendarRepository: CalendarRepository,
     private val userRepository: UserRepository,
@@ -40,11 +45,13 @@ class ShareService(
     private val eventService: EventService,
     private val eventCategoryRepository: EventCategoryRepository,
     private val shareImageStorage: ShareImageStorage,
+    private val jsonMapper: JsonMapper,
 ) {
     @Transactional
     fun create(userId: Long, request: ShareCreateRequest, image: MultipartFile? = null): Long {
         val calendarIds = request.calendarIds.distinct()
-        if (calendarIds.isEmpty()) {
+        val tagNames = request.tags.map { it?.trim().orEmpty() }
+        if (calendarIds.isEmpty() || tagNames.any { it.isEmpty() || it.length > MAX_TAG_NAME_LENGTH }) {
             throw BusinessException(ErrorCode.INVALID_INPUT)
         }
 
@@ -81,24 +88,64 @@ class ShareService(
             )
         }
         shareCalendarConnectionRepository.saveAll(connections)
+        saveTagConnections(share, tagNames)
 
         return checkNotNull(share.id)
     }
 
-    @Transactional
-    fun update(userId: Long, shareId: Long, request: ShareUpdateRequest) {
-        val share = findOwnedShare(userId, shareId)
-        share.update(request.title, request.content, request.isPublic)
+    private fun saveTagConnections(share: ShareInfo, tagNames: List<String>) {
+        if (tagNames.isEmpty()) return
+
+        val orderedNames = tagRepository.sortNamesForInsert(jsonMapper.writeValueAsString(tagNames.distinct()))
+        val tags = orderedNames.map { name ->
+            tagRepository.insertIfAbsent(name)
+            checkNotNull(tagRepository.findByNameForUpdate(name))
+        }
+        // DB에서 같은 이름으로 비교되는 태그는 공유 페이지에도 한 번만 연결한다
+        val connections = tags.distinctBy { it.id }.map { ShareTagConnection.create(share, it) }
+        shareTagConnectionRepository.saveAll(connections)
     }
 
     @Transactional
-    fun replaceImage(userId: Long, shareId: Long, image: MultipartFile) {
+    fun update(userId: Long, shareId: Long, request: ShareUpdateRequest, image: MultipartFile? = null) {
         val share = findOwnedShare(userId, shareId)
-        val previousObjectKey = share.imageObjectKey
-        val newObjectKey = shareImageStorage.upload(shareId, image)
-        share.assignImageObjectKey(newObjectKey)
-        registerImageCompensation(newObjectKey)
-        previousObjectKey?.takeIf { it != newObjectKey }?.let(::deleteImageAfterCommit)
+        share.update(request.title, request.content, request.isPublic)
+        request.calendarIds?.let { requestedCalendarIds ->
+            val calendarIds = requestedCalendarIds.distinct()
+            if (calendarIds.isEmpty()) throw BusinessException(ErrorCode.INVALID_INPUT)
+            val ownerCount = subscribeRepository.countByUserIdAndCalendarIdInAndRole(
+                userId = userId,
+                calendarIds = calendarIds,
+                role = CalendarRole.OWNER,
+            )
+            if (ownerCount != calendarIds.size.toLong()) throw BusinessException(ErrorCode.FORBIDDEN)
+
+            shareCalendarConnectionRepository.replaceAllByShareId(shareId)
+            shareCalendarConnectionRepository.saveAll(
+                calendarIds.mapIndexed { index, calendarId ->
+                    ShareCalendarConnection.create(
+                        share = share,
+                        calendar = calendarRepository.getReferenceById(calendarId),
+                        displayOrder = index + 1,
+                    )
+                },
+            )
+        }
+        request.tags?.let { requestedTags ->
+            val tagNames = requestedTags.map(String::trim)
+            if (tagNames.any { it.isEmpty() || it.length > MAX_TAG_NAME_LENGTH }) {
+                throw BusinessException(ErrorCode.INVALID_INPUT)
+            }
+            shareTagConnectionRepository.replaceAllByShareId(shareId)
+            saveTagConnections(share, tagNames)
+        }
+        if (image != null) {
+            val previousObjectKey = share.imageObjectKey
+            val newObjectKey = shareImageStorage.upload(shareId, image)
+            share.assignImageObjectKey(newObjectKey)
+            registerImageCompensation(newObjectKey)
+            previousObjectKey?.takeIf { it != newObjectKey }?.let(::deleteImageAfterCommit)
+        }
     }
 
     @Transactional
@@ -113,10 +160,17 @@ class ShareService(
     fun delete(userId: Long, shareId: Long) {
         val share = findOwnedShare(userId, shareId)
         val imageObjectKey = share.imageObjectKey
+        if (imageObjectKey != null) {
+            try {
+                shareImageStorage.delete(imageObjectKey)
+            } catch (exception: Exception) {
+                logger.error("Failed to delete S3 share image before deleting share: {}", imageObjectKey, exception)
+                throw BusinessException(ErrorCode.SHARE_IMAGE_DELETE_FAILED)
+            }
+        }
         shareCalendarConnectionRepository.deleteAllByShareId(shareId)
         shareTagConnectionRepository.deleteAllByShareId(shareId)
         shareInfoRepository.deleteById(shareId)
-        imageObjectKey?.let(::deleteImageAfterCommit)
     }
 
     @Transactional(readOnly = true)
@@ -186,6 +240,20 @@ class ShareService(
         }
     }
 
+    @Transactional(readOnly = true)
+    fun findMyShares(userId: Long, keyword: String? = null): List<MyShareResponse> {
+        val normalizedKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() }
+        return shareInfoRepository.searchMyShares(userId, normalizedKeyword).map { share ->
+            MyShareResponse.from(
+                share = share,
+                publicIds = publicIds,
+                imageUrl = share.imageObjectKey?.let(shareImageStorage::presignedGetUrl),
+                connections = shareCalendarConnectionRepository.findAllWithCalendarByShareId(requireNotNull(share.id)),
+                tags = shareTagConnectionRepository.findAllWithTagByShareId(requireNotNull(share.id)).map { it.tag.name },
+            )
+        }
+    }
+
     private fun registerImageCompensation(objectKey: String) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) return
         TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
@@ -222,6 +290,7 @@ class ShareService(
     }
 
     companion object {
+        private const val MAX_TAG_NAME_LENGTH = 100
         private val logger = LoggerFactory.getLogger(ShareService::class.java)
     }
 }

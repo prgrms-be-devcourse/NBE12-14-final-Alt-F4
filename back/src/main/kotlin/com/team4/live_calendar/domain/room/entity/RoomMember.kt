@@ -43,6 +43,11 @@ class RoomMember protected constructor(
 
     fun isActive(): Boolean = leftAt == null
 
+    // 행은 지우지 않는다 (채팅 메시지가 참조한다)
+    fun leave(now: Instant) {
+        leftAt = now
+    }
+
     // 나갔던 회원이 다시 참여하면 같은 행을 다시 쓴다
     fun rejoin(now: Instant) {
         leftAt = null

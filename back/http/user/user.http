@@ -9,6 +9,24 @@ GET {{baseUrl}}/api/v1/users/me
 GET {{baseUrl}}/api/v1/users/me
 Authorization: Bearer invalid.token.value
 
+### 닉네임 변경 (200) - 바뀐 내 정보. 태그는 그대로다
+PATCH {{baseUrl}}/api/v1/users/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "nickname": "새닉네임"
+}
+
+### 규칙에 안 맞는 닉네임 (400 INVALID_INPUT) - 한글·영문·숫자 2~20자만
+PATCH {{baseUrl}}/api/v1/users/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "nickname": "새 닉네임!"
+}
+
 ### 내 태그 저장 (200) - 초대받을 계정으로 로그인한 뒤 실행. 응답의 tag를 inviteeTag로 저장
 GET {{baseUrl}}/api/v1/users/me
 Authorization: Bearer {{accessToken}}
@@ -25,4 +43,29 @@ Authorization: Bearer {{accessToken}}
 
 ### 없는 태그 (404 USER_NOT_FOUND)
 GET {{baseUrl}}/api/v1/users/tags/UUUUUU
+Authorization: Bearer {{accessToken}}
+
+### ===== 회원 탈퇴 =====
+# ※ 맨 마지막에 실행한다. 탈퇴한 계정으로는 다시 로그인할 수 없다 (같은 이메일로 새로 가입은 된다)
+
+### 비밀번호가 틀리면 (400 INVALID_PASSWORD) - 아무것도 지우지 않는다
+DELETE {{baseUrl}}/api/v1/users/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "password": "wrongPassword1!"
+}
+
+### 회원 탈퇴 (204) - 방장인 방 삭제, 참여 중인 방 나가기, 혼자 쓰던 내 캘린더 삭제, 로그인 쿠키 삭제
+DELETE {{baseUrl}}/api/v1/users/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "password": "Passw0rd!"
+}
+
+### 탈퇴 뒤 내 정보 (404 USER_NOT_FOUND) - Access Token은 만료(30분) 전이라 인증은 통과한다
+GET {{baseUrl}}/api/v1/users/me
 Authorization: Bearer {{accessToken}}

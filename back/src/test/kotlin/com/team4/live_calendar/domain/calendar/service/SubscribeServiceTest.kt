@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 @DataJpaTest
-@Import(JpaConfig::class, SubscribeService::class, CalendarGroupService::class, EventService::class,
+@Import(JpaConfig::class, SubscribeService::class, CalendarGroupService::class, CalendarService::class, EventService::class,
     EventHistoryService::class, NotificationOutboxService::class,)
 class SubscribeServiceTest(
     @Autowired private val service: SubscribeService,

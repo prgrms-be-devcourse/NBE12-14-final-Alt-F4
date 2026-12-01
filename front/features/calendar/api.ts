@@ -1,4 +1,5 @@
 import { api } from "@/shared/api/client";
+import { IDEMPOTENCY_HEADER } from "@/shared/api/idempotency";
 import type { CalendarCreateRequest, CalendarDetail, CalendarGroup, CalendarUpdateRequest } from "./types";
 
 // ===== 그룹 (내 개인 폴더) =====
@@ -8,8 +9,8 @@ export function fetchGroups(): Promise<CalendarGroup[]> {
   return api<CalendarGroup[]>("/api/v1/groups");
 }
 
-export function createGroup(name: string) {
-  return api<{ id: number }>("/api/v1/groups", { method: "POST", body: { name } });
+export function createGroup({ name, idempotencyKey }: { name: string; idempotencyKey: string }) {
+  return api<{ id: number }>("/api/v1/groups", { method: "POST", body: { name }, headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
 }
 
 export function renameGroup({ id, name }: { id: number; name: string }) {
@@ -23,8 +24,8 @@ export function deleteGroup(id: number) {
 
 // ===== 캘린더 =====
 
-export function createCalendar(request: CalendarCreateRequest) {
-  return api<CalendarDetail>("/api/v1/calendars", { method: "POST", body: request });
+export function createCalendar({ idempotencyKey, ...request }: CalendarCreateRequest & { idempotencyKey: string }) {
+  return api<CalendarDetail>("/api/v1/calendars", { method: "POST", body: request, headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
 }
 
 export function fetchCalendar(id: number) {
@@ -63,8 +64,8 @@ export function leaveCalendar(id: number) {
 
 // ===== 카테고리 (OWNER·EDITOR) =====
 
-export function createCategory(body: { calendarId: number; name: string; color: string | null }) {
-  return api<{ id: number }>("/api/v1/categories", { method: "POST", body });
+export function createCategory({ idempotencyKey, ...body }: { calendarId: number; name: string; color: string | null; idempotencyKey: string }) {
+  return api<{ id: number }>("/api/v1/categories", { method: "POST", body, headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
 }
 
 export function updateCategory({ id, name, color }: { id: number; name: string; color: string | null }) {

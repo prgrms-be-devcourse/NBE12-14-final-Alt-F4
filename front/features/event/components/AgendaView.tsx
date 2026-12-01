@@ -23,7 +23,6 @@ type Props = {
   colorByCalendar: ReadonlyMap<number, string | null>;
   hiddenCalendarIds: ReadonlySet<number>;
   onEventClick: (event: EventItem) => void;
-  onLoadedRangeChange?: (range: { from: number; end: number } | null) => void; // 받은 범위 (툴바 제목용)
 };
 
 type Row = { event: EventItem; time: string; part: string };
@@ -32,7 +31,7 @@ type Row = { event: EventItem; time: string; part: string };
 // - 시작 + 360일까지는 목록 끝이 화면에 보이면 저절로 이어 받는다 (일정이 적어 화면이 안 차도 360일까지 채운다)
 // - 그 뒤로는 사용자가 아래로 스크롤해 맨 아래 가까이 왔을 때만 받는다 (빈 기간이 이어져도 요청이 끝없이 나가지 않게). 더 내릴 수 없으면 "더 보기"
 // 백엔드는 기간과 겹치는 일정을 모두 줘서, 경계를 걸친 일정이 두 페이지에 다 온다 → occurrenceKey로 중복을 뺀다
-export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onEventClick, onLoadedRangeChange }: Props) {
+export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onEventClick }: Props) {
   const from = startOfDay(start);
   const query = useInfiniteQuery({
     queryKey: [...eventQueryKeys.all, "agenda", from.toISOString()],
@@ -95,15 +94,6 @@ export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onE
     root.addEventListener("scroll", onScroll, { passive: true });
     return () => root.removeEventListener("scroll", onScroll);
   }, [hasNextPage, isFetching, isError, isPending, fetchNextPage]);
-
-  // 받은 범위를 화면(툴바 제목)에 알린다. 진짜 데이터일 때만 (이전 데이터를 잠깐 보여 주는 중이면 알리지 않는다)
-  // useLayoutEffect: 캐시된 데이터로 다시 열 때 받기 전 제목이 한 번 그려졌다 바뀌는 깜빡임을 막는다
-  const loadedFromKey = query.data && !query.isPlaceholderData ? Date.parse(query.data.pageParams[0] as string) : null;
-  useLayoutEffect(() => {
-    if (loadedFromKey === null) return;
-    onLoadedRangeChange?.({ from: loadedFromKey, end: loadedEndKey });
-    return () => onLoadedRangeChange?.(null);
-  }, [loadedFromKey, loadedEndKey, onLoadedRangeChange]);
 
   // 시작 날짜가 바뀌면(‹ ›·날짜 고르기) 목록 맨 위부터 보인다 (스크롤 상자를 그대로 써서 이전 위치가 남는다)
   // useLayoutEffect: 이미 받아 둔 날짜로 옮길 때 예전 위치로 한 번 그려졌다 올라가는 깜빡임을 막는다

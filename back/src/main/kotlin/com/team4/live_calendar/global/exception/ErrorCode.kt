@@ -10,6 +10,13 @@ enum class ErrorCode(
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "입력값이 올바르지 않습니다."),
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다."),
 
+    // 멱등성 키 (한 번만 실행돼야 하는 쓰기 요청)
+    IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "Idempotency-Key 헤더가 필요합니다."),
+    // 같은 키로 다른 요청을 보냈다 (프론트가 키를 잘못 재사용함). IETF 멱등성 키 초안의 권고대로 422
+    IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "이미 다른 요청에 쓴 Idempotency-Key입니다."),
+    // 같은 키의 첫 요청이 아직 처리 중이다. 잠시 뒤 같은 키로 다시 보내면 첫 응답을 받는다
+    IDEMPOTENCY_REQUEST_IN_PROGRESS(HttpStatus.CONFLICT, "같은 요청을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+
     // 인증 · 회원
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
@@ -17,6 +24,8 @@ enum class ErrorCode(
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
+    // 로그인한 상태에서 비밀번호를 다시 확인할 때. 401이면 프론트가 토큰 만료로 보고 재발급·로그아웃을 하므로 400
+    INVALID_PASSWORD(HttpStatus.BAD_REQUEST, "비밀번호가 올바르지 않습니다."),
 
     // 일정
     EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "일정을 찾을 수 없습니다."),
@@ -31,6 +40,7 @@ enum class ErrorCode(
 
     // 공유
     SHARE_NOT_FOUND(HttpStatus.NOT_FOUND, "공유 항목을 찾을 수 없습니다."),
+    SHARE_IMAGE_DELETE_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "공유 이미지 삭제에 실패했습니다. 잠시 후 다시 시도해 주세요."),
 
     // 구독
     CALENDAR_RELATION_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 이용 중인 캘린더입니다."),
@@ -64,4 +74,6 @@ enum class ErrorCode(
     OUT_OF_ROOM_RANGE(HttpStatus.BAD_REQUEST, "조율 범위 안의 시간으로만 확정할 수 있습니다."),
     // 다른 캘린더의 일정 id를 조율방 API로 고치지 못하게 한다
     ROOM_EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "조율방의 확정 일정을 찾을 수 없습니다."),
+    // 권한이 아니라 "방장"이라는 지금 상태와 충돌해서 409. 할 수 있는 일(삭제)을 같이 알려 준다
+    ROOM_OWNER_CANNOT_LEAVE(HttpStatus.CONFLICT, "방장은 나갈 수 없습니다. 방을 삭제해 주세요."),
 }

@@ -4,6 +4,7 @@ import com.team4.live_calendar.domain.calendar.dto.CalendarGroupRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarGroupResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarGroupWithCalendarsResponse
 import com.team4.live_calendar.domain.calendar.service.CalendarGroupService
+import com.team4.live_calendar.global.idempotency.IdempotencyService
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/api/v1/groups")
 class CalendarGroupController(
     private val calendarGroupService: CalendarGroupService,
+    private val idempotencyService: IdempotencyService,
 ) {
 
     // 내 그룹과 그 안의 내 캘린더. 처음엔 그룹이 없어 빈 목록이다
@@ -29,12 +32,17 @@ class CalendarGroupController(
     fun findMyGroups(@CurrentUserId userId: Long): List<CalendarGroupWithCalendarsResponse> =
         calendarGroupService.findMyGroups(userId)
 
+    // Idempotency-Key 필수: 응답이 유실돼 다시 보내도 그룹은 하나만 생기고 첫 응답을 받는다
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun create(
         @CurrentUserId userId: Long,
+        @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
         @Valid @RequestBody request: CalendarGroupRequest,
-    ): CalendarGroupResponse = calendarGroupService.create(userId, request)
+    ): CalendarGroupResponse =
+        idempotencyService.execute(userId, idempotencyKey, "POST /groups", request, CalendarGroupResponse::class.java) {
+            calendarGroupService.create(userId, request)
+        }
 
     // 이름만 바꾼다
     @PatchMapping("/{id}")

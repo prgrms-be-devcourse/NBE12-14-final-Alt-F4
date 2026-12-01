@@ -53,10 +53,11 @@ class AuthService(
         return issueTokens(user)
     }
 
-    @Transactional
+    // 재사용 감지로 토큰 가족을 폐기한 뒤 401을 던지므로, 그 폐기가 커밋되도록 BusinessException으로는 롤백하지 않는다
+    @Transactional(noRollbackFor = [BusinessException::class])
     fun refresh(rawRefreshToken: String): AuthTokens {
-        val user = refreshTokenService.consume(rawRefreshToken)
-        return issueTokens(user)
+        val consumed = refreshTokenService.consume(rawRefreshToken)
+        return issueTokens(consumed.user, consumed.familyId)
     }
 
     @Transactional
@@ -65,10 +66,11 @@ class AuthService(
     }
 
     // 로그인·재발급 공통: 새 Access Token과 새 Refresh Token을 함께 발급한다
-    private fun issueTokens(user: User) = AuthTokens(
+    // familyId가 없으면(로그인) 새 토큰 가족을 시작한다
+    private fun issueTokens(user: User, familyId: String? = null) = AuthTokens(
         accessToken = jwtTokenProvider.createAccessToken(requireNotNull(user.id)),
         accessTokenExpiresIn = jwtTokenProvider.accessTokenExpirySeconds,
-        refreshToken = refreshTokenService.issue(user),
+        refreshToken = if (familyId == null) refreshTokenService.issue(user) else refreshTokenService.issue(user, familyId),
     )
 
 }

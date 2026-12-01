@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Compass, LogIn, Users } from "lucide-react";
+import { CalendarDays, Compass, LogIn, Share2, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ComponentType } from "react";
@@ -15,6 +15,7 @@ import { MenuButton } from "@/shared/ui/MenuButton";
 const menus: { href: string; label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }> }[] = [
   { href: "/calendar", label: "캘린더", icon: CalendarDays },
   { href: "/rooms", label: "조율", icon: Users },
+  { href: "/my-shares", label: "공유", icon: Share2 },
   { href: "/explore", label: "둘러보기", icon: Compass },
 ];
 

@@ -3,6 +3,7 @@ import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 import { addDays } from "date-fns";
 import { calendarQueryKeys, displayMutationKey } from "@/features/calendar/hooks";
 import type { CalendarGroup } from "@/features/calendar/types";
+import type { RoomSignal } from "@/features/room/types";
 import { eventQueryKeys } from "@/features/event/hooks";
 import { AGENDA_PAGE_DAYS } from "@/features/event/lib/viewRange";
 import { refreshSession, session } from "@/shared/api/session";
@@ -13,6 +14,7 @@ import { API_URL } from "@/shared/config/env";
 // - /topic/calendars/{id}: 그 캘린더의 일정·캘린더·카테고리가 바뀌었다. 그 캘린더를 이용하는 모두에게 온다
 // 구독할 캘린더는 그룹 목록(GET /groups)을 따른다. 목록이 바뀌면 구독도 늘리고 줄인다
 // (캘린더 만들기·구독 해지·조율방 만들기는 목록을 다시 불러오므로 따로 구독하지 않아도 된다)
+// - /topic/rooms/{방 코드}: 방 화면이 열려 있는 동안만 구독한다(watchRoom). 채팅은 내용이 같이 오고, 나머지 방 신호는 다시 조회하라는 뜻
 
 type CalendarSignal = {
   type: "EVENTS_CHANGED" | "CALENDAR_UPDATED" | "CALENDAR_DELETED" | "CATEGORIES_CHANGED";
@@ -25,6 +27,7 @@ type CalendarSignal = {
 const WS_URL = `${API_URL.replace(/^http/, "ws")}/ws`;
 const DISPLAY_QUEUE = "/user/queue/display";
 const calendarTopic = (calendarId: number) => `/topic/calendars/${calendarId}`;
+const roomTopic = (roomId: string) => `/topic/rooms/${roomId}`;
 const GROUPS_HASH = hashKey(calendarQueryKeys.groups);
 
 // 다시 불러올 것을 모아 두었다가 한 번에 부른다 (여러 사람이 동시에 몰아서 부르지 않게 조금씩 흩뜨린다)
@@ -36,9 +39,28 @@ const REFRESH_COOLDOWN_MS = 60_000;
 type Pending = { groups: boolean; calendarDetail: boolean; allEvents: boolean; ranges: Array<[number, number]> };
 const emptyPending = (): Pending => ({ groups: false, calendarDetail: false, allEvents: false, ranges: [] });
 
+// 방 화면이 보고 있는 방 → 그 방 신호를 받을 함수들. 연결과 상관없이 등록해 두면 연결될 때(다시 연결 포함) 구독한다
+type RoomSignalHandler = (signal: RoomSignal) => void;
+const roomWatchers = new Map<string, Set<RoomSignalHandler>>();
+let syncRooms: (() => void) | null = null;
+
+// 방 화면이 열릴 때 부르고, 돌려받은 함수를 닫힐 때 부른다 (같은 방을 여러 곳에서 봐도 구독은 하나)
+export function watchRoom(roomId: string, handler: RoomSignalHandler): () => void {
+  const handlers = roomWatchers.get(roomId) ?? new Set<RoomSignalHandler>();
+  handlers.add(handler);
+  roomWatchers.set(roomId, handlers);
+  syncRooms?.();
+  return () => {
+    handlers.delete(handler);
+    if (handlers.size === 0) roomWatchers.delete(roomId);
+    syncRooms?.();
+  };
+}
+
 // 연결을 시작하고, 끝낼 함수를 돌려준다 (로그인한 동안만 부른다)
 export function startRealtimeSync(queryClient: QueryClient): () => void {
   const calendarSubscriptions = new Map<number, StompSubscription>();
+  const roomSubscriptions = new Map<string, StompSubscription>();
   let pending = emptyPending();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let needsRefresh = false;
@@ -85,6 +107,29 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
       }
     }
     return added;
+  }
+
+  // 보고 있는 방과 방 주소 구독을 맞춘다
+  // afterReconnect: 끊긴 동안(또는 연결 전) 온 채팅·변경은 다시 오지 않아서, 새로 구독한 방의 데이터를 다시 부른다
+  function syncRoomSubscriptions(afterReconnect = false) {
+    if (!client.connected) return;
+    for (const [roomId, subscription] of roomSubscriptions) {
+      if (!roomWatchers.has(roomId)) {
+        subscription.unsubscribe();
+        roomSubscriptions.delete(roomId);
+      }
+    }
+    for (const roomId of roomWatchers.keys()) {
+      if (roomSubscriptions.has(roomId)) continue;
+      roomSubscriptions.set(
+        roomId,
+        client.subscribe(roomTopic(roomId), (message) => {
+          const signal = parse<RoomSignal>(message);
+          if (signal) roomWatchers.get(roomId)?.forEach((handler) => handler(signal));
+        }),
+      );
+      if (afterReconnect) void queryClient.invalidateQueries({ predicate: (query) => isRoomQuery(query, roomId) });
+    }
   }
 
   function handleCalendarSignal(message: IMessage) {
@@ -152,8 +197,10 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
       connectedThisAttempt = true;
       // 끊기면 서버 구독도 사라지므로 처음부터 다시 구독한다
       calendarSubscriptions.clear();
+      roomSubscriptions.clear();
       client.subscribe(DISPLAY_QUEUE, handleDisplaySignal);
       syncCalendarSubscriptions();
+      syncRoomSubscriptions(true);
       // 구독하기 전(또는 끊긴 동안)의 변경은 신호로 오지 않아서 한 번 다시 불러온다
       pending.groups = pending.allEvents = true;
       schedule();
@@ -175,10 +222,12 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
     }
   });
 
+  syncRooms = () => syncRoomSubscriptions();
   client.activate();
 
   return () => {
     stopped = true;
+    syncRooms = null;
     stopWatchingGroups();
     if (timer) clearTimeout(timer);
     void client.deactivate();
@@ -217,6 +266,12 @@ function agendaLoadedRange(data: unknown): [number, number] | null {
   const from = Date.parse(first);
   const end = Date.parse(lastTo);
   return Number.isNaN(from) || Number.isNaN(end) ? null : [from, end];
+}
+
+// 이 방의 쿼리 (["room", 종류, 방 코드, ...])
+function isRoomQuery(query: Query, roomId: string): boolean {
+  const [scope, , id] = query.queryKey;
+  return scope === "room" && id === roomId;
 }
 
 function parse<T>(message: IMessage): T | null {

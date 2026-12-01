@@ -23,6 +23,8 @@ import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.time.LocalTime
+import com.team4.live_calendar.global.idempotency.IdempotencyService
+import java.util.UUID
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -72,6 +74,7 @@ class CalendarControllerTest(
 
         // when
         val result = mockMvc.post("/api/v1/calendars") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = """{"name": "야구", "description": "KBO", "color": "#FF0000", "timezone": "Asia/Seoul", "groupId": ${group.id}}"""
@@ -95,6 +98,7 @@ class CalendarControllerTest(
         listOf(json(""), json("   "), json("가".repeat(101)), json("야구", color = "#".repeat(31))).forEach { body ->
             // when
             val result = mockMvc.post("/api/v1/calendars") {
+                header(IdempotencyService.HEADER, UUID.randomUUID().toString())
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
                 content = body
@@ -112,6 +116,7 @@ class CalendarControllerTest(
     fun `생성에서 잘못된 시간대는 400 INVALID_INPUT`() {
         // when
         val result = mockMvc.post("/api/v1/calendars") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = json("야구", timezone = "Mars/Base")

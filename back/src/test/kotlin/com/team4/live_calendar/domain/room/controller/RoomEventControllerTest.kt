@@ -10,6 +10,7 @@ import com.team4.live_calendar.domain.room.service.RoomEventService
 import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.idempotency.IdempotencyService
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.BeforeEach
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
+import java.util.UUID
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -105,6 +107,7 @@ class RoomEventControllerTest(
 
     private fun postEvent(roomCode: String, by: User, body: String) =
         mockMvc.post("/api/v1/rooms/$roomCode/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
             content = body
@@ -112,6 +115,7 @@ class RoomEventControllerTest(
 
     private fun patchEvent(eventId: Long, by: User, body: String) =
         mockMvc.patch("/api/v1/rooms/${room.id}/events/$eventId") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
             content = body
@@ -214,6 +218,7 @@ class RoomEventControllerTest(
     fun `공통 캘린더에 일반 일정 API로 일정을 만들면 403 FORBIDDEN`() {
         // when: 조율 범위 밖 시간을 /api/v1/events로 우회해서 넣으려는 경우
         val result = mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """
@@ -374,7 +379,7 @@ class RoomEventControllerTest(
         val event = confirm()
 
         // when
-        mockMvc.delete("/api/v1/rooms/${room.id}/events/${event.id}") { with(loginAs(guest)) }
+        mockMvc.delete("/api/v1/rooms/${room.id}/events/${event.id}") { with(loginAs(guest)); header(IdempotencyService.HEADER, UUID.randomUUID().toString()) }
             .andExpect { status { isNoContent() } }
 
         // then
@@ -409,7 +414,7 @@ class RoomEventControllerTest(
         val stranger = persist(User.signUp("stranger@mail.com", "{bcrypt}hash", "모르는회원"))
 
         // when
-        val result = mockMvc.delete("/api/v1/rooms/${room.id}/events/${event.id}") { with(loginAs(stranger)) }
+        val result = mockMvc.delete("/api/v1/rooms/${room.id}/events/${event.id}") { with(loginAs(stranger)); header(IdempotencyService.HEADER, UUID.randomUUID().toString()) }
 
         // then
         result.andExpect {

@@ -36,12 +36,17 @@ app:
   event:
     trash-purge:
       enabled: false
+  idempotency:
+    cleanup:
+      enabled: false
   cors:
     allowed-origins:
       - http://localhost:3000
   auth:
     cookie:
       secure: false
+    token-cleanup:
+      enabled: false
   # 테스트 전용 값
   sqids:
     room-alphabet: 9T1CV48Z7FQGS0KY3HMBAJWNXD2PR6E5

@@ -6,6 +6,7 @@ import { IconButton } from "./IconButton";
 
 type Props = {
   title: string;
+  ariaLabel?: string;
   onClose: () => void;
   children: ReactNode;
   width?: "sm" | "md";
@@ -17,7 +18,7 @@ type Props = {
 // - 처음 포커스: data-autofocus가 붙은 요소 (React의 autoFocus는 창이 열리기 전에 실행돼 쓰지 않는다)
 // - 닫으면 창을 열기 전에 포커스가 있던 곳으로 돌려준다
 // - Esc·바깥 클릭으로 닫는다. 바깥은 누르기와 떼기가 모두 바깥일 때만 (입력 칸에서 끌어 선택하다 바깥에서 떼도 닫히지 않게)
-export function Modal({ title, onClose, children, width = "md", busy = false }: Props) {
+export function Modal({ title, ariaLabel, onClose, children, width = "md", busy = false }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
   const composingEscape = useRef(false);
@@ -48,7 +49,8 @@ export function Modal({ title, onClose, children, width = "md", busy = false }: 
   return (
     <dialog
       ref={dialogRef}
-      aria-labelledby={titleId}
+      aria-labelledby={title ? titleId : undefined}
+      aria-label={!title ? ariaLabel : undefined}
       onKeyDown={(event) => {
         // 한글을 조합하는 중의 Esc는 조합 취소일 뿐이다
         if (event.key === "Escape") composingEscape.current = event.nativeEvent.isComposing;
@@ -77,10 +79,12 @@ export function Modal({ title, onClose, children, width = "md", busy = false }: 
       }`}
     >
       <div className="max-h-[90vh] overflow-y-auto px-6 pb-6 pt-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 id={titleId} className="min-w-0 break-words text-[17px] font-semibold">
-            {title}
-          </h2>
+        <div className={`mb-4 flex items-center gap-3 ${title ? "justify-between" : "justify-end"}`}>
+          {title && (
+            <h2 id={titleId} className="min-w-0 break-words text-[17px] font-semibold">
+              {title}
+            </h2>
+          )}
           <IconButton label="닫기" size="sm" onClick={onClose} disabled={busy} className="-mr-2">
             <X className="h-[18px] w-[18px]" aria-hidden />
           </IconButton>
