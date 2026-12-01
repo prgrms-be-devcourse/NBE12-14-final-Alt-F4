@@ -72,6 +72,8 @@ class SubscribeService(
 
     @Transactional
     fun cancel(userId: Long, calendarId: Long) {
+        // 마지막 두 구독자가 동시에 취소해도 한 쪽이 아래에서 캘린더를 지우도록 캘린더 줄부터 잠근다
+        calendarService.lockForLeave(calendarId)
         val subscription = subscribeRepository.findByUserIdAndCalendarIdAndRole(
             userId = userId,
             calendarId = calendarId,
