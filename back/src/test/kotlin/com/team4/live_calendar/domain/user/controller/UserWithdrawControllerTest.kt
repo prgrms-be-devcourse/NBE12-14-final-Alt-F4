@@ -292,6 +292,24 @@ class UserWithdrawControllerTest(
     }
 
     @Test
+    fun `주인이 없는 캘린더에서 마지막 이용자가 탈퇴하면 캘린더와 일정을 지운다`() {
+        // given: 다른 회원이 만든 캘린더에 내가 EDITOR로 있고, 만든 회원은 이미 탈퇴해 OWNER 관계가 없다
+        val calendarId = createCalendar(other, "가족")
+        val memberGroup = CalendarGroup.create(member, "모임", 0).also { em.persist(it) }
+        share(calendarId, member, memberGroup, CalendarRole.EDITOR)
+        em.remove(requireNotNull(subscribeRepository.findByUserIdAndCalendarId(requireNotNull(other.id), calendarId)))
+        val eventId = createEvent(member, calendarId)
+
+        // when
+        withdraw().andExpect { status { isNoContent() } }
+
+        // then
+        flushAndClear()
+        assertFalse(calendarRepository.existsById(calendarId))
+        assertFalse(eventRepository.existsById(eventId))
+    }
+
+    @Test
     fun `내 그룹은 남이 쓰는 캘린더가 들어 있어도 모두 지우고 다른 사람의 그룹은 그대로다`() {
         // given
         val sharedCalendar = createCalendar(member, "가족")
