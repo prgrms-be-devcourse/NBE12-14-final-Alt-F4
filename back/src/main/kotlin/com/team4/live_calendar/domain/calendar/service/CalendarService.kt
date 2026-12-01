@@ -137,6 +137,20 @@ class CalendarService(
         if (schedulingRoomRepository.existsByCalendarId(calendarId)) {
             throw BusinessException(ErrorCode.CALENDAR_IN_USE_BY_ROOM)
         }
+        deleteWithData(calendarId)
+    }
+
+    // 마지막 이용 관계가 빠진 캘린더를 지운다 (회원 탈퇴, 구독 취소에서 관계를 지운 뒤 부른다)
+    // 이용하는 사람이 없으면 OWNER 확인을 할 사람도 없어서 권한 확인 없이 지운다. 남겨 두면 아무도 지울 수 없는 캘린더가 된다
+    // 조율방이 쓰는 캘린더는 이용 관계가 없어도 방이 가리키므로 남긴다 (방 삭제 뒤의 공통 캘린더)
+    @Transactional
+    fun deleteIfUnused(calendarId: Long) {
+        if (subscribeRepository.existsByCalendarId(calendarId)) return
+        if (schedulingRoomRepository.existsByCalendarId(calendarId)) return
+        deleteWithData(calendarId)
+    }
+
+    private fun deleteWithData(calendarId: Long) {
         // 일정 수정이 일정 줄을 먼저 잠그므로, 삭제도 첫 삭제 전에 일정 줄을 같은 순서(id 순)로 잠가 데드락을 막는다
         // 권한 확인 뒤에 잠가 권한 없는 요청이 남의 일정 줄을 잠그지 못하게 한다
         eventRepository.lockAllInCalendar(calendarId)

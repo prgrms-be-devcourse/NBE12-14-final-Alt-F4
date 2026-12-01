@@ -73,7 +73,11 @@ class UserWithdrawalService(
         subscribeRepository.findAllByUserId(userId).forEach { subscribe ->
             val calendarId = requireNotNull(subscribe.calendar.id)
             when {
-                subscribe.role != CalendarRole.OWNER -> removeSubscribe(subscribe)
+                subscribe.role != CalendarRole.OWNER -> {
+                    removeSubscribe(subscribe)
+                    // 주인이 이미 탈퇴한 캘린더에서 내가 마지막이면 같이 지운다
+                    calendarService.deleteIfUnused(calendarId)
+                }
                 subscribeRepository.existsByCalendarIdAndUserIdNot(calendarId, userId) -> {
                     revokeInviteLinks(calendarId)
                     removeSubscribe(subscribe)

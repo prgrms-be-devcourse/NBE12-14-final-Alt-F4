@@ -35,6 +35,9 @@ interface SubscribeRepository : JpaRepository<Subscribe, Long> {
     // 이 캘린더를 나 말고 이용하는 사람이 있는지 (회원 탈퇴에서 캘린더를 지울지 남길지 정한다)
     fun existsByCalendarIdAndUserIdNot(calendarId: Long, userId: Long): Boolean
 
+    // 이 캘린더를 이용하는 사람이 한 명이라도 있는지 (마지막 관계가 빠진 캘린더를 지울지 정한다)
+    fun existsByCalendarId(calendarId: Long): Boolean
+
     fun findByUserIdAndCalendarIdAndRole(userId: Long, calendarId: Long, role: CalendarRole): Subscribe?
 
     fun countByUserIdAndCalendarIdInAndRole(userId: Long, calendarIds: Collection<Long>, role: CalendarRole): Long

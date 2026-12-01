@@ -32,6 +32,7 @@ class SubscribeService(
     private val eventOptionRepository: EventOptionRepository,
     private val categoryOptionRepository: CategoryOptionRepository,
     private val shareCalendarConnectionRepository: ShareCalendarConnectionRepository,
+    private val calendarService: CalendarService,
     private val calendarGroupService: CalendarGroupService,
     private val entityManager: EntityManager,
     private val eventPublisher: ApplicationEventPublisher,
@@ -81,6 +82,8 @@ class SubscribeService(
         eventOptionRepository.deleteAllBySubscribeId(subscriptionId)
         categoryOptionRepository.deleteAllBySubscribeId(subscriptionId)
         subscribeRepository.delete(subscription)
+        // 주인이 탈퇴한 캘린더에서 마지막 구독자가 빠지면 아무도 지울 수 없는 캘린더가 남지 않게 지운다
+        calendarService.deleteIfUnused(calendarId)
     }
 
     // 알림 켜고 끄기도 내 화면 설정이라 내 다른 기기에 표시 신호를 보낸다 (그룹 조회의 notificationEnabled가 바뀐다)
