@@ -8,6 +8,8 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   query?: Record<string, QueryValue>;
+  // 추가 헤더 (예: Idempotency-Key)
+  headers?: Record<string, string>;
 };
 
 // 모든 API 호출은 이 함수 하나로 한다
@@ -24,8 +26,8 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   return parse<T>(res);
 }
 
-function send(path: string, { method = "GET", body, query }: RequestOptions): Promise<Response> {
-  const headers = new Headers();
+function send(path: string, { method = "GET", body, query, headers: extraHeaders }: RequestOptions): Promise<Response> {
+  const headers = new Headers(extraHeaders);
   // 인증 API에는 토큰을 붙이지 않는다: 만료된 토큰이 붙으면 permitAll 경로여도 서버가 401을 낸다 (로그아웃이 안 됨)
   const token = isAuthPath(path) ? null : session.getAccessToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);

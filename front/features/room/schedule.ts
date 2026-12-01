@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import type { EventItem } from "@/features/event/types";
 import { eventQueryKeys } from "@/features/event/hooks";
 import { hasCode } from "@/shared/api/errors";
+import { IDEMPOTENCY_HEADER, useIdempotencyKey } from "@/shared/api/idempotency";
 import { roomApi } from "./api";
 import { roomQueryKeys } from "./hooks";
 
@@ -26,14 +27,20 @@ export function useRoomEvents(roomId: string, from: string, to: string) {
   });
 }
 
+// 확정·수정·취소는 서버가 Idempotency-Key를 요구한다. 같은 변경을 다시 보내면(응답 유실 뒤) 같은 키라 한 번만 실행된다
 export function useChangeRoomEvent(roomId: string) {
   const client = useQueryClient();
+  const idempotency = useIdempotencyKey();
   return useMutation({
     mutationFn: (change: Change) => roomApi(roomId, "id" in change ? `/events/${change.id}` : "/events", {
       method: change.method, body: "body" in change ? change.body : undefined,
+      headers: { [IDEMPOTENCY_HEADER]: idempotency.take(change) },
     }),
-    onSuccess: () => Promise.all([roomQueryKeys.events(roomId), roomQueryKeys.freeTimes(roomId), roomQueryKeys.sharedEvents(roomId), eventQueryKeys.all]
-      .map(queryKey => client.invalidateQueries({ queryKey }))),
+    onSuccess: () => {
+      idempotency.reset();
+      return Promise.all([roomQueryKeys.events(roomId), roomQueryKeys.freeTimes(roomId), roomQueryKeys.sharedEvents(roomId), eventQueryKeys.all]
+        .map(queryKey => client.invalidateQueries({ queryKey })));
+    },
     onError: (error) => {
       if (hasCode(error, "EVENT_VERSION_CONFLICT") || hasCode(error, "EVENT_NOT_FOUND"))
         void client.invalidateQueries({ queryKey: roomQueryKeys.events(roomId) });
