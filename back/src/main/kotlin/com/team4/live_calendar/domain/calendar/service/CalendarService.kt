@@ -109,7 +109,7 @@ class CalendarService(
     // 내 이용 관계의 그룹만 바꾼다. 원본·역할·다른 사람의 배치는 그대로
     @Transactional
     fun moveGroup(userId: Long, calendarId: Long, request: CalendarGroupMoveRequest): CalendarResponse {
-        val subscribe = findMySubscribe(userId, findCalendar(calendarId))
+        val subscribe = findMySubscribeForUpdate(userId, calendarId)
         eventPublisher.publishEvent(DisplayChangedEvent(userId))
         subscribe.moveTo(findMyGroup(userId, requireNotNull(request.groupId)))
         return CalendarResponse.from(subscribe)
@@ -119,7 +119,7 @@ class CalendarService(
     // 역할과 상관없이 이용 관계가 있으면 바꿀 수 있다. 원본과 다른 사람의 화면은 그대로
     @Transactional
     fun changeDisplay(userId: Long, calendarId: Long, request: CalendarDisplayRequest) {
-        val subscribe = findMySubscribe(userId, findCalendar(calendarId))
+        val subscribe = findMySubscribeForUpdate(userId, calendarId)
         eventPublisher.publishEvent(DisplayChangedEvent(userId))
         subscribe.changeDisplay(requireNotNull(request.isVisible), request.color)
     }
@@ -197,6 +197,15 @@ class CalendarService(
     private fun findMySubscribe(userId: Long, calendar: Calendar): Subscribe =
         subscribeRepository.findByUserIdAndCalendarId(userId, requireNotNull(calendar.id))
             ?: throw BusinessException(ErrorCode.FORBIDDEN)
+
+    // 내 화면 설정(표시·그룹)을 바꿀 이용 관계를 잠가 읽는다. 저장 때 모든 칸을 UPDATE해서, 잠그지 않고 읽으면
+    // 동시에 바꾼 다른 칸(알림 켜기·끄기 등)을 옛 값으로 되돌린다. 알림 변경(SubscribeService)과 같은 줄 잠금으로 차례로 처리한다
+    // 트랜잭션의 첫 조회여야 한다 (앞 요청이 커밋한 값을 읽도록). 없으면 캘린더가 없을 때 404, 이용 관계가 없을 때 403 (findMySubscribe와 같음)
+    private fun findMySubscribeForUpdate(userId: Long, calendarId: Long): Subscribe =
+        subscribeRepository.findForUpdate(userId, calendarId) ?: run {
+            findCalendar(calendarId)
+            throw BusinessException(ErrorCode.FORBIDDEN)
+        }
 
     // 캘린더 자체를 바꾸거나 지우는 건 OWNER만 (EDITOR는 일정만 편집)
     private fun checkOwner(subscribe: Subscribe): Subscribe {

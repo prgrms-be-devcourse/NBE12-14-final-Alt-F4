@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.event.service
 
+import com.team4.live_calendar.domain.calendar.dto.CalendarDisplayRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarGroupMoveRequest
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -777,6 +779,46 @@ class EventLockTest(
         // then
         assertEquals(409, result.response.status, result.response.contentAsString)
         assertTrue(result.response.contentAsString.contains("\"code\":\"CONCURRENT_UPDATE_CONFLICT\""), result.response.contentAsString)
+    }
+
+    // ===== 이용 관계 잠금 =====
+
+    @Test
+    fun `알림 끄기가 커밋 전일 때 표시를 바꿔도 알림 설정이 되돌아가지 않는다`() {
+        // when: 요청1(알림 끄기)이 이용 관계 줄을 잡은 사이 요청2(표시 끄기, 내 색)
+        val (first, second) = race(
+            { subscribeService.changeNotificationEnabled(owner.id!!, calendar.id!!, false) },
+            { calendarService.changeDisplay(owner.id!!, calendar.id!!, CalendarDisplayRequest(isVisible = false, color = "#123456")) },
+            "%subscribes%",
+        )
+
+        // then: 요청2가 잠금 뒤 최신 줄을 읽어 알림 칸을 옛 값(true)으로 덮어쓰지 않는다
+        assertTrue(first.isSuccess, "요청1 실패: ${first.cause()}")
+        assertTrue(second.isSuccess, "요청2 실패: ${second.cause()}")
+        val saved = subscribeRepository.findById(subscribe.id!!).get()
+        assertFalse(saved.notificationEnabled)
+        assertFalse(saved.isVisible)
+        assertEquals("#123456", saved.color)
+    }
+
+    @Test
+    fun `알림 끄기가 커밋 전일 때 그룹을 옮겨도 알림 설정이 되돌아가지 않는다`() {
+        // given
+        val target = extraGroup(owner)
+
+        // when
+        val (first, second) = race(
+            { subscribeService.changeNotificationEnabled(owner.id!!, calendar.id!!, false) },
+            { calendarService.moveGroup(owner.id!!, calendar.id!!, CalendarGroupMoveRequest(target.id)) },
+            "%subscribes%",
+        )
+
+        // then
+        assertTrue(first.isSuccess, "요청1 실패: ${first.cause()}")
+        assertTrue(second.isSuccess, "요청2 실패: ${second.cause()}")
+        val saved = subscribeRepository.findById(subscribe.id!!).get()
+        assertFalse(saved.notificationEnabled)
+        assertEquals(target.id, saved.group.id)
     }
 
     companion object {
