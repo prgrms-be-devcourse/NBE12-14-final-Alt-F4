@@ -27,6 +27,7 @@ import {
 } from "../hooks";
 import { canEditEvents, canLeave, isOwner } from "../permissions";
 import type { CalendarDetail, CalendarGroup, CalendarSummary } from "../types";
+import { CalendarInviteLinkSection } from "./CalendarInviteLinkSection";
 import { CalendarMemberInvitationSection } from "./CalendarMemberInvitationSection";
 import { CategorySection } from "./CategorySection";
 
@@ -74,6 +75,7 @@ export function CalendarSettingsScreen() {
         <>
           <ShareCreateSection calendarId={calendarId} ownedCalendars={ownedCalendars} />
           <CalendarMemberInvitationSection key={`member-invite-${calendarId}`} calendarId={calendarId} />
+          <CalendarInviteLinkSection key={`link-invite-${calendarId}`} calendarId={calendarId} />
         </>
       )}
       <DangerSection calendar={calendar.data} />
