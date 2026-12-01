@@ -128,7 +128,9 @@ function CreateEventDialog({
 }
 
 // "모든 일정" 수정은 시리즈의 첫 회차 기준으로 채운다 (고른 회차로 채우면 반복 시작이 그 날로 옮겨진다)
-// 폼 값과 보낼 version은 고정한다: 범위 없음·이 일정만·이후는 클릭할 때의 일정, 모든 일정은 창을 연 뒤 새로 받은 시리즈 상세
+// "이 일정과 이후"는 시리즈 값 + 원래 회차 시각으로 채운다 ("이 일정만"으로 옮긴 회차의 시각·글자가 새 반복의 기준이 되지 않게)
+// 폼 값과 보낼 version은 고정한다: 범위 없음·이 일정만은 클릭할 때의 일정, 모든 일정은 창을 연 뒤 새로 받은 시리즈 상세,
+// 이후는 창을 연 뒤 받은 시리즈 값 + 클릭할 때의 version (그사이 시리즈가 바뀌었으면 409로 알린다)
 function EditEventDialog({
   event,
   scope,
@@ -140,9 +142,8 @@ function EditEventDialog({
   calendars: CalendarSummary[];
   onClose: () => void;
 }) {
-  // "이 일정과 이후" + COUNT 반복: 첫 회차인지 보려면 시리즈 시작이 필요하다
   const countRule = scope === "THIS_AND_FOLLOWING" && hasCount(event.rrule);
-  const series = useEvent(event.id, scope === "ALL" || countRule);
+  const series = useEvent(event.id, scope === "ALL" || scope === "THIS_AND_FOLLOWING");
   // 시리즈 상세는 이 창을 연 뒤 받은 값만 쓴다 (캐시에 남은 옛 version을 고정하면 내 수정 때문에 409가 난다)
   // isSuccess는 쓰지 않는다: 폼을 연 채 다시 조회하다 실패하면 거짓이 되어 폼이 사라진다. dataUpdatedAt은 실패해도 그대로다
   const [openedAt] = useState(() => Date.now());
@@ -150,9 +151,11 @@ function EditEventDialog({
   const mutation = useUpdateEvent();
   const idempotency = useIdempotencyKey();
   const guard = useDiscardGuard(onClose);
-  const source = scope === "ALL" ? seriesData : countRule && !seriesData ? undefined : event;
-  // 남은 횟수는 계산하지 않는다: 첫 회차가 아니면 종료를 다시 고르기 전까지 막는다 (첫 회차면 서버가 ALL과 같게 처리)
-  const countBlocked = countRule && seriesData !== undefined && Date.parse(seriesData.startAt) !== Date.parse(event.occurrenceStart);
+  const source = scope === "ALL" ? seriesData : scope === "THIS_AND_FOLLOWING" ? seriesData && atOccurrence(seriesData, event) : event;
+  // 첫 회차면 서버가 "이후"를 ALL과 같게 처리한다
+  const firstOccurrence = seriesData !== undefined && Date.parse(seriesData.startAt) === Date.parse(event.occurrenceStart);
+  // 남은 횟수는 계산하지 않는다: 첫 회차가 아니면 종료를 다시 고르기 전까지 막는다
+  const countBlocked = countRule && seriesData !== undefined && !firstOccurrence;
 
   function save(body: EventUpdateBody, version: number) {
     // version도 보내는 본문이라 지문에 넣는다 (창을 연 순간 값으로 고정돼 한 창 안에서는 바뀌지 않는다)
@@ -266,6 +269,21 @@ function EditEventForm({
       )}
     </>
   );
+}
+
+// "이 일정과 이후" 폼의 기준: 시리즈 값(글자·카테고리·종일·시간대·반복) + 원래 회차 시각 + 클릭할 때의 version
+// 끝은 시리즈 길이만큼 (서버가 회차를 펼칠 때와 같은 순간 차이)
+// version을 시리즈 상세 값으로 쓰면 클릭한 뒤 다른 곳에서 시리즈를 바꿔도 409가 나지 않는다 (반복이 풀렸으면 단건 일정이 말없이 옮겨진다)
+function atOccurrence(series: EventItem, clicked: EventItem): EventItem {
+  const start = Date.parse(clicked.occurrenceStart);
+  const end = start + (Date.parse(series.endAt) - Date.parse(series.startAt));
+  return {
+    ...series,
+    startAt: clicked.occurrenceStart,
+    endAt: new Date(end).toISOString(),
+    occurrenceStart: clicked.occurrenceStart,
+    version: clicked.version,
+  };
 }
 
 function goneMessage(error: unknown): string {
@@ -478,12 +496,12 @@ function zonePeriodText(event: EventItem): string {
   }
 }
 
-// 반복 문구: 이 회차의 날짜(시간 일정은 일정 시간대, 종일은 UTC 날짜) 기준
+// 반복 문구: 이 회차의 원래 날짜(시간 일정은 일정 시간대, 종일은 UTC 날짜) 기준. "이 일정만"으로 옮긴 회차도 옮기기 전 날짜로
 function repeatText(event: EventItem): string {
-  let startDate = event.startAt.slice(0, 10);
+  let startDate = event.occurrenceStart.slice(0, 10);
   if (!event.isAllDay) {
     try {
-      startDate = format(new TZDate(Date.parse(event.startAt), event.timezone), "yyyy-MM-dd");
+      startDate = format(new TZDate(Date.parse(event.occurrenceStart), event.timezone), "yyyy-MM-dd");
     } catch {
       // 시간대를 모르면 UTC 날짜
     }
