@@ -121,7 +121,7 @@ class CategoryServiceTest(
             // then
             assertEquals(shared.calendar.id, created.calendarId)
             assertEquals("멘토링", created.name)
-            assertEquals("#4285F4", created.color)
+            assertEquals("#4285f4", created.color)
             val saved = em.find(EventCategory::class.java, created.id)
             assertNotNull(saved)
             assertEquals(shared.calendar.id, saved.calendar.id)
@@ -192,11 +192,11 @@ class CategoryServiceTest(
 
             // then
             assertEquals("1:1 멘토링", updated.name)
-            assertEquals("#34A853", updated.color)
+            assertEquals("#34a853", updated.color)
             assertEquals(shared.calendar.id, updated.calendarId)
             val saved = em.find(EventCategory::class.java, category.id)
             assertEquals("1:1 멘토링", saved.name)
-            assertEquals("#34A853", saved.color)
+            assertEquals("#34a853", saved.color)
         }
     }
 

@@ -797,8 +797,9 @@ class EventService(
             }
             startAt.toInstant() to endAt.toInstant()
         }
-        if (period.second.isBefore(period.first)) {
-            throw BusinessException(ErrorCode.INVALID_EVENT_TIME)
+        // 끝은 시작보다 뒤여야 한다 (종일은 끝에 하루를 더해 같은 날짜도 통과). 이미 저장된 길이 0 일정은 그대로 둔다
+        if (!period.second.isAfter(period.first)) {
+            throw BusinessException(ErrorCode.INVALID_EVENT_TIME, "종료 일시는 시작 일시보다 뒤여야 합니다.")
         }
         return period
     }

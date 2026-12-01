@@ -83,7 +83,7 @@ export function CreateCalendarDialog({ groups, initialGroupId, onClose }: Props)
           onChange={() => setNameError(null)}
         />
         <ColorPicker value={color} onChange={setColor} />
-        <TextareaField label="설명 (선택)" name="description" />
+        <TextareaField label="설명 (선택)" name="description" maxLength={5000} />
         {groups.length > 0 ? (
           <div className="flex flex-col gap-1">
             <Dropdown

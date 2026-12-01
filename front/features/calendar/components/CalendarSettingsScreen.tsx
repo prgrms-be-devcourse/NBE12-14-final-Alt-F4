@@ -171,7 +171,7 @@ function InfoSection({ calendar, editable }: { calendar: CalendarDetail; editabl
           error={nameError ?? nameServerError}
           onChange={() => setNameError(null)}
         />
-        <TextareaField label="설명" name="description" defaultValue={calendar.description ?? ""} />
+        <TextareaField label="설명" name="description" maxLength={5000} defaultValue={calendar.description ?? ""} />
         <div className="flex flex-col gap-1">
           <label htmlFor="calendar-color" className="text-sm font-medium text-zinc-700">
             기본 색 (이 캘린더를 쓰는 모든 사람에게 보여요)

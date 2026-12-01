@@ -137,4 +137,23 @@ class NotificationControllerTest(
         authentication(UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()))
 
     private fun <T : Any> persist(entity: T): T = entity.also { entityManager.persist(it) }
+
+    @Test
+    fun `없는 속성으로 정렬하면 400 INVALID_INPUT이고 속성 이름을 알려 주지 않는다`() {
+        // given
+        val user = persist(User.signUp("sort-user@mail.com", "{bcrypt}hash", "정렬 사용자"))
+
+        listOf("nope", "createdAt,sideways").forEach { sort ->
+            // when & then
+            mockMvc.get("/api/v1/notifications") {
+                with(loginAs(user))
+                param("sort", sort)
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_INPUT") }
+                content { string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Did you mean"))) }
+                content { string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(sort.substringAfter(",")))) }
+            }
+        }
+    }
 }

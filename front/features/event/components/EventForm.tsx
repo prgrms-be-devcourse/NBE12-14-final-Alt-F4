@@ -312,6 +312,7 @@ export function EventForm({
               aria-label="설명"
               placeholder="설명"
               rows={3}
+              maxLength={5000}
               value={values.description}
               onChange={(event) => set("description", event.target.value)}
               autoFocus={initial.description === ""}

@@ -2,6 +2,7 @@ package com.team4.live_calendar.global.exception
 
 import org.slf4j.LoggerFactory
 import org.springframework.dao.PessimisticLockingFailureException
+import org.springframework.data.core.PropertyReferenceException
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatusCode
 import org.springframework.http.ProblemDetail
@@ -71,6 +72,13 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
     fun handlePessimisticLockingFailure(e: PessimisticLockingFailureException): ResponseEntity<ProblemDetail> {
         log.warn("Lock conflict ({}): {}", e.javaClass.simpleName, e.message)
         return toResponse(ErrorCode.CONCURRENT_UPDATE_CONFLICT)
+    }
+
+    // 없는 속성으로 정렬하면(?sort=nope) 500 대신 400. 예외 문구에 속성 이름이 들어 있어 기본 문구로 답한다
+    @ExceptionHandler(PropertyReferenceException::class)
+    fun handlePropertyReference(e: PropertyReferenceException): ResponseEntity<ProblemDetail> {
+        log.debug("Invalid property reference: {}", e.message)
+        return toResponse(ErrorCode.INVALID_INPUT)
     }
 
     @ExceptionHandler(Exception::class)

@@ -1,6 +1,7 @@
 package com.team4.live_calendar.domain.calendar.dto
 
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 
 // 캘린더 생성 요청 (이름만 필수)
@@ -9,8 +10,10 @@ class CalendarCreateRequest(
     @field:NotBlank
     @field:Size(max = 100)
     val name: String,
+    @field:Size(max = 5000)
     val description: String? = null,
-    @field:Size(max = 30)
+    // 색은 #RRGGBB만 받는다 (저장은 소문자)
+    @field:Pattern(regexp = "^#[0-9a-fA-F]{6}$")
     val color: String? = null,
     val timezone: String? = null,
     val groupId: Long? = null,

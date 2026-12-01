@@ -9,6 +9,7 @@ import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.dto.RecurrenceScope
+import com.team4.live_calendar.domain.event.entity.Event
 import com.team4.live_calendar.domain.event.entity.EventExceptionType
 import com.team4.live_calendar.domain.event.entity.EventOption
 import com.team4.live_calendar.domain.event.repository.EventExceptionRepository
@@ -365,14 +366,47 @@ class EventRecurrenceScopeServiceTest(
 
     @Test
     fun `시작과 끝이 같은 반복 일정의 회차도 이 일정만 삭제할 수 있다`() {
-        // given
-        val event = createWeekly(start = "2026-11-16T09:00", end = "2026-11-16T09:00")
+        // given: 끝 == 시작은 이제 서비스로 만들 수 없어, 예전에 저장된 일정처럼 엔티티를 직접 저장한다
+        val saved = persist(
+            Event.create(
+                calendar = calendar,
+                category = null,
+                user = owner,
+                title = "주간 회의",
+                description = null,
+                location = null,
+                startAt = kst("2026-11-16T09:00").toInstant(),
+                endAt = kst("2026-11-16T09:00").toInstant(),
+                timezone = "Asia/Seoul",
+                rrule = "FREQ=WEEKLY;BYDAY=MO",
+            ),
+        )
+        val event = EventResponse.from(saved)
 
         // when
         deleteThis(event, kst("2026-11-23T09:00"))
 
         // then
         assertEquals(EventExceptionType.DELETED, exceptionsOf(event).single().type)
+    }
+
+    @Test
+    fun `끝이 시작과 같으면 모든 일정·이 일정만·이후 수정 모두 400 INVALID_EVENT_TIME`() {
+        // given: 11/16, 11/23, 11/30 ...
+        val event = createWeekly()
+        val zeroLength = timedUpdate("2026-11-23T10:00", "2026-11-23T10:00")
+
+        // when & then
+        assertErrorCode(ErrorCode.INVALID_EVENT_TIME) {
+            eventService.update(owner.id!!, event.id, timedUpdate("2026-11-16T08:00", "2026-11-16T08:00"), RecurrenceScope.ALL)
+        }
+        assertErrorCode(ErrorCode.INVALID_EVENT_TIME) { updateThis(event, kst("2026-11-23T08:00"), zeroLength) }
+        assertErrorCode(ErrorCode.INVALID_EVENT_TIME) {
+            eventService.update(owner.id!!, event.id, zeroLength, RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-11-23T08:00"))
+        }
+        // 아무것도 바뀌지 않았다
+        assertTrue(exceptionsOf(event).isEmpty())
+        assertEquals("FREQ=WEEKLY;BYDAY=MO", eventRepository.findById(event.id).get().rrule)
     }
 
     // ===== scope 규칙 =====

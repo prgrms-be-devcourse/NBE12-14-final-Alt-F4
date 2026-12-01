@@ -747,4 +747,89 @@ class EventControllerTest(
         mockMvc.delete("/api/v1/events/${created.id}/hidden").andExpect { status { isUnauthorized() } }
         mockMvc.get("/api/v1/events/hidden").andExpect { status { isUnauthorized() } }
     }
+
+    // ===== 입력 검증 =====
+
+    private fun postEvent(body: String) =
+        mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
+            with(loginAs(owner))
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+
+    private fun descriptionJson(description: String) = """
+        {"calendarId": ${calendar.id}, "title": "팀 회의", "description": "$description",
+         "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T15:00:00+09:00"}
+    """
+
+    @Test
+    fun `일정 설명은 5,000자까지 만들 수 있고 5,001자면 400 INVALID_INPUT`() {
+        // when & then: 영문·한글 5,000자는 만들어진다 (한글 5,000자는 TEXT 64KB 안)
+        postEvent(descriptionJson("a".repeat(5000))).andExpect { status { isCreated() } }
+        postEvent(descriptionJson("가".repeat(5000))).andExpect { status { isCreated() } }
+        postEvent(descriptionJson("가".repeat(5001))).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_INPUT") }
+            jsonPath("$.errors[0].field") { value("description") }
+        }
+    }
+
+    @Test
+    fun `일정 수정에서 설명이 5,001자면 400 INVALID_INPUT이고 5,000자는 200`() {
+        // given
+        val created = createEvent()
+        fun patch(description: String, version: Long) = mockMvc.patch("/api/v1/events/${created.id}") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
+            with(loginAs(owner))
+            contentType = MediaType.APPLICATION_JSON
+            content = """
+                {"title": "팀 회의", "description": "$description",
+                 "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T15:00:00+09:00", "version": $version}
+            """
+        }
+
+        // when & then
+        patch("가".repeat(5001), 0).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_INPUT") }
+        }
+        patch("가".repeat(5000), 0).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `시간 일정의 끝이 시작과 같으면 400 INVALID_EVENT_TIME`() {
+        // when
+        val result = postEvent(
+            """
+            {"calendarId": ${calendar.id}, "title": "팀 회의",
+             "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T14:00:00+09:00"}
+            """,
+        )
+
+        // then
+        result.andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_EVENT_TIME") }
+            jsonPath("$.detail") { value("종료 일시는 시작 일시보다 뒤여야 합니다.") }
+        }
+    }
+
+    @Test
+    fun `종일 일정은 시작과 끝 날짜가 같아도 만들 수 있다`() {
+        // when
+        val result = postEvent(
+            """
+            {"calendarId": ${calendar.id}, "title": "워크숍", "isAllDay": true,
+             "startDate": "2026-11-18", "endDate": "2026-11-18"}
+            """,
+        )
+
+        // then
+        result.andExpect {
+            status { isCreated() }
+            jsonPath("$.startAt") { value("2026-11-18T00:00:00Z") }
+            jsonPath("$.endAt") { value("2026-11-19T00:00:00Z") }
+        }
+    }
 }
