@@ -19,6 +19,7 @@ import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
+import com.team4.live_calendar.global.idempotency.IdempotencyService
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -54,6 +55,7 @@ class EventLockTest(
     @Autowired private val calendarGroupRepository: CalendarGroupRepository,
     @Autowired private val subscribeRepository: SubscribeRepository,
     @Autowired private val jdbcTemplate: JdbcTemplate,
+    @Autowired private val idempotencyService: IdempotencyService,
     @Autowired transactionManager: PlatformTransactionManager,
 ) {
 
@@ -82,6 +84,7 @@ class EventLockTest(
     fun cleanUp() {
         pool.shutdownNow()
         pool.awaitTermination(10, TimeUnit.SECONDS)
+        jdbcTemplate.update("delete from idempotency_keys where user_id = ?", owner.id)
         runCatching { calendarService.delete(owner.id!!, calendar.id!!) }.onFailure { e ->
             if ((e as? BusinessException)?.errorCode != ErrorCode.CALENDAR_NOT_FOUND) {
                 log.warn("테스트 정리: 캘린더 {} 삭제 실패, 데이터가 남을 수 있다", calendar.id, e)
@@ -145,7 +148,7 @@ class EventLockTest(
     )
 
     // 요청1은 트랜잭션 안에서 action을 하고 커밋 전에 멈춘다. 그사이 요청2를 보내 기다리는지 확인한 뒤 요청1을 푼다
-    private fun <A, B> race(first: () -> A, second: () -> B): Pair<Result<A>, Result<B>> {
+    private fun <A, B> race(first: () -> A, second: () -> B, waitingQuery: String = "%event%"): Pair<Result<A>, Result<B>> {
         val holding = CountDownLatch(1)
         val release = CountDownLatch(1)
         val future1: Future<A> = pool.submit<A> {
@@ -160,7 +163,7 @@ class EventLockTest(
         try {
             assertTrue(holding.await(10, TimeUnit.SECONDS), "요청1이 잠금을 잡지 못했다")
             future2 = pool.submit<B> { second() }
-            awaitWaitingQueries(1)
+            awaitWaitingQueries(1, waitingQuery)
         } finally {
             release.countDown()
         }
@@ -169,15 +172,16 @@ class EventLockTest(
 
     // 다른 연결이 일정 쪽 쿼리(events, event_exceptions, event_options)에서 기다리는 중인지
     // innodb_trx·data_lock_waits는 Testcontainers test 계정에 권한이 없어 processlist로 본다
-    private fun awaitWaitingQueries(count: Int) {
+    private fun awaitWaitingQueries(count: Int, waitingQuery: String = "%event%") {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         while (System.nanoTime() < deadline) {
             val waiting = jdbcTemplate.queryForObject(
                 """
                 select count(*) from information_schema.processlist
-                where id <> connection_id() and command = 'Query' and info like '%event%'
+                where id <> connection_id() and command = 'Query' and info like ?
                 """,
                 Long::class.java,
+                waitingQuery,
             )
             if (waiting!! >= count) return
             Thread.sleep(20)
@@ -262,6 +266,67 @@ class EventLockTest(
         assertTrue(first.isSuccess, "요청1(캘린더 삭제) 실패: ${first.cause()}")
         assertEquals(ErrorCode.EVENT_NOT_FOUND, (second.cause() as? BusinessException)?.errorCode, "요청2(회차 수정) 결과: ${second.cause()}")
         assertFalse(calendarRepository.existsById(calendar.id!!))
+    }
+
+    // ===== Idempotency-Key =====
+
+    // 컨트롤러처럼 키를 달고 고친다
+    private fun updateWithKey(event: EventResponse, key: String, title: String) =
+        idempotencyService.execute(
+            owner.id!!, key, "PATCH /events/${event.id}?scope=null&occurrenceStart=null",
+            request(title, "2026-11-18T14:00", "2026-11-18T16:00", version = 0, rrule = null), EventResponse::class.java,
+        ) {
+            eventService.update(owner.id!!, event.id, request(title, "2026-11-18T14:00", "2026-11-18T16:00", version = 0, rrule = null))
+        }
+
+    @Test
+    fun `다른 키를 단 수정 두 개가 동시에 오면 뒤 요청은 409다`() {
+        // given
+        val event = createSingle()
+
+        // when: 요청2는 키 줄을 넣은 뒤 일정 줄 잠금에서 기다린다
+        val (first, second) = race(
+            { updateWithKey(event, "key-1", "요청1의 제목") },
+            { updateWithKey(event, "key-2", "요청2의 제목") },
+        )
+
+        // then: 키 없을 때와 같다
+        // 잠금 조회는 스냅샷과 상관없이 최신 값을 읽는다. 키 확인 조회는 업무 트랜잭션 밖이라 일정 잠금 규칙에 영향이 없다
+        assertTrue(first.isSuccess, "요청1 실패: ${first.cause()}")
+        assertEquals(ErrorCode.EVENT_VERSION_CONFLICT, (second.cause() as? BusinessException)?.errorCode, "요청2 결과: ${second.cause()}")
+        assertEquals(1, eventRepository.findById(event.id).get().version)
+    }
+
+    @Test
+    fun `같은 키를 단 수정 두 개가 동시에 오면 뒤 요청은 409 IDEMPOTENCY_REQUEST_IN_PROGRESS이고 한 번만 고쳐진다`() {
+        // given
+        val event = createSingle()
+
+        // when: 요청2는 키 줄 저장에서 요청1의 커밋을 기다린 뒤 UNIQUE에 막힌다
+        val (first, second) = race(
+            { updateWithKey(event, "same-key", "같은 제목") },
+            { updateWithKey(event, "same-key", "같은 제목") },
+            waitingQuery = "%insert into idempotency_keys%",
+        )
+
+        // then
+        assertTrue(first.isSuccess, "요청1 실패: ${first.cause()}")
+        assertEquals(ErrorCode.IDEMPOTENCY_REQUEST_IN_PROGRESS, (second.cause() as? BusinessException)?.errorCode, "요청2 결과: ${second.cause()}")
+        assertEquals(1, eventRepository.findById(event.id).get().version)
+    }
+
+    @Test
+    fun `같은 키 요청이 끝난 뒤 다시 보내면 첫 응답을 받고 다시 고치지 않는다`() {
+        // given
+        val event = createSingle()
+        val first = updateWithKey(event, "after-key", "같은 제목")
+
+        // when
+        val second = updateWithKey(event, "after-key", "같은 제목")
+
+        // then
+        assertEquals(first, second)
+        assertEquals(1, eventRepository.findById(event.id).get().version)
     }
 
     // ===== 휴지통 =====
