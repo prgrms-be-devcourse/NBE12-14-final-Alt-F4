@@ -17,6 +17,7 @@ type Props = {
   days: Date[]; // 보여 줄 날 (0시)
   now: Date;
   scrollKey: string; // 이 값이 바뀌거나 처음 열 때만 스크롤을 맞춘다 (주·일을 넘길 때는 그대로)
+  visibleMinutes?: { start: number; end: number };
   initialScrollMinute?: number; // 처음 보일 시각(분). 없으면 오늘이 보이면 지금 1시간 전, 아니면 오전 8시
   onDayClick?: (day: Date) => void; // 날짜 숫자 → 그날 일 보기 (없거나 흐린 날이면 숫자만)
   dimDay?: (day: Date) => boolean; // 흐리게 그릴 날 (예: 조율 기간 밖)
@@ -38,6 +39,7 @@ export function TimeGrid({
   now,
   scrollKey,
   initialScrollMinute,
+  visibleMinutes,
   onDayClick,
   dimDay,
   allDayLanes,
@@ -50,6 +52,8 @@ export function TimeGrid({
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const dayCount = days.length;
+  const startMinute = visibleMinutes?.start ?? 0;
+  const endMinute = visibleMinutes?.end ?? 1440;
   const firstKey = days[0].getTime();
 
   const scrollToStart = useEffectEvent(() => {
@@ -57,9 +61,9 @@ export function TimeGrid({
     if (!container) return;
     const hasToday = days.some((day) => isSameDay(day, now));
     const minute = initialScrollMinute ?? (hasToday ? Math.max(wallMinutes(now) - 60, 0) : 8 * 60);
-    container.scrollTop = (minute / 60) * HOUR_HEIGHT;
+    container.scrollTop = (Math.max(0, minute - startMinute) / 60) * HOUR_HEIGHT;
   });
-  useLayoutEffect(() => scrollToStart(), [scrollKey]);
+  useLayoutEffect(() => scrollToStart(), [scrollKey, startMinute, endMinute]);
 
   function handleColumnClick(event: MouseEvent<HTMLDivElement>, day: Date) {
     if (!onColumnClick) return;
@@ -140,10 +144,11 @@ export function TimeGrid({
 
       {/* 시간 격자 */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pr-3 [scrollbar-gutter:stable]">
-        <div className="relative flex" style={{ height: 24 * HOUR_HEIGHT }}>
+        <div className="relative overflow-clip" style={{ height: (endMinute - startMinute) * HOUR_HEIGHT / 60 }}>
+        <div className="absolute inset-x-0 flex" style={{ height: 24 * HOUR_HEIGHT, top: -startMinute * HOUR_HEIGHT / 60 }}>
           <div className="relative w-16 shrink-0">
             {Array.from({ length: 23 }, (_, index) => index + 1).map((hour) => (
-              <span key={hour} className="absolute right-2.5 -translate-y-1/2 whitespace-nowrap text-[11px] text-muted" style={{ top: hour * HOUR_HEIGHT }}>
+              <span key={hour} className={cn("absolute right-2.5 whitespace-nowrap text-[11px] text-muted", hour * 60 === endMinute ? "-translate-y-full" : hour * 60 !== startMinute && "-translate-y-1/2")} style={{ top: hour * HOUR_HEIGHT }}>
                 {hour < 12 ? `오전 ${hour}시` : hour === 12 ? "오후 12시" : `오후 ${hour - 12}시`}
               </span>
             ))}
@@ -178,6 +183,7 @@ export function TimeGrid({
               );
             })}
           </div>
+        </div>
         </div>
       </div>
     </div>

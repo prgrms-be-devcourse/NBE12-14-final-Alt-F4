@@ -1,11 +1,12 @@
 // 조율방. id는 숫자가 아니라 방 코드(문자열, Sqids)
 // 조율 범위: startDate~endDate(마지막 날 포함)의 매일 dailyStartTime~dailyEndTime (timezone 기준 현지 값)
+// endDate가 null이면 끝 없음: 시작 날짜부터 계속 조율한다 (방은 삭제 전까지 남는다)
 // 끝 시간이 시작보다 이르거나 같으면 다음 날로 넘어간다 (22:00~02:00, 00:00~00:00 = 24시간)
 export type RoomSummary = {
   id: string;
   name: string;
   startDate: string; // yyyy-MM-dd
-  endDate: string;
+  endDate: string | null; // null = 끝 없음
   dailyStartTime: string; // HH:mm(:ss)
   dailyEndTime: string;
   timezone: string;
@@ -29,7 +30,7 @@ export type RoomDetail = RoomSummary & {
 export type RoomCreateRequest = {
   name: string;
   startDate: string;
-  endDate: string;
+  endDate?: string; // 빼면 끝 없음
   dailyStartTime: string; // "09:00"
   dailyEndTime: string;
   timezone: string;
@@ -60,7 +61,7 @@ export type InvitePreview = {
   name: string;
   ownerNickname: string;
   startDate: string; // yyyy-MM-dd
-  endDate: string;
+  endDate: string | null; // null = 끝 없음
   dailyStartTime: string; // HH:mm:ss
   dailyEndTime: string;
   timezone: string;
@@ -89,7 +90,22 @@ export type SharedEvent = {
   calendarName: string | null; // CALENDAR_NAME_AND_TIME일 때만
   title: string | null; // 내 공유만
   eventId: number | null; // 내 공유만
+  calendarId: number | null;
+  categoryId: number | null;
   startAt: string;
   endAt: string;
   isAllDay: boolean;
 };
+
+// 조율방 채팅 메시지. senderTag로 내 메시지를 가른다. 나간 사람의 메시지도 그대로 온다
+export type RoomMessage = { id: number; senderTag: string; nickname: string; content: string; createdAt: string };
+
+// 방 주소(/topic/rooms/{방 코드})로 오는 신호. 채팅만 내용이 같이 오고, 나머지는 "다시 조회하라"는 뜻이다
+export type RoomSignal =
+  | { type: "CHAT_MESSAGE"; roomId: string; message: RoomMessage; occurredAt: string }
+  | {
+      type: "SHARED_EVENTS_CHANGED" | "ROOM_EVENTS_CHANGED" | "MEMBERS_CHANGED" | "ROOM_DELETED";
+      roomId: string;
+      message: null;
+      occurredAt: string;
+    };

@@ -22,6 +22,9 @@ data class SharedEventResponse(
     val title: String?,
     // 내가 공유한 일정만. 일정 고르는 화면에서 이미 공유한 일정에 체크를 미리 켜는 데 쓴다
     val eventId: Long?,
+    // 본인의 공유 목록을 원본 캘린더와 카테고리로 묶을 때만 제공한다
+    val calendarId: Long?,
+    val categoryId: Long?,
     val startAt: Instant,
     val endAt: Instant,
     val isAllDay: Boolean,
@@ -43,6 +46,8 @@ data class SharedEventResponse(
                 calendarName = event.calendar.name.takeIf { shared.displayMode == SharedEventDisplayMode.CALENDAR_NAME_AND_TIME },
                 title = event.title.takeIf { isMine },
                 eventId = event.id.takeIf { isMine },
+                calendarId = if (isMine) event.calendar.id else null,
+                categoryId = if (isMine) event.category?.id else null,
                 startAt = occurrence.startAt,
                 endAt = occurrence.endAt,
                 isAllDay = event.isAllDay,

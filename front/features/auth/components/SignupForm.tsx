@@ -28,7 +28,7 @@ async function signupAndLogin(request: SignupRequest) {
   }
 }
 
-type LocalErrors = { email?: string; password?: string; nickname?: string };
+type LocalErrors = { email?: string; password?: string; confirmPassword?: string; nickname?: string };
 
 export function SignupForm() {
   const router = useRouter();
@@ -48,7 +48,7 @@ export function SignupForm() {
     localErrors.email ?? fieldError(mutation.error, "email") ?? (hasCode(mutation.error, "DUPLICATE_EMAIL") ? errorMessage(mutation.error) : undefined);
   const passwordError = localErrors.password ?? fieldError(mutation.error, "password");
   const nicknameError = localErrors.nickname ?? fieldError(mutation.error, "nickname");
-  const hasFieldError = Boolean(emailError || passwordError || nicknameError);
+  const hasFieldError = Boolean(emailError || passwordError || localErrors.confirmPassword || nicknameError);
 
   // 칸을 고치면 그 칸 오류를 지운다
   function clearErrors(field: keyof LocalErrors) {
@@ -71,8 +71,11 @@ export function SignupForm() {
         ? { nickname: "닉네임을 입력해 주세요." }
         : !isValidNickname(request.nickname) && { nickname: "한글, 영문, 숫자 2~20자로 입력해 주세요." }),
     };
+    const confirmation = form.get("confirmPassword");
+    if (!confirmation) errors.confirmPassword = "비밀번호를 한 번 더 입력해 주세요.";
+    else if (confirmation !== request.password) errors.confirmPassword = "비밀번호가 일치하지 않아요.";
     setLocalErrors(errors);
-    if (errors.email || errors.password || errors.nickname) return;
+    if (Object.keys(errors).length > 0) return;
     mutation.mutate(request);
   }
 
@@ -89,6 +92,7 @@ export function SignupForm() {
         onChange={(event) => {
           setPassword(event.target.value);
           clearErrors("password");
+          clearErrors("confirmPassword");
         }}
         error={passwordError}
         hint={
@@ -103,6 +107,14 @@ export function SignupForm() {
             })}
           </ul>
         }
+      />
+      <PasswordField
+        label="비밀번호 확인"
+        name="confirmPassword"
+        autoComplete="new-password"
+        maxLength={64}
+        error={localErrors.confirmPassword}
+        onChange={() => clearErrors("confirmPassword")}
       />
       <TextField
         label="닉네임"
