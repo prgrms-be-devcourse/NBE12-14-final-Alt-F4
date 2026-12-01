@@ -600,6 +600,66 @@ class ShareControllerTest(
     }
 
     @Test
+    fun `태그 추천은 로그인해야 조회할 수 있다`() {
+        mockMvc.get("/api/v1/shares/tags").andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.code") { value("UNAUTHORIZED") }
+        }
+    }
+
+    @Test
+    fun `태그 추천은 공개 공유와 내 비공개 공유에 연결된 태그만 반환한다`() {
+        val reader = persist(User.signUp("reader-suggestions@mail.com", "{bcrypt}hash", "조회자"))
+        val other = persist(User.signUp("other-suggestions@mail.com", "{bcrypt}hash", "다른 공유자"))
+        val myPrivate = persist(ShareInfo.create(reader, "내 비공개 공유", null, null, isPublic = false))
+        val otherPublic = persist(ShareInfo.create(other, "공개 공유", null, null, isPublic = true))
+        val otherPrivate = persist(ShareInfo.create(other, "다른 비공개 공유", null, null, isPublic = false))
+        persist(ShareTagConnection.create(myPrivate, persist(Tag.create("Sports%_mine"))))
+        val publicTag = persist(Tag.create("Sports%_public"))
+        persist(ShareTagConnection.create(otherPublic, publicTag))
+        persist(ShareTagConnection.create(otherPrivate, publicTag))
+        persist(ShareTagConnection.create(otherPrivate, persist(Tag.create("Sports%_private"))))
+        persist(ShareTagConnection.create(otherPublic, persist(Tag.create("Sports team"))))
+        persist(Tag.create("Sports%_unused"))
+
+        getTagSuggestions(reader, "  sPORTs%_  ").andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(2) }
+            jsonPath("$[0]") { value("Sports%_mine") }
+            jsonPath("$[1]") { value("Sports%_public") }
+        }
+        getTagSuggestions(reader, "  ").andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(0) }
+        }
+    }
+
+    @Test
+    fun `태그 추천은 이름순으로 최대 열 개까지 반환한다`() {
+        val owner = persist(User.signUp("owner-tag-limit@mail.com", "{bcrypt}hash", "공유자"))
+        val share = persist(ShareInfo.create(owner, "공개 공유", null, null, isPublic = true))
+        (11 downTo 1).forEach { index ->
+            val tag = persist(Tag.create("number-${index.toString().padStart(2, '0')}"))
+            persist(ShareTagConnection.create(share, tag))
+        }
+
+        getTagSuggestions(owner, "number-").andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(10) }
+            jsonPath("$[0]") { value("number-01") }
+            jsonPath("$[9]") { value("number-10") }
+        }
+    }
+
+    private fun getTagSuggestions(user: User, keyword: String) =
+        mockMvc.get("/api/v1/shares/tags") {
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()),
+            ))
+            param("keyword", keyword)
+        }
+
+    @Test
     fun `로그인하지 않으면 비공개 공유 상세는 404를 반환한다`() {
         val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
         val calendarId = createOwnedCalendar(owner, "비공개 캘린더")

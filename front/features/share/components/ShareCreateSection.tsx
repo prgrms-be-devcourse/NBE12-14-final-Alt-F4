@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ImagePlus } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -12,16 +12,24 @@ import { CheckboxField, ErrorText, TextareaField } from "@/shared/ui/fields";
 import { CopyButton } from "@/shared/ui/CopyButton";
 import { TextField } from "@/shared/ui/TextField";
 import { createShare } from "../api";
+import { shareQueryKeys } from "../hooks";
+import { readShareTags, shareTagLengthError } from "../tags";
 import { ShareTagField } from "./ShareTagField";
 
 type Props = { calendarId: number; ownedCalendars: CalendarSummary[]; onCreated?: () => void; compact?: boolean };
 
-type FormErrors = { title?: string; calendarIds?: string; image?: string };
+type FormErrors = { title?: string; calendarIds?: string; image?: string; tags?: string };
 
 // 공유 페이지 만들기: 내가 OWNER인 캘린더를 묶어서 등록한다 (이 캘린더는 기본으로 체크)
 export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, compact = false }: Props) {
+  const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: ({ body, image }: { body: Parameters<typeof createShare>[0]; image?: File }) => createShare(body, image),
+    onSuccess: (_response, { body }) => {
+      void queryClient.invalidateQueries({ queryKey: shareQueryKeys.myLists });
+      void queryClient.invalidateQueries({ queryKey: shareQueryKeys.tags });
+      if (body.isPublic) void queryClient.invalidateQueries({ queryKey: shareQueryKeys.lists });
+    },
   });
   const [errors, setErrors] = useState<FormErrors>({});
   const [created, setCreated] = useState<{ shareId: string; isPublic: boolean } | null>(null);
@@ -34,6 +42,7 @@ export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, comp
     const form = new FormData(formElement);
     const title = String(form.get("title") ?? "").trim();
     const calendarIds = form.getAll("calendarIds").map(Number);
+    const tags = readShareTags(form);
     const selectedImage = form.get("image");
     const image = selectedImage instanceof File && selectedImage.size > 0 ? selectedImage : undefined;
     const isAllowedImage = image && ["image/jpeg", "image/png", "image/webp"].includes(image.type);
@@ -42,9 +51,10 @@ export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, comp
       ...(calendarIds.length === 0 && { calendarIds: "캘린더를 하나 이상 골라 주세요." }),
       ...(image && !isAllowedImage && { image: "JPEG, PNG, WebP 이미지 파일만 올릴 수 있어요." }),
       ...(image && image.size > 5 * 1024 * 1024 && { image: "이미지는 5MB 이하로 올려 주세요." }),
+      tags: shareTagLengthError(tags),
     };
     setErrors(nextErrors);
-    if (nextErrors.title || nextErrors.calendarIds || nextErrors.image) {
+    if (nextErrors.title || nextErrors.calendarIds || nextErrors.image || nextErrors.tags) {
       mutation.reset();
       return;
     }
@@ -56,7 +66,7 @@ export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, comp
           content: String(form.get("content") ?? "").trim() || null,
           calendarIds,
           isPublic,
-          tags: form.getAll("tags").map(String),
+          tags,
         },
         image,
       },
@@ -76,7 +86,8 @@ export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, comp
 
   const titleError = errors.title ?? fieldError(mutation.error, "title");
   const calendarIdsError = errors.calendarIds ?? fieldError(mutation.error, "calendarIds");
-  const commonError = mutation.isError && !titleError && !calendarIdsError && !errors.image ? errorMessage(mutation.error) : null;
+  const tagsError = errors.tags ?? fieldError(mutation.error, "tags");
+  const commonError = mutation.isError && !titleError && !calendarIdsError && !errors.image && !tagsError ? errorMessage(mutation.error) : null;
 
   return (
     <section className={compact ? "flex flex-col gap-3" : `${cardClass} flex flex-col gap-3`}>
@@ -101,7 +112,12 @@ export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, comp
           ))}
           <ErrorText id="share-calendars-error" error={calendarIdsError} />
         </fieldset>
-        <ShareTagField key={tagFieldKey} />
+        <ShareTagField
+          key={tagFieldKey}
+          error={tagsError}
+          disabled={mutation.isPending}
+          onChange={() => setErrors((previous) => ({ ...previous, tags: undefined }))}
+        />
         <label className="flex flex-col gap-1 text-[13px] font-medium text-zinc-700">
           대표 이미지 (선택)
           <input
