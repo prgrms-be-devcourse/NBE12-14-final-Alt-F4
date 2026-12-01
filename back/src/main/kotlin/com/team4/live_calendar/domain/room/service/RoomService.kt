@@ -37,6 +37,7 @@ class RoomService(
     private val publicIds: PublicIds,
     private val eventPublisher: ApplicationEventPublisher,
     private val roomSignals: RoomSignals,
+    private val roomLocks: RoomLocks,
 ) {
 
     // 방과 공통 캘린더를 만들고 방장을 첫 참여자로 넣는다
@@ -104,6 +105,8 @@ class RoomService(
     }
 
     private fun deleteRoom(room: SchedulingRoom) {
+        // 참여 수락과 같은 방 줄을 잠가 차례로 처리한다. 수락이 먼저 커밋됐으면 아래 이용 관계 정리가 그 사람까지 지운다
+        roomLocks.lock(requireNotNull(room.id))
         room.delete(Instant.now())
         roomMembership.hideRoomCalendarForAll(room)
         // 참여자 화면이 공통 캘린더 구독을 끊고 목록·일정을 다시 부른다 (이용 관계를 지워도 브로커 구독은 남아 받는다)
