@@ -12,14 +12,19 @@ import com.team4.live_calendar.domain.event.entity.EventOption
 import com.team4.live_calendar.domain.event.service.EventService
 import com.team4.live_calendar.domain.notification.service.EventHistoryService
 import com.team4.live_calendar.domain.notification.service.NotificationOutboxService
+import com.team4.live_calendar.domain.room.realtime.RoomSignals
+import com.team4.live_calendar.domain.room.realtime.SharedEventRoomSignals
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.config.JpaConfig
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
+import com.team4.live_calendar.global.publicid.PublicIdProperties
+import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceException
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
 import org.springframework.context.annotation.Import
 import java.sql.SQLException
@@ -31,7 +36,10 @@ import kotlin.test.assertNull
 
 @DataJpaTest
 @Import(JpaConfig::class, SubscribeService::class, CalendarGroupService::class, CalendarService::class, EventService::class,
-    EventHistoryService::class, NotificationOutboxService::class,)
+    EventHistoryService::class, NotificationOutboxService::class,
+    // 일정·구독이 바뀌면 조율방 공유 일정 신호를 보낸다
+    SharedEventRoomSignals::class, RoomSignals::class, PublicIds::class,)
+@EnableConfigurationProperties(PublicIdProperties::class)
 class SubscribeServiceTest(
     @Autowired private val service: SubscribeService,
     @Autowired private val em: EntityManager,
