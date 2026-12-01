@@ -32,6 +32,12 @@ interface SubscribeRepository : JpaRepository<Subscribe, Long> {
     // 이 회원이 이 캘린더를 이용하는지 (WebSocket 구독 권한 검사)
     fun existsByUserIdAndCalendarId(userId: Long, calendarId: Long): Boolean
 
+    // 이 캘린더에 남은 이용 관계 (마지막 관계가 빠진 캘린더를 지울지 정한다)
+    // 잠금 읽기라 다른 트랜잭션이 방금 커밋한 삭제까지 본다. 일반 조회는 트랜잭션 처음의 스냅샷을 봐서 이미 빠진 관계가 보일 수 있다
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from Subscribe s where s.calendar.id = :calendarId")
+    fun findAllByCalendarIdForUpdate(calendarId: Long): List<Subscribe>
+
     fun findByUserIdAndCalendarIdAndRole(userId: Long, calendarId: Long, role: CalendarRole): Subscribe?
 
     fun countByUserIdAndCalendarIdInAndRole(userId: Long, calendarIds: Collection<Long>, role: CalendarRole): Long

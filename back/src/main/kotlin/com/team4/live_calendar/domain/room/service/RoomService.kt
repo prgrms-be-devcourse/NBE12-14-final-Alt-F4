@@ -88,7 +88,22 @@ class RoomService(
     // 소프트 삭제. 참여 행·채팅·확정 일정 행은 그대로 두고, 모두의 달력에서만 뺀다
     @Transactional
     fun delete(userId: Long, roomId: String) {
-        val room = roomAccess.ownedRoom(roomId, userId)
+        deleteRoom(roomAccess.ownedRoom(roomId, userId))
+    }
+
+    // 회원 탈퇴: 방장인 방은 삭제, 참여 중인 방은 나간다 (삭제·나가기와 같은 처리와 신호)
+    @Transactional
+    fun cleanUpForWithdrawal(userId: Long) {
+        schedulingRoomRepository.findActiveRoomsOf(userId).forEach { room ->
+            if (room.isOwner(userId)) {
+                deleteRoom(room)
+            } else {
+                roomMemberRepository.findCurrentMember(requireNotNull(room.id), userId)?.let(roomMembership::leave)
+            }
+        }
+    }
+
+    private fun deleteRoom(room: SchedulingRoom) {
         room.delete(Instant.now())
         roomMembership.hideRoomCalendarForAll(room)
         // 참여자 화면이 공통 캘린더 구독을 끊고 목록·일정을 다시 부른다 (이용 관계를 지워도 브로커 구독은 남아 받는다)
