@@ -111,4 +111,25 @@ class EventRepositoryTest(
         assertEquals(createdAtBefore, after.createdAt)
         assertFalse(after.updatedAt.isBefore(updatedAtBefore))
     }
+
+    @Test
+    fun `기간 조회 인덱스는 (calendar_id, deleted_at, start_at) 하나이고 옛 휴지통 인덱스는 없다`() {
+        // when: V15 적용 뒤 events 인덱스
+        @Suppress("UNCHECKED_CAST")
+        val rows = em.createNativeQuery(
+            """
+            select index_name, column_name from information_schema.statistics
+            where table_schema = database() and table_name = 'events'
+            order by index_name, seq_in_index
+            """,
+        ).resultList as List<Array<Any>>
+        val columns = rows.groupBy({ it[0].toString() }, { it[1].toString() })
+
+        // then
+        assertEquals(listOf("calendar_id", "deleted_at", "start_at"), columns["idx_events_calendar_deleted_start"])
+        assertFalse("idx_events_calendar_deleted" in columns)
+        assertFalse("idx_events_deleted" in columns)
+        // calendar_id FK 인덱스는 남아 있다
+        assertTrue(columns.values.any { it == listOf("calendar_id") })
+    }
 }
