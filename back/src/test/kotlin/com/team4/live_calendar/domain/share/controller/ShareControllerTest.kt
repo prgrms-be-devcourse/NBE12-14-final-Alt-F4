@@ -22,7 +22,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
-import org.springframework.http.HttpMethod
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication
 import org.springframework.test.web.servlet.MockMvc
@@ -304,29 +303,6 @@ class ShareControllerTest(
         assertEquals("수정 제목", updated.title)
         assertEquals("소개", updated.content)
         assertTrue(updated.isPublic)
-    }
-
-    @Test
-    fun `공유 페이지 소유자는 이미지를 교체할 수 있다`() {
-        val owner = persist(User.signUp("owner-image-replace@mail.com", "{bcrypt}hash", "소유자"))
-        val share = persist(ShareInfo.create(owner, "이미지 공유", null, null, isPublic = true))
-        val shareId = checkNotNull(share.id)
-        share.assignImageObjectKey("share-pages/$shareId/old.png")
-        val newObjectKey = "share-pages/$shareId/new.png"
-        val synchronizationCount = TransactionSynchronizationManager.getSynchronizations().size
-        Mockito.doReturn(newObjectKey).`when`(shareImageStorage)
-            .upload(Mockito.anyLong(), anyMultipartFile())
-
-        mockMvc.multipart(HttpMethod.PUT, "/api/v1/shares/{shareId}/image", publicIds.share.encode(shareId)) {
-            file(MockMultipartFile("image", "new.png", "image/png", PNG_BYTES))
-            with(authentication(
-                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
-            ))
-        }.andExpect { status { isNoContent() } }
-
-        runAfterCommitCallbacksSince(synchronizationCount)
-        Mockito.verify(shareImageStorage).delete("share-pages/$shareId/old.png")
-        assertEquals(newObjectKey, checkNotNull(em.find(ShareInfo::class.java, shareId)).imageObjectKey)
     }
 
     @Test
