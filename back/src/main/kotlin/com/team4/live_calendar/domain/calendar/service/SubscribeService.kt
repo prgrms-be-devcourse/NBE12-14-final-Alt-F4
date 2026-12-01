@@ -86,6 +86,7 @@ class SubscribeService(
         subscribeRepository.delete(subscription)
         // 주인이 탈퇴한 캘린더에서 마지막 구독자가 빠지면 아무도 지울 수 없는 캘린더가 남지 않게 지운다
         calendarService.deleteIfUnused(calendarId)
+        eventPublisher.publishEvent(DisplayChangedEvent(userId))
     }
 
     // 알림 켜고 끄기도 내 화면 설정이라 내 다른 기기에 표시 신호를 보낸다 (그룹 조회의 notificationEnabled가 바뀐다)
@@ -121,11 +122,14 @@ class SubscribeService(
             throw BusinessException(ErrorCode.PUBLIC_SHARE_CALENDAR_NOT_FOUND)
         }
 
-        val groupId = groupRepository.findFirstByUserIdAndNameOrderByIdAsc(userId, groupName)?.id
-            ?: calendarGroupService.create(userId, CalendarGroupRequest(name = groupName)).id
+        val existingGroupId = groupRepository.findFirstByUserIdAndNameOrderByIdAsc(userId, groupName)?.id
+        val groupId = existingGroupId ?: calendarGroupService.create(userId, CalendarGroupRequest(name = groupName)).id
 
-        return calendarIds.map { calendarId ->
+        val subscriptionIds = calendarIds.map { calendarId ->
             subscribe(userId = userId, groupId = groupId, calendarId = calendarId)
         }
+        // 새 그룹을 만들 때는 CalendarGroupService가 같은 트랜잭션에서 발행한다.
+        if (existingGroupId != null) eventPublisher.publishEvent(DisplayChangedEvent(userId))
+        return subscriptionIds
     }
 }

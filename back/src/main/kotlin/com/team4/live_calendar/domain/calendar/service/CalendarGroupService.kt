@@ -64,7 +64,6 @@ class CalendarGroupService(
         val group = CalendarGroup.create(userRepository.getReferenceById(userId), request.name, displayOrder)
         val saved = calendarGroupRepository.saveAndFlush(group)
         // 공유 링크 구독이 새 그룹을 만들 때도 여기를 거쳐 한 번 알린다
-        // 이미 있는 그룹에 넣으면 여기를 거치지 않아 알리지 않는다 (구독 담당 코드, 팀 알림 대상)
         eventPublisher.publishEvent(DisplayChangedEvent(userId))
         return CalendarGroupResponse.from(saved)
     }
