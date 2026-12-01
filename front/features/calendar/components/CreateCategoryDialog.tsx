@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { errorMessage, fieldError } from "@/shared/api/errors";
+import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
 import { TextField } from "@/shared/ui/TextField";
@@ -20,6 +21,7 @@ type Props = {
 // 일정 폼 <form> 밖에 그린다 (이 창의 Enter가 일정을 저장하지 않게)
 export function CreateCategoryDialog({ calendarId, calendarName, onCreated, onClose }: Props) {
   const mutation = useCreateCategory();
+  const idempotency = useIdempotencyKey();
   const [color, setColor] = useState(DEFAULT_COLOR);
   const [nameError, setNameError] = useState<string | null>(null);
 
@@ -31,7 +33,16 @@ export function CreateCategoryDialog({ calendarId, calendarName, onCreated, onCl
       setNameError("이름을 입력해 주세요.");
       return;
     }
-    mutation.mutate({ calendarId, name, color }, { onSuccess: (result) => onCreated(result.id) });
+    const request = { calendarId, name, color };
+    mutation.mutate(
+      { ...request, idempotencyKey: idempotency.take(request) },
+      {
+        onSuccess: (result) => {
+          idempotency.reset();
+          onCreated(result.id);
+        },
+      },
+    );
   }
 
   const nameServerError = fieldError(mutation.error, "name");

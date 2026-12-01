@@ -1,6 +1,7 @@
 "use client";
 
 import { errorMessage } from "@/shared/api/errors";
+import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
 import { Dropdown } from "@/shared/ui/Dropdown";
 import { Spinner } from "@/shared/ui/Spinner";
@@ -35,9 +36,12 @@ export function groupNameError(choice: GroupChoice): string | undefined {
 // (다음 요청이 실패한 뒤 다시 눌러도 같은 이름 그룹을 또 만들지 않는다. 만든 그룹은 그대로 남는다)
 export function useEnsureGroup() {
   const create = useCreateGroup();
+  const idempotency = useIdempotencyKey();
   async function ensure(choice: GroupChoice, onChange: (value: GroupChoice) => void): Promise<number> {
     if (choice.kind === "existing") return choice.groupId;
-    const { id } = await create.mutateAsync(choice.name.trim());
+    const name = choice.name.trim();
+    const { id } = await create.mutateAsync({ name, idempotencyKey: idempotency.take(name) });
+    idempotency.reset();
     onChange({ kind: "existing", groupId: id });
     return id;
   }

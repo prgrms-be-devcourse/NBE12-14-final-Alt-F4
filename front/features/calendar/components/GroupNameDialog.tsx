@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { errorMessage, fieldError } from "@/shared/api/errors";
+import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
 import { TextField } from "@/shared/ui/TextField";
@@ -11,6 +12,7 @@ import type { CalendarGroup } from "../types";
 // 그룹 추가(group 없음)와 이름 바꾸기(group 있음)에 같이 쓴다
 export function GroupNameDialog({ group, onClose }: { group?: CalendarGroup; onClose: () => void }) {
   const create = useCreateGroup();
+  const idempotency = useIdempotencyKey();
   const rename = useRenameGroup();
   const mutation = group ? rename : create;
   const [nameError, setNameError] = useState<string | null>(null);
@@ -27,7 +29,15 @@ export function GroupNameDialog({ group, onClose }: { group?: CalendarGroup; onC
       if (name === group.name) onClose();
       else rename.mutate({ id: group.id, name }, { onSuccess: onClose });
     } else {
-      create.mutate(name, { onSuccess: onClose });
+      create.mutate(
+        { name, idempotencyKey: idempotency.take(name) },
+        {
+          onSuccess: () => {
+            idempotency.reset();
+            onClose();
+          },
+        },
+      );
     }
   }
 
