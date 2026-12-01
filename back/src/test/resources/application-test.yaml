@@ -36,6 +36,9 @@ app:
   event:
     trash-purge:
       enabled: false
+  idempotency:
+    cleanup:
+      enabled: false
   cors:
     allowed-origins:
       - http://localhost:3000
