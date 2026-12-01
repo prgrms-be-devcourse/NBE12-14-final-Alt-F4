@@ -267,6 +267,8 @@ class EventService(
 
         // 전체 수정에서 회차 일정(시간·규칙·종일·시간대)이 바뀌면 기존 예외는 원래 회차와 맞지 않아 지운다 (종일 일정은 시간대를 보지 않는다)
         val scheduleBefore = event.schedule()
+        // 일정 칸이 그대로라 예외를 남길 때, 시리즈 글자를 따라가던 예외도 새 글자로 바꾸기 위해 옛 값을 잡아 둔다
+        val textBefore = Triple(event.title, event.description, event.location)
         val (startAt, endAt) = toPeriod(request.isAllDay, request.startAt, request.endAt, request.startDate, request.endDate)
         // 시간대를 보내지 않으면 기존 값 유지. 단, 반복 시간 일정이 아니었다면 기존 값이 기본값(UTC)일 수 있어
         // 반복 계산에는 쓰지 않는다 (시간 일정을 처음 반복으로 바꿀 때는 timezone 필요)
@@ -295,11 +297,24 @@ class EventService(
         event.changeRecurrence(timezone ?: event.timezone, recurrence?.rrule, recurrence?.recurUntil)
         if (wasRecurring && event.schedule() != scheduleBefore) {
             eventExceptionRepository.deleteAllByEventId(eventId)
+        } else if (wasRecurring) {
+            followSeriesText(eventId, textBefore, event)
         }
         event.markChanged()
         val savedEvent = eventRepository.saveAndFlush(event)
         eventHistoryService.recordUpdated(savedEvent, userId, beforeData)
         return EventResponse.from(savedEvent)
+    }
+
+    // "모든 일정"에서 글자(제목·설명·장소)만 바꿀 때: 바뀐 칸마다 그 칸이 시리즈의 옛 값과 같은 예외만 새 값으로 바꾼다
+    // ("이 일정만"은 바꾸지 않은 칸도 복사해 두므로, 시간만 옮긴 회차가 옛 글자에 묶이지 않게)
+    private fun followSeriesText(eventId: Long, before: Triple<String, String?, String?>, event: Event) {
+        val (title, description, location) = before
+        val now = Instant.now()
+        // 요청 값이 아니라 저장된 값끼리 비교한다 (제목만 trim해서 저장)
+        if (event.title != title) eventExceptionRepository.updateTitleOfUnchanged(eventId, title, event.title, now)
+        if (event.description != description) eventExceptionRepository.updateDescriptionOfUnchanged(eventId, description, event.description, now)
+        if (event.location != location) eventExceptionRepository.updateLocationOfUnchanged(eventId, location, event.location, now)
     }
 
     // 반복 일정은 scope가 필요하다. THIS면 그 회차만 휴지통으로, THIS_AND_FOLLOWING이면 그 회차부터 바로 지운다
