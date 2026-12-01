@@ -1,12 +1,20 @@
 package com.team4.live_calendar.domain.room.realtime
 
 import com.team4.live_calendar.domain.calendar.dto.CalendarDisplayRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkAcceptRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationAcceptRequest
+import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationCreateRequest
+import com.team4.live_calendar.domain.calendar.dto.SubscribeBatchRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarUpdateRequest
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
+import com.team4.live_calendar.domain.calendar.service.CalendarInviteLinkService
+import com.team4.live_calendar.domain.calendar.service.CalendarMemberInvitationService
 import com.team4.live_calendar.domain.calendar.service.CalendarService
+import com.team4.live_calendar.domain.calendar.service.SubscribeService
 import com.team4.live_calendar.domain.category.dto.CategoryCreateRequest
 import com.team4.live_calendar.domain.category.dto.CategoryUpdateRequest
 import com.team4.live_calendar.domain.category.service.CategoryService
@@ -27,6 +35,8 @@ import com.team4.live_calendar.domain.room.service.RoomEventService
 import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.room.service.RoomSharedEventService
+import com.team4.live_calendar.domain.share.entity.ShareCalendarConnection
+import com.team4.live_calendar.domain.share.entity.ShareInfo
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -68,6 +78,9 @@ class SharedEventRoomSignalsTest(
     @Autowired private val eventService: EventService,
     @Autowired private val calendarService: CalendarService,
     @Autowired private val categoryService: CategoryService,
+    @Autowired private val subscribeService: SubscribeService,
+    @Autowired private val calendarInviteLinkService: CalendarInviteLinkService,
+    @Autowired private val calendarMemberInvitationService: CalendarMemberInvitationService,
     @Autowired private val publicIds: PublicIds,
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val em: EntityManager,
@@ -379,5 +392,116 @@ class SharedEventRoomSignalsTest(
 
         // then
         assertSignals(mapOf(roomA to 0L))
+    }
+
+    // ===== 이용 관계 =====
+
+    // publisher의 캘린더 X를 guest가 구독하고 X 일정을 방 A에 공유했다. owner도 X를 구독해 방 B에 공유했다
+    private fun subscribedShare(): Calendar {
+        val publisher = persist(User.signUp("publisher@mail.com", "{bcrypt}hash", "발행자"))
+        val publisherGroup = persist(CalendarGroup.create(publisher, "내 캘린더", null))
+        val calendar = persist(Calendar.create("공개 일정", null, null))
+        persist(Subscribe.create(publisher, publisherGroup, calendar, CalendarRole.OWNER, null))
+        val eventId = eventService.create(
+            requireNotNull(publisher.id),
+            EventCreateRequest(
+                calendarId = requireNotNull(calendar.id), categoryId = null, title = "행사", description = null, location = null,
+                startAt = kst("2026-11-24T10:00"), endAt = kst("2026-11-24T11:00"),
+            ),
+        ).id
+        subscribeService.subscribe(requireNotNull(guest.id), requireNotNull(guestGroup.id), requireNotNull(calendar.id))
+        subscribeService.subscribe(requireNotNull(owner.id), requireNotNull(ownerGroup.id), requireNotNull(calendar.id))
+        share(roomA, eventId)
+        share(roomB, eventId, owner)
+        this.publisher = publisher
+        return calendar
+    }
+
+    private lateinit var publisher: User
+
+    @Test
+    fun `구독을 해지하면 그 사람이 그 캘린더 일정을 공유한 방에만 보내고 다시 구독하면 또 보낸다`() {
+        // given
+        val calendarId = requireNotNull(subscribedShare().id)
+
+        // when·then: 해지
+        events.clear()
+        subscribeService.cancel(requireNotNull(guest.id), calendarId)
+        assertSignals(mapOf(roomA to 1L, roomB to 0L))
+
+        // when·then: 다시 구독
+        events.clear()
+        subscribeService.subscribe(requireNotNull(guest.id), requireNotNull(guestGroup.id), calendarId)
+        assertSignals(mapOf(roomA to 1L, roomB to 0L))
+    }
+
+    @Test
+    fun `공유 페이지에서 다시 구독하면 공유한 방에 한 번 보낸다`() {
+        // given
+        val calendar = subscribedShare()
+        subscribeService.cancel(requireNotNull(guest.id), requireNotNull(calendar.id))
+        val sharePage = persist(ShareInfo.create(publisher, "공유", null, null, isPublic = true))
+        persist(ShareCalendarConnection.create(sharePage, calendar, 0))
+        events.clear()
+
+        // when
+        subscribeService.subscribeBatchFromShare(requireNotNull(guest.id), requireNotNull(sharePage.id), SubscribeBatchRequest("공유", listOf(requireNotNull(calendar.id))))
+
+        // then
+        assertSignals(mapOf(roomA to 1L, roomB to 0L))
+    }
+
+    @Test
+    fun `초대 링크를 수락하면 공유한 방에 보낸다`() {
+        // given
+        val calendarId = requireNotNull(subscribedShare().id)
+        subscribeService.cancel(requireNotNull(guest.id), calendarId)
+        val link = calendarInviteLinkService.issue(requireNotNull(publisher.id), calendarId, CalendarInviteLinkCreateRequest(CalendarRole.EDITOR))
+        events.clear()
+
+        // when
+        calendarInviteLinkService.accept(requireNotNull(guest.id), link.token, CalendarInviteLinkAcceptRequest(guestGroup.id))
+
+        // then
+        assertSignals(mapOf(roomA to 1L, roomB to 0L))
+    }
+
+    @Test
+    fun `지정 초대를 수락하면 공유한 방에 보낸다`() {
+        // given
+        val calendarId = requireNotNull(subscribedShare().id)
+        subscribeService.cancel(requireNotNull(guest.id), calendarId)
+        val invitationId = calendarMemberInvitationService.invite(
+            requireNotNull(publisher.id), calendarId,
+            CalendarMemberInvitationCreateRequest(publicIds.user.encode(requireNotNull(guest.id)), CalendarRole.VIEWER),
+        )
+        events.clear()
+
+        // when
+        calendarMemberInvitationService.accept(requireNotNull(guest.id), invitationId, CalendarMemberInvitationAcceptRequest(guestGroup.id))
+
+        // then
+        assertSignals(mapOf(roomA to 1L, roomB to 0L))
+    }
+
+    @Test
+    fun `방 A를 나가고 다시 참여하고 방 A를 지우면 방 A 확정 일정을 공유한 방 B에 보낸다`() {
+        // given
+        share(roomB, confirmInA())
+
+        // when·then: 나가기
+        events.clear()
+        roomService.leave(requireNotNull(guest.id), roomA.id)
+        assertSignals(mapOf(roomB to 1L, roomC to 0L))
+
+        // when·then: 다시 참여
+        events.clear()
+        roomMembership.join(roomEntity(roomA), guest, guestGroup)
+        assertSignals(mapOf(roomB to 1L, roomC to 0L))
+
+        // when·then: 방 A 삭제
+        events.clear()
+        roomService.delete(requireNotNull(owner.id), roomA.id)
+        assertSignals(mapOf(roomB to 1L, roomC to 0L))
     }
 }
