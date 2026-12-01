@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { errorMessage, fieldError, hasCode } from "@/shared/api/errors";
 import { browserTimeZone } from "@/shared/lib/date";
+import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
 import { Dropdown } from "@/shared/ui/Dropdown";
 import { TextareaField } from "@/shared/ui/fields";
@@ -26,6 +27,7 @@ type Props = {
 export function CreateCalendarDialog({ groups, initialGroupId, onClose }: Props) {
   const queryClient = useQueryClient();
   const mutation = useCreateCalendar();
+  const idempotency = useIdempotencyKey();
   const [color, setColor] = useState(DEFAULT_COLOR);
   const [nameError, setNameError] = useState<string | null>(null);
   const [timezone] = useState(browserTimeZone);
@@ -44,16 +46,20 @@ export function CreateCalendarDialog({ groups, initialGroupId, onClose }: Props)
     }
     const description = String(form.get("description") ?? "").trim();
     const groupId = form.get("groupId");
+    const request = {
+      name,
+      color,
+      timezone,
+      ...(description && { description }),
+      ...(groupId && { groupId: Number(groupId) }),
+    };
     mutation.mutate(
+      { ...request, idempotencyKey: idempotency.take(request) },
       {
-        name,
-        color,
-        timezone,
-        ...(description && { description }),
-        ...(groupId && { groupId: Number(groupId) }),
-      },
-      {
-        onSuccess: onClose,
+        onSuccess: () => {
+          idempotency.reset();
+          onClose();
+        },
         onError: (error) => {
           // 다른 탭에서 그 그룹을 지웠다: 그룹 목록을 고친다
           if (hasCode(error, "GROUP_NOT_FOUND")) void queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups });
