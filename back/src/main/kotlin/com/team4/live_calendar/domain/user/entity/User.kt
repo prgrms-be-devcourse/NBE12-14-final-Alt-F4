@@ -35,6 +35,11 @@ class User protected constructor(
     var nickname: String = nickname
         protected set
 
+    // 탈퇴 시각. null이면 탈퇴하지 않은 회원
+    @Column(name = "deleted_at")
+    var deletedAt: Instant? = null
+        protected set
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     lateinit var createdAt: Instant
@@ -50,7 +55,18 @@ class User protected constructor(
         this.nickname = nickname.trim()
     }
 
+    // 줄은 남기고 개인정보만 지운다. 이메일을 비워 같은 이메일로 다시 가입할 수 있고 로그인은 막힌다
+    // 다른 사람이 보는 일정·채팅·초대에는 바뀐 닉네임이 보인다
+    fun withdraw(now: Instant) {
+        email = null
+        passwordHash = null
+        nickname = WITHDRAWN_NICKNAME
+        deletedAt = now
+    }
+
     companion object {
+        const val WITHDRAWN_NICKNAME = "탈퇴한 회원"
+
         fun signUp(email: String, passwordHash: String, nickname: String): User =
             User(
                 email = normalizeEmail(email),
