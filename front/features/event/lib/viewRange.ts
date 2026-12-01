@@ -1,5 +1,6 @@
 import { addDays, addMonths, addWeeks, addYears, endOfWeek, format, isSameMonth, isSameYear, startOfMonth, startOfWeek } from "date-fns";
 import { ko } from "date-fns/locale";
+import { clampEventDate } from "@/shared/lib/date";
 import type { CalendarView } from "../types";
 
 // 보기별 규칙: 제목, ‹ › 이동, 주 날짜. 주는 일요일 시작 (월 보기·미니 달력과 같음)
@@ -44,7 +45,12 @@ export function viewTitle(view: CalendarView, date: Date): string {
 }
 
 // ‹ › 한 번의 이동. 월·일정 보기는 그달 1일로 맞춘다 (1/31 → 2/28 → 3/28로 밀리지 않게)
+// 1900-01-01 ~ 2200-12-31 밖으로는 나가지 않는다 (백엔드가 그 밖의 조회를 400으로 막는다)
 export function stepDate(view: CalendarView, date: Date, amount: 1 | -1): Date {
+  return clampEventDate(step(view, date, amount));
+}
+
+function step(view: CalendarView, date: Date, amount: 1 | -1): Date {
   switch (view) {
     case "day":
       return addDays(date, amount);

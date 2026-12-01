@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.event.recurrence
 
+import com.team4.live_calendar.domain.event.EventTimeBounds
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import net.fortuna.ical4j.model.Recur
@@ -37,13 +38,25 @@ object RecurrenceRule {
     private val ALL_DAY_UNTIL = Regex("""\d{8}""")
     private val TIMED_UNTIL_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
 
+    // 종일 UNTIL 읽기. ical4j처럼 없는 날짜(20260230)를 그달 마지막 날로 읽는다 (BASIC_ISO_DATE는 엄격해서 예외가 난다)
+    private val ALL_DAY_UNTIL_FORMAT = DateTimeFormatter.ofPattern("uuuuMMdd")
+
     // 시간 일정: startAt·endAt은 UTC 순간, timezone은 요청에 들어온 시간대 (없으면 null)
     // 종일 일정: startAt·endAt은 UTC 자정, timezone은 쓰지 않음 (날짜로 계산)
-    fun resolve(raw: String, isAllDay: Boolean, startAt: Instant, endAt: Instant, timezone: String?): Result {
+    // skipUntilBounds: 저장된 규칙을 그대로 다시 보낸 수정이면 true. 범위가 생기기 전에 저장된 UNTIL(9999년 등)도 다른 칸을 고칠 수 있게 한다
+    fun resolve(
+        raw: String,
+        isAllDay: Boolean,
+        startAt: Instant,
+        endAt: Instant,
+        timezone: String?,
+        skipUntilBounds: Boolean = false,
+    ): Result {
         val rule = clean(raw)
         if (rule.length > MAX_LENGTH) invalid("반복 규칙은 ${MAX_LENGTH}자 이하여야 합니다.")
         val parts = partsOf(rule)
         checkUntilFormat(parts["UNTIL"], isAllDay)
+        if (!skipUntilBounds) checkUntilBounds(parts["UNTIL"], isAllDay)
 
         return if (isAllDay) {
             val seed = startAt.atOffset(ZoneOffset.UTC).toLocalDate()
@@ -94,6 +107,22 @@ object RecurrenceRule {
         if (!isAllDay && !TIMED_UNTIL.matches(until)) {
             invalid("시간 일정의 UNTIL은 UTC 날짜시각(yyyyMMddTHHmmssZ)이어야 합니다.")
         }
+    }
+
+    // UNTIL도 일정과 같은 연도 범위 (종일은 날짜, 시간은 UTC 순간). 형식 검사 뒤에 부른다
+    // 날짜로 읽을 수 없는 값(20261340 등)은 ical4j 파싱에서 400이 나도록 그대로 둔다
+    private fun checkUntilBounds(until: String?, isAllDay: Boolean) {
+        if (until == null) return
+        val inBounds = try {
+            if (isAllDay) {
+                EventTimeBounds.contains(LocalDate.parse(until, ALL_DAY_UNTIL_FORMAT))
+            } else {
+                EventTimeBounds.contains(Instant.from(TIMED_UNTIL_FORMAT.parse(until)))
+            }
+        } catch (e: DateTimeException) {
+            return
+        }
+        if (!inBounds) invalid(EventTimeBounds.UNTIL_MESSAGE)
     }
 
     // 파싱 중 나는 예외는 종류가 여러 가지라 모두 400으로 바꾼다

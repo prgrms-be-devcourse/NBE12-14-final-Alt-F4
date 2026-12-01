@@ -873,4 +873,108 @@ class EventRecurrenceScopeServiceTest(
         assertEquals(moved.version + 1, response.version)
         assertEquals(historyBefore + 1, eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size)
     }
+
+    @Test
+    fun `1900~2200년 밖 회차는 이 일정만·이후 수정과 삭제 모두 404 OCCURRENCE_NOT_FOUND`() {
+        // given: 끝없는 매주 월요일. 2201-01-05는 규칙상 회차지만 범위 밖이다
+        val event = createWeekly()
+
+        listOf(kst("2201-01-05T08:00"), kst("9999-12-06T08:00")).forEach { occurrence ->
+            val request = timedUpdate(occurrence.toString().take(16), occurrence.plusHours(1).toString().take(16), title = "바꾼 회의")
+
+            // when & then
+            assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { updateThis(event, occurrence, request) }
+            assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) {
+                eventService.update(owner.id!!, event.id, request, RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
+            }
+            assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { deleteThis(event, occurrence) }
+            assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) {
+                eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
+            }
+        }
+        // 아무것도 바뀌지 않았다
+        assertTrue(exceptionsOf(event).isEmpty())
+        assertEquals("FREQ=WEEKLY;BYDAY=MO", eventRepository.findById(event.id).get().rrule)
+    }
+
+    @Test
+    fun `종일 반복은 날짜로 범위를 봐서 2201년 1월 1일 회차도 404 OCCURRENCE_NOT_FOUND`() {
+        // given: 끝없는 매일 종일. 2201-01-01은 UTC 범위(하루 여유) 안이지만 날짜로는 범위 밖이다
+        val event = eventService.create(
+            owner.id!!,
+            EventCreateRequest(
+                calendarId = calendar.id!!,
+                categoryId = null,
+                title = "매일",
+                description = null,
+                location = null,
+                isAllDay = true,
+                startDate = LocalDate.parse("2026-11-16"),
+                endDate = LocalDate.parse("2026-11-16"),
+                rrule = "FREQ=DAILY",
+            ),
+        )
+        val occurrence = OffsetDateTime.parse("2201-01-01T00:00:00Z")
+
+        // when & then
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { deleteThis(event, occurrence) }
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) {
+            eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
+        }
+        assertTrue(exceptionsOf(event).isEmpty())
+        // 2200-12-31 회차는 지울 수 있다
+        deleteThis(event, OffsetDateTime.parse("2200-12-31T00:00:00Z"))
+        assertEquals(EventExceptionType.DELETED, exceptionsOf(event).single().type)
+    }
+
+    @Test
+    fun `범위가 생기기 전 저장된 UNTIL 9999년 규칙은 그대로 보내면 모든 일정·이후 수정이 되고 바꾸면 400 INVALID_RECURRENCE`() {
+        // given: 예전에 저장된 일정처럼 엔티티를 직접 저장한다 (지금은 UNTIL 9999년을 만들 수 없다)
+        val legacyRule = "FREQ=WEEKLY;BYDAY=MO;UNTIL=99991231T235959Z"
+        fun persistLegacy() = EventResponse.from(
+            persist(
+                Event.create(
+                    calendar = calendar,
+                    category = null,
+                    user = owner,
+                    title = "주간 회의",
+                    description = null,
+                    location = null,
+                    startAt = kst("2026-11-16T08:00").toInstant(),
+                    endAt = kst("2026-11-16T09:00").toInstant(),
+                    timezone = "Asia/Seoul",
+                    rrule = legacyRule,
+                ),
+            ),
+        )
+        val all = persistLegacy()
+        val following = persistLegacy()
+
+        // when
+        val allResult = eventService.update(
+            owner.id!!, all.id,
+            timedUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "제목만 바꿈", rrule = legacyRule, version = versionOf(all.id)),
+            RecurrenceScope.ALL,
+        )
+        val followingResult = eventService.update(
+            owner.id!!, following.id,
+            timedUpdate("2026-11-23T08:00", "2026-11-23T09:00", title = "이후 바꿈", rrule = legacyRule, version = versionOf(following.id)),
+            RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-11-23T08:00"),
+        )
+
+        // then
+        assertEquals("제목만 바꿈", allResult.title)
+        assertEquals("이후 바꿈", followingResult.title)
+        // 규칙을 바꾸면 UNTIL 범위를 검사한다
+        assertErrorCode(ErrorCode.INVALID_RECURRENCE) {
+            eventService.update(
+                owner.id!!, all.id,
+                timedUpdate(
+                    "2026-11-16T08:00", "2026-11-16T09:00",
+                    rrule = "FREQ=WEEKLY;BYDAY=MO;UNTIL=99991230T235959Z", version = versionOf(all.id),
+                ),
+                RecurrenceScope.ALL,
+            )
+        }
+    }
 }

@@ -221,6 +221,38 @@ class EventTrashControllerTest(
     }
 
     @Test
+    fun `범위 밖 occurrenceStart로 회차를 복원·영구 삭제하면 404 OCCURRENCE_NOT_FOUND다`() {
+        // given
+        val created = eventService.create(
+            owner.id!!,
+            EventCreateRequest(
+                calendarId = calendar.id!!, categoryId = null, title = "주간 회의", description = null, location = null,
+                startAt = OffsetDateTime.parse("2026-11-16T08:00:00+09:00"),
+                endAt = OffsetDateTime.parse("2026-11-16T09:00:00+09:00"),
+                timezone = "Asia/Seoul", rrule = "FREQ=WEEKLY;BYDAY=MO",
+            ),
+        )
+
+        listOf("9999-12-27T08:00:00+09:00", "+10000-01-03T08:00:00+09:00", "1800-01-06T08:00:00+09:00").forEach { start ->
+            // when & then
+            mockMvc.post("/api/v1/events/${created.id}/restore") {
+                with(loginAs(owner))
+                param("occurrenceStart", start)
+            }.andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("OCCURRENCE_NOT_FOUND") }
+            }
+            mockMvc.delete("/api/v1/events/${created.id}/permanent") {
+                with(loginAs(owner))
+                param("occurrenceStart", start)
+            }.andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("OCCURRENCE_NOT_FOUND") }
+            }
+        }
+    }
+
+    @Test
     fun `로그인하지 않으면 휴지통 API는 401이다`() {
         mockMvc.get("/api/v1/calendars/${calendar.id}/trash").andExpect { status { isUnauthorized() } }
         mockMvc.post("/api/v1/events/1/restore").andExpect { status { isUnauthorized() } }
