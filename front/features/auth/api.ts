@@ -27,3 +27,13 @@ export async function logout(): Promise<void> {
 export function fetchMe(): Promise<Me> {
   return api<Me>("/api/v1/users/me");
 }
+
+export function updateMe(body: { nickname: string }): Promise<Me> {
+  return api<Me>("/api/v1/users/me", { method: "PATCH", body });
+}
+
+export async function withdraw(body: { password: string }): Promise<void> {
+  await api<void>("/api/v1/users/me", { method: "DELETE", body });
+  session.signOut(true);
+  announceToOtherTabs("logout");
+}

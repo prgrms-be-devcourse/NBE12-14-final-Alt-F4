@@ -49,7 +49,7 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
   const now = useNow(60_000);
   const [myTimeZone] = useState(browserTimeZone);
   const [hiddenTags, setHiddenTags] = useState<ReadonlySet<string>>(new Set());
-  const [dialog, setDialog] = useState<"pick" | "manage" | { item: SharedEvent } | { title: string; items: SharedEvent[] } | null>(null);
+  const [dialog, setDialog] = useState<"pick" | "manage" | { item: SharedEvent } | { title: string; items: SharedEvent[]; slot?: TimeSlot } | null>(null);
 
   const period = useMemo(() => roomPeriod(room), [room]);
   const view: RoomView = searchParams.get("view") === "day" ? "day" : "week";
@@ -181,13 +181,15 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
     <div ref={grid}><section aria-label="조율방 달력" className="flex h-[max(440px,calc(100dvh-9rem))] flex-col overflow-hidden rounded-card bg-white shadow-card">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 px-3 pb-3 pt-4 sm:px-5">
         <div className="flex flex-wrap items-center gap-1.5">
-        <h2 className="mr-1 text-lg font-semibold tracking-tight">{viewTitle(view, date)}</h2>
+        <div className="flex shrink-0 items-center gap-1.5">
         <IconButton label={view === "week" ? "이전 주" : "이전 날"} size="sm" disabled={!canPrev} onClick={() => go(view, stepDate(view, date, -1))}>
           <ChevronLeft className="h-[18px] w-[18px]" aria-hidden />
         </IconButton>
         <IconButton label={view === "week" ? "다음 주" : "다음 날"} size="sm" disabled={!canNext} onClick={() => go(view, stepDate(view, date, 1))}>
           <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
         </IconButton>
+        <h2 className="ml-1 whitespace-nowrap text-lg font-semibold tracking-tight">{viewTitle(view, date)}</h2>
+        </div>
         <div role="group" aria-label="보기" className="flex rounded-full bg-field p-[3px]">
           {(["week", "day"] as const).map((item) => (
             <button
@@ -255,9 +257,9 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
         visibleMinutes={visibleMinutes}
         onColumnClick={(day, minute) => {
           const start = new Date(day).setMinutes(minute);
-          const window = windows.find(w => Date.parse(w.startAt) <= start && start < Date.parse(w.endAt));
+          const range = windows.find(w => Date.parse(w.startAt) <= start && start < Date.parse(w.endAt));
           const gap = available.find(w => Date.parse(w.startAt) <= start && start < Date.parse(w.endAt));
-          if (window) openSlot(start, Date.parse((gap ?? window).endAt));
+          if (range) openSlot(start, Date.parse((gap ?? range).endAt));
         }}
         days={days}
         now={now}
@@ -289,11 +291,11 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
             .filter((bar) => !bar.hidden)
             .map((bar) => {
               const color = colorOf(bar.item.tag);
-              const Tag = bar.item.isMine ? "button" : "div";
               const label = bar.item.isMine ? (bar.item.title ?? "내 일정") : bar.item.nickname;
               return (
-                <Tag
-                  onClick={bar.item.isMine ? () => setDialog({ item: bar.item }) : undefined}
+                <button
+                  type="button"
+                  onClick={() => setDialog(bar.item.isMine ? { item: bar.item } : { title: "공유한 일정", items: [bar.item] })}
                   key={bar.key}
                   title={detailText(bar.item)}
                   className="absolute truncate rounded-md px-2 text-xs font-semibold leading-5"
@@ -306,8 +308,8 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
                     width: `calc(${((bar.last - bar.first + 1) / dayCount) * 100}% - 6px)`,
                   }}
                 >
-                  {label}
-                </Tag>
+                  {[label, bar.item.calendarName].filter(Boolean).join(" · ")}
+                </button>
               );
             })
         }
@@ -326,7 +328,17 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
               key={block.key}
               block={block}
               color={block.more ? null : colorOf(block.tag)}
-              onMineClick={() => setDialog({ item: block.items[0] })}
+              onOpen={() => {
+                if (block.mine) return setDialog({ item: block.items[0] });
+                const start = new Date(days[index]).setMinutes(block.start);
+                const end = new Date(days[index]).setMinutes(block.end);
+                const range = windows.find(w => Date.parse(w.startAt) < end && start < Date.parse(w.endAt));
+                const slot = range && {
+                  startAt: new Date(Math.max(start, Date.parse(range.startAt))).toISOString(),
+                  endAt: new Date(Math.min(end, Date.parse(range.endAt))).toISOString(),
+                };
+                setDialog({ title: "공유한 일정", items: block.items, slot });
+              }}
               onMoreClick={() => setDialog({ title: "같은 시간의 공유", items: block.more ?? [] })}
             />
           ))}
@@ -344,7 +356,10 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
       {dialog === "pick" && <SharePickDialog room={room} onClose={() => setDialog(null)} />}
       {dialog === "manage" && <ShareManageDialog room={room} onClose={() => setDialog(null)} />}
       {dialog && typeof dialog === "object" && "item" in dialog && <MySharedEventDialog roomId={room.id} item={shared.data?.find(item => item.id === dialog.item.id && item.startAt === dialog.item.startAt) ?? dialog.item} onClose={() => setDialog(null)} />}
-      {dialog && typeof dialog === "object" && "items" in dialog && <SharedListDialog onSelect={item => setDialog({ item })} title={dialog.title} items={dialog.items} colorOf={colorOf} onClose={() => setDialog(null)} />}
+      {dialog && typeof dialog === "object" && "items" in dialog && <SharedListDialog onConfirm={dialog.slot ? () => {
+        if (dialog.slot) setEditing({ slot: dialog.slot });
+        setDialog(null);
+      } : undefined} onSelect={item => setDialog({ item })} title={dialog.title} items={dialog.items} colorOf={colorOf} onClose={() => setDialog(null)} />}
     </section>
       {freeTimesContainer && createPortal(
         <details open className="rounded-2xl border border-line-strong bg-white p-4 text-sm">
@@ -414,12 +429,12 @@ function detailText(item: SharedEvent): string {
 function SharedBlockView({
   block,
   color,
-  onMineClick,
+  onOpen,
   onMoreClick,
 }: {
   block: SharedBlock;
   color: string | null;
-  onMineClick: () => void;
+  onOpen: () => void;
   onMoreClick: () => void;
 }) {
   const minutes = block.end - block.start;
@@ -449,16 +464,17 @@ function SharedBlockView({
   const start = new Date(first.startAt);
   const time = block.items.length > 1 ? "" : timeRangeLabel(start, new Date(first.endAt));
   const detail = block.items.map(detailText).join("\n");
-  // 블록 크기에 맞춰 글자를 줄인다 (실제 시간 기준): 45분↑ 두 줄, 30분↑ 한 줄 "이름 · 시각", 15분↑ 이름만, 더 짧으면 색만
+  const calendarName = block.items.length === 1 ? first.calendarName : null;
+  const subtitle = [calendarName, time].filter(Boolean).join(" · ");
   const content =
     minutes >= 45 ? (
       <>
         <span className="block truncate text-xs font-semibold leading-4">{label}</span>
-        {time && <span className="block truncate text-[11px] leading-[15px] opacity-85">{time}</span>}
+        {subtitle && <span className="block truncate text-[11px] leading-[15px] opacity-85">{subtitle}</span>}
       </>
     ) : minutes >= 30 ? (
       <span className="block truncate text-xs font-semibold leading-4">
-        {label} · {hourText(start)}
+        {label} · {calendarName ?? hourText(start)}
       </span>
     ) : minutes >= 15 ? (
       <span className="block truncate text-xs font-semibold leading-4">{label}</span>
@@ -473,22 +489,25 @@ function SharedBlockView({
     boxShadow: block.mine ? `inset 0 0 0 1.5px ${base}, 0 0 0 2px #fff` : "0 0 0 2px #fff",
   };
 
-  return block.mine ? (
-    <button type="button" title={detail} aria-label={`${detail}, 공유 설정 열기`} onClick={e => { e.stopPropagation(); onMineClick(); }} className={cn(className, "hover:brightness-95 focus-visible:outline-2 focus-visible:outline-brand")} style={blockStyle}>
-      {content}
-    </button>
-  ) : (
-    <div role="img" title={detail} aria-label={detail} className={className} style={blockStyle}>
+  return (
+    <button
+      type="button"
+      title={detail}
+      aria-label={`${detail}, ${block.mine ? "공유 설정 열기" : "자세히 보기"}`}
+      onClick={e => { e.stopPropagation(); onOpen(); }}
+      className={cn(className, "hover:brightness-95 focus-visible:outline-2 focus-visible:outline-brand")}
+      style={blockStyle}
+    >
       {content}
       {block.items.length > 1 && (
         <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-white px-1 text-[10px] font-bold">{block.items.length}</span>
       )}
-    </div>
+    </button>
   );
 }
 
 // "+N"과 종일 "+N개"를 눌렀을 때: 색 점, 닉네임, 시간 목록
-function SharedListDialog({ title, items, colorOf, onClose, onSelect }: { onSelect: (item: SharedEvent) => void; title: string; items: SharedEvent[]; colorOf: (tag: string) => string; onClose: () => void }) {
+function SharedListDialog({ title, items, colorOf, onClose, onSelect, onConfirm }: { onConfirm?: () => void; onSelect: (item: SharedEvent) => void; title: string; items: SharedEvent[]; colorOf: (tag: string) => string; onClose: () => void }) {
   return (
     <Modal title={title} onClose={onClose} width="sm">
       <ul className="flex flex-col gap-2">
@@ -497,10 +516,11 @@ function SharedListDialog({ title, items, colorOf, onClose, onSelect }: { onSele
             <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: colorOf(item.tag) }} />
             {item.isMine ? <button className="font-medium text-brand" onClick={() => onSelect(item)}>{item.title ?? "내 일정"}</button> : <span className="font-medium">{item.nickname}</span>}
             <span className="text-muted">{item.isAllDay ? "종일" : timeRangeLabel(new Date(item.startAt), new Date(item.endAt))}</span>
-            {item.calendarName && <span className="truncate text-xs text-muted">{item.calendarName}</span>}
+            {item.calendarName && <span className="min-w-0 break-all text-xs text-muted">{item.calendarName}</span>}
           </li>
         ))}
       </ul>
+      {onConfirm && <Button className="mt-4" onClick={onConfirm}>이 시간으로 일정 확정</Button>}
     </Modal>
   );
 }

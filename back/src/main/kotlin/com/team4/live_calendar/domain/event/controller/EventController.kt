@@ -5,6 +5,7 @@ import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.dto.RecurrenceScope
 import com.team4.live_calendar.domain.event.service.EventService
+import com.team4.live_calendar.global.idempotency.IdempotencyService
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.format.annotation.DateTimeFormat
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
@@ -27,14 +29,20 @@ import java.time.OffsetDateTime
 @RequestMapping("/api/v1/events")
 class EventController(
     private val eventService: EventService,
+    private val idempotencyService: IdempotencyService,
 ) {
 
+    // Idempotency-Key 필수: 응답이 유실돼 다시 보내도 일정은 하나만 생기고 첫 응답을 받는다
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun create(
         @CurrentUserId userId: Long,
+        @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
         @Valid @RequestBody request: EventCreateRequest,
-    ): EventResponse = eventService.create(userId, request)
+    ): EventResponse =
+        idempotencyService.execute(userId, idempotencyKey, "POST /events", request, EventResponse::class.java) {
+            eventService.create(userId, request)
+        }
 
     // 기간 [from, to)와 겹치는 일정. 시간에 +가 들어가면 %2B로 인코딩하거나 UTC(Z)로 보낸다
     // timezone: 보는 사람 시간대 (예: Asia/Seoul). 종일 일정을 이 시간대의 날짜로 비교하며, 없으면 UTC
@@ -78,14 +86,24 @@ class EventController(
     // 반복 일정은 scope 필수 (THIS: 이 일정만, THIS_AND_FOLLOWING: 이 일정과 이후, ALL: 모든 반복 일정)
     // THIS·THIS_AND_FOLLOWING은 occurrenceStart에 기간 조회 응답의 occurrenceStart(원래 회차 시작)를 그대로 보낸다
     // 본문의 version이 지금 일정과 다르면 409 EVENT_VERSION_CONFLICT (다른 곳에서 먼저 수정함)
+    // Idempotency-Key 필수: 수정은 됐는데 응답이 유실돼 같은 version으로 다시 보내도 409가 아니라 첫 응답을 받는다
+    // 같은 본문이라도 범위·회차가 다르면 다른 요청이라 scope에 넣는다 (시각은 Instant로 바꿔 시차 표기와 상관없이 같게)
     @PatchMapping("/{id}")
     fun update(
         @CurrentUserId userId: Long,
         @PathVariable id: Long,
         @RequestParam(required = false) scope: RecurrenceScope?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) occurrenceStart: OffsetDateTime?,
+        @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
         @Valid @RequestBody request: EventUpdateRequest,
-    ): EventResponse = eventService.update(userId, id, request, scope, occurrenceStart)
+    ): EventResponse =
+        idempotencyService.execute(
+            userId, idempotencyKey,
+            "PATCH /events/$id?scope=$scope&occurrenceStart=${occurrenceStart?.toInstant()}",
+            request, EventResponse::class.java,
+        ) {
+            eventService.update(userId, id, request, scope, occurrenceStart)
+        }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

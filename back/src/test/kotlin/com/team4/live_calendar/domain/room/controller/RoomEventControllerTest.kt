@@ -218,6 +218,7 @@ class RoomEventControllerTest(
     fun `공통 캘린더에 일반 일정 API로 일정을 만들면 403 FORBIDDEN`() {
         // when: 조율 범위 밖 시간을 /api/v1/events로 우회해서 넣으려는 경우
         val result = mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """

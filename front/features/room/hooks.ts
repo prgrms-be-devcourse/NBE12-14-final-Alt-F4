@@ -27,7 +27,7 @@ import {
   unshareEvent,
 } from "./api";
 import { splitRange } from "./period";
-import type { RoomCreateRequest, RoomMessage, RoomSignal, SharedEventDisplayMode } from "./types";
+import type { PendingMessage, RoomCreateRequest, RoomMessage, RoomSignal, SharedEventDisplayMode } from "./types";
 
 export const roomQueryKeys = {
   list: ["room", "list"] as const,
@@ -263,8 +263,24 @@ export function useRoomMessages(roomId: string) {
   });
 }
 
+// 아직 서버에 저장됐는지 모르는 내 메시지 (전송 중·전송 실패). 방별로 보관한다
+const pendingMessagesKey = (roomId: string) => ["room", "pending-messages", roomId] as const;
+
+export function usePendingMessages(roomId: string) {
+  return useQuery<PendingMessage[]>({
+    queryKey: pendingMessagesKey(roomId),
+    queryFn: () => [],
+    initialData: [],
+    enabled: false,
+  });
+}
+
 // 받은 메시지를 맨 앞(최신) 페이지 앞에 넣는다. 내가 보낸 것은 응답과 신호로 두 번 오므로 id로 거른다
+// 같은 clientMessageId의 "전송 중" 말풍선은 지운다 (응답과 신호 중 먼저 온 쪽이 지운다)
 function addMessage(queryClient: QueryClient, roomId: string, message: RoomMessage) {
+  queryClient.setQueryData<PendingMessage[]>(pendingMessagesKey(roomId), pending =>
+    pending?.filter(item => item.clientMessageId !== message.clientMessageId));
+
   queryClient.setQueryData<MessagePages>(roomQueryKeys.messages(roomId), (data) => {
     if (!data || data.pages.some((page) => page.some((item) => item.id === message.id))) return data;
     const [first = [], ...rest] = data.pages;
@@ -272,16 +288,29 @@ function addMessage(queryClient: QueryClient, roomId: string, message: RoomMessa
   });
 }
 
-// 보내는 동안 isPending으로 전송 버튼을 막는다
-// 같은 내용을 다시 보내면(실패 뒤 재전송) 같은 clientMessageId라 서버가 한 번만 저장한다. 성공하면 새 id를 쓴다
+// 전송 상태는 방별 캐시에 보관해 패널을 닫았다 다시 열어도 재전송할 수 있다.
 export function useSendMessage(roomId: string) {
   const queryClient = useQueryClient();
-  const messageId = useIdempotencyKey();
   return useMutation({
-    mutationFn: (content: string) => sendMessage({ roomId, content, clientMessageId: messageId.take(content) }),
-    onSuccess: (message) => {
-      messageId.reset();
-      addMessage(queryClient, roomId, message);
+    mutationFn: (message: Pick<PendingMessage, "content" | "clientMessageId">) =>
+      sendMessage({ roomId, ...message }),
+    onMutate: message => {
+      queryClient.setQueryData<PendingMessage[]>(pendingMessagesKey(roomId), (pending = []) => [
+        ...pending.filter(item => item.clientMessageId !== message.clientMessageId),
+        { ...message, status: "sending" },
+      ]);
+    },
+    onSuccess: message => addMessage(queryClient, roomId, message),
+    onError: (error, message) => {
+      // 입력 규칙에 안 맞아 거절된 메시지는 다시 보내도 또 실패하므로 말풍선을 지운다 (화면이 내용을 입력창으로 되돌린다)
+      if (hasCode(error, "INVALID_INPUT")) {
+        queryClient.setQueryData<PendingMessage[]>(pendingMessagesKey(roomId), pending =>
+          pending?.filter(item => item.clientMessageId !== message.clientMessageId));
+        return;
+      }
+      // 신호로 이미 성공을 받았다면 늦게 온 HTTP 실패로 되돌리지 않는다.
+      queryClient.setQueryData<PendingMessage[]>(pendingMessagesKey(roomId), pending =>
+        pending?.map(item => item.clientMessageId === message.clientMessageId ? { ...item, status: "failed" } : item));
     },
   });
 }

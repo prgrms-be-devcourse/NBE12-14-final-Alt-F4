@@ -149,7 +149,7 @@ export function RoomDetailScreen({ roomId }: { roomId: string }) {
               </>
             )}
 
-            <RoomActions room={room.data} />
+            <RoomActions room={room.data} onLeaving={value => { leaving.current = value; }} />
             <div ref={setFreeTimesContainer} />
           </>}
         </RoomSidePanel>}
