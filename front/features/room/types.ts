@@ -110,3 +110,5 @@ export type RoomSignal =
       message: null;
       occurredAt: string;
     };
+
+export type PendingMessage = { clientMessageId: string; content: string; status: "sending" | "failed" };

@@ -6,7 +6,7 @@ import { errorMessage, fieldError } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
 import { borderClass, fieldBaseClass } from "@/shared/ui/fields";
-import { useRoomMessages, useSendMessage } from "../hooks";
+import { usePendingMessages, useRoomMessages, useSendMessage } from "../hooks";
 
 const MAX_LENGTH = 1000; // 서버 @Size(max = 1000)
 
@@ -15,6 +15,7 @@ export function RoomChatPanel({ roomId, text, setText }: { roomId: string; text:
   const me = useMe();
   const messages = useRoomMessages(roomId);
   const send = useSendMessage(roomId);
+  const pending = usePendingMessages(roomId).data;
   const listRef = useRef<HTMLUListElement>(null);
 
   // 서버는 최신순으로 준다. 오래된 것이 위, 최신이 아래가 되게 뒤집는다
@@ -40,14 +41,15 @@ export function RoomChatPanel({ roomId, text, setText }: { roomId: string; text:
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [newestId]);
+  }, [newestId, pending.length]);
 
   const error = send.error ? (fieldError(send.error, "content") ?? errorMessage(send.error)) : undefined;
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!text.trim() || text.length > MAX_LENGTH || send.isPending) return;
-    send.mutate(text, { onSuccess: () => setText("") });
+    send.mutate({ content: text, clientMessageId: crypto.randomUUID() });
+    setText("");
   }
 
   return (
@@ -76,7 +78,18 @@ export function RoomChatPanel({ roomId, text, setText }: { roomId: string; text:
             </li>
           );
         })}
-        {messages.isSuccess && items.length === 0 && <li className="m-auto text-sm text-muted">아직 대화가 없어요.</li>}
+        {pending.map(message => (
+          <li key={message.clientMessageId} className="flex max-w-[80%] flex-col items-end gap-1 self-end">
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl bg-brand/75 px-3 py-2 text-sm text-white">{message.content}</p>
+            {message.status === "sending"
+              ? <span role="status" className="text-xs text-muted">전송 중</span>
+              : <button type="button" disabled={send.isPending} className="text-xs text-red-600 underline"
+                  onClick={() => send.mutate({ content: message.content, clientMessageId: message.clientMessageId })}>
+                  전송 실패 · 다시 보내기
+                </button>}
+          </li>
+        ))}
+        {messages.isSuccess && items.length === 0 && pending.length === 0 && <li className="m-auto text-sm text-muted">아직 대화가 없어요.</li>}
       </ul>
       {messages.isError && <p role="alert">{errorMessage(messages.error)}</p>}
       <form onSubmit={submit} className="flex items-end gap-2 border-t border-line pt-3">
