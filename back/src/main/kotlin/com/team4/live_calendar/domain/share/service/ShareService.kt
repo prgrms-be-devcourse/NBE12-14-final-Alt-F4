@@ -5,6 +5,7 @@ import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.category.repository.EventCategoryRepository
 import com.team4.live_calendar.domain.event.service.EventService
+import com.team4.live_calendar.domain.share.dto.MyShareResponse
 import com.team4.live_calendar.domain.share.dto.ShareCalendarPreviewResponse
 import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
 import com.team4.live_calendar.domain.share.dto.ShareDetailResponse
@@ -106,19 +107,45 @@ class ShareService(
     }
 
     @Transactional
-    fun update(userId: Long, shareId: Long, request: ShareUpdateRequest) {
+    fun update(userId: Long, shareId: Long, request: ShareUpdateRequest, image: MultipartFile? = null) {
         val share = findOwnedShare(userId, shareId)
         share.update(request.title, request.content, request.isPublic)
-    }
+        request.calendarIds?.let { requestedCalendarIds ->
+            val calendarIds = requestedCalendarIds.distinct()
+            if (calendarIds.isEmpty()) throw BusinessException(ErrorCode.INVALID_INPUT)
+            val ownerCount = subscribeRepository.countByUserIdAndCalendarIdInAndRole(
+                userId = userId,
+                calendarIds = calendarIds,
+                role = CalendarRole.OWNER,
+            )
+            if (ownerCount != calendarIds.size.toLong()) throw BusinessException(ErrorCode.FORBIDDEN)
 
-    @Transactional
-    fun replaceImage(userId: Long, shareId: Long, image: MultipartFile) {
-        val share = findOwnedShare(userId, shareId)
-        val previousObjectKey = share.imageObjectKey
-        val newObjectKey = shareImageStorage.upload(shareId, image)
-        share.assignImageObjectKey(newObjectKey)
-        registerImageCompensation(newObjectKey)
-        previousObjectKey?.takeIf { it != newObjectKey }?.let(::deleteImageAfterCommit)
+            shareCalendarConnectionRepository.replaceAllByShareId(shareId)
+            shareCalendarConnectionRepository.saveAll(
+                calendarIds.mapIndexed { index, calendarId ->
+                    ShareCalendarConnection.create(
+                        share = share,
+                        calendar = calendarRepository.getReferenceById(calendarId),
+                        displayOrder = index + 1,
+                    )
+                },
+            )
+        }
+        request.tags?.let { requestedTags ->
+            val tagNames = requestedTags.map(String::trim)
+            if (tagNames.any { it.isEmpty() || it.length > MAX_TAG_NAME_LENGTH }) {
+                throw BusinessException(ErrorCode.INVALID_INPUT)
+            }
+            shareTagConnectionRepository.replaceAllByShareId(shareId)
+            saveTagConnections(share, tagNames)
+        }
+        if (image != null) {
+            val previousObjectKey = share.imageObjectKey
+            val newObjectKey = shareImageStorage.upload(shareId, image)
+            share.assignImageObjectKey(newObjectKey)
+            registerImageCompensation(newObjectKey)
+            previousObjectKey?.takeIf { it != newObjectKey }?.let(::deleteImageAfterCommit)
+        }
     }
 
     @Transactional
@@ -133,10 +160,17 @@ class ShareService(
     fun delete(userId: Long, shareId: Long) {
         val share = findOwnedShare(userId, shareId)
         val imageObjectKey = share.imageObjectKey
+        if (imageObjectKey != null) {
+            try {
+                shareImageStorage.delete(imageObjectKey)
+            } catch (exception: Exception) {
+                logger.error("Failed to delete S3 share image before deleting share: {}", imageObjectKey, exception)
+                throw BusinessException(ErrorCode.SHARE_IMAGE_DELETE_FAILED)
+            }
+        }
         shareCalendarConnectionRepository.deleteAllByShareId(shareId)
         shareTagConnectionRepository.deleteAllByShareId(shareId)
         shareInfoRepository.deleteById(shareId)
-        imageObjectKey?.let(::deleteImageAfterCommit)
     }
 
     @Transactional(readOnly = true)
@@ -203,6 +237,20 @@ class ShareService(
             tag = normalizedTag,
         ).map { share ->
             ShareSummaryResponse.from(share, publicIds, share.imageObjectKey?.let(shareImageStorage::presignedGetUrl))
+        }
+    }
+
+    @Transactional(readOnly = true)
+    fun findMyShares(userId: Long, keyword: String? = null): List<MyShareResponse> {
+        val normalizedKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() }
+        return shareInfoRepository.searchMyShares(userId, normalizedKeyword).map { share ->
+            MyShareResponse.from(
+                share = share,
+                publicIds = publicIds,
+                imageUrl = share.imageObjectKey?.let(shareImageStorage::presignedGetUrl),
+                connections = shareCalendarConnectionRepository.findAllWithCalendarByShareId(requireNotNull(share.id)),
+                tags = shareTagConnectionRepository.findAllWithTagByShareId(requireNotNull(share.id)).map { it.tag.name },
+            )
         }
     }
 

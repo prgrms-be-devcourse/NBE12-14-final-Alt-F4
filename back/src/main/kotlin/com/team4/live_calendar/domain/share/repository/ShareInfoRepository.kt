@@ -14,6 +14,24 @@ interface ShareInfoRepository : JpaRepository<ShareInfo, Long> {
         """
         select s
         from ShareInfo s
+        where s.user.id = :userId
+          and (
+              :keyword is null
+              or locate(lower(:keyword), lower(s.title)) > 0
+              or locate(lower(:keyword), lower(coalesce(s.content, ''))) > 0
+          )
+        order by s.createdAt desc, s.id desc
+        """,
+    )
+    fun searchMyShares(
+        @Param("userId") userId: Long,
+        @Param("keyword") keyword: String?,
+    ): List<ShareInfo>
+
+    @Query(
+        """
+        select s
+        from ShareInfo s
         where s.isPublic = true
           and (
               :keyword is null
