@@ -1,25 +1,47 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { calendarQueryKeys } from "@/features/calendar/hooks";
 import { eventQueryKeys } from "@/features/event/hooks";
-import { fetchMyShares, fetchPublicShares, fetchShare, fetchSharePreview, subscribeFromShare } from "./api";
+import { fetchMyShares, fetchPublicShares, fetchShare, fetchSharePreview, findShareTags, subscribeFromShare } from "./api";
+import { MAX_SHARE_TAG_LENGTH } from "./tags";
 
 // 공개 조회는 토큰 없이도 된다. 만료된 토큰의 갱신이 실패하면 Providers가 캐시를 비워 조회가 조용히 취소되므로,
 // 이 훅을 쓰는 화면은 useSessionStatus()를 읽어 로그인 상태가 바뀌면 다시 그린다 (다시 그릴 때 토큰 없이 다시 조회한다)
 export const shareQueryKeys = {
-  list: (keyword: string) => ["share", "list", keyword] as const,
-  mine: (keyword: string) => ["share", "mine", keyword] as const,
+  lists: ["share", "list"] as const,
+  list: (keyword: string, tag: string) => [...shareQueryKeys.lists, keyword, tag] as const,
+  myLists: ["share", "mine"] as const,
+  mine: (keyword: string) => [...shareQueryKeys.myLists, keyword] as const,
+  tags: ["share", "tags"] as const,
   detail: (shareId: string) => ["share", "detail", shareId] as const,
   preview: (shareId: string, calendarId: number, from: string, to: string) => ["share", "preview", shareId, calendarId, from, to] as const,
 };
 
-export function usePublicShares(keyword: string) {
-  return useQuery({ queryKey: shareQueryKeys.list(keyword), queryFn: () => fetchPublicShares(keyword) });
+export function usePublicShares(keyword: string, tag: string) {
+  return useQuery({ queryKey: shareQueryKeys.list(keyword, tag), queryFn: () => fetchPublicShares(keyword, tag) });
 }
 
 export function useMyShares(keyword: string) {
   return useQuery({ queryKey: shareQueryKeys.mine(keyword), queryFn: () => fetchMyShares(keyword) });
+}
+
+export function useShareTagSuggestions(keyword: string) {
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(keyword), 250);
+    return () => window.clearTimeout(timer);
+  }, [keyword]);
+
+  const suggestions = useQuery({
+    queryKey: [...shareQueryKeys.tags, search],
+    queryFn: () => findShareTags(search),
+    enabled: search === keyword && search.length > 0 && search.length <= MAX_SHARE_TAG_LENGTH,
+    retry: false,
+  });
+  return search === keyword ? suggestions.data ?? [] : [];
 }
 
 export function useShare(shareId: string) {
