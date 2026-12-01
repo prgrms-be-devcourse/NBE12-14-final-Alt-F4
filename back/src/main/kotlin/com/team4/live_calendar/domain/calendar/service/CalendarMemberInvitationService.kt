@@ -57,7 +57,7 @@ class CalendarMemberInvitationService(
 
         val inviteeId = publicIds.user.decode(request.inviteeTag)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
-        val invitee = userRepository.findByIdOrNull(inviteeId)
+        val invitee = userRepository.findByIdAndDeletedAtIsNull(inviteeId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
 
         if (subscribeRepository.existsByUserIdAndCalendarId(inviteeId, calendarId)) {

@@ -33,10 +33,10 @@ class RoomInvitationService(
     fun invite(userId: Long, roomId: String, request: RoomInvitationCreateRequest): RoomInvitationResponse {
         val room = roomAccess.ownedRoom(roomId, userId)
         val roomPk = requireNotNull(room.id)
-        // 못 읽는 태그도 없는 회원과 같은 404
+        // 못 읽는 태그, 탈퇴한 회원도 없는 회원과 같은 404
         val inviteeId = publicIds.user.decode(request.inviteeTag)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
-        val invitee = userRepository.findByIdOrNull(inviteeId)
+        val invitee = userRepository.findByIdAndDeletedAtIsNull(inviteeId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
 
         // 나갔던 회원은 현재 참여자가 아니므로 다시 초대할 수 있다

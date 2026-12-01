@@ -13,4 +13,9 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, Long> {
     @Modifying(clearAutomatically = true)
     @Query("delete from RefreshToken r where r.tokenHash = :tokenHash")
     fun deleteByTokenHash(tokenHash: String): Int
+
+    // 회원 탈퇴: 모든 기기의 Refresh Token
+    @Modifying
+    @Query("delete from RefreshToken r where r.user.id = :userId")
+    fun deleteAllByUserId(userId: Long): Int
 }
