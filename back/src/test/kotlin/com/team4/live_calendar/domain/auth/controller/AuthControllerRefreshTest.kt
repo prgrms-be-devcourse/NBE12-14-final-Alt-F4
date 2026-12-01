@@ -4,6 +4,7 @@ import com.team4.live_calendar.domain.auth.entity.RefreshToken
 import com.team4.live_calendar.domain.auth.repository.RefreshTokenRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.security.RefreshTokenCookieFactory
+import jakarta.persistence.EntityManager
 import jakarta.servlet.http.Cookie
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -30,6 +31,7 @@ class AuthControllerRefreshTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val userRepository: UserRepository,
     @Autowired private val refreshTokenRepository: RefreshTokenRepository,
+    @Autowired private val entityManager: EntityManager,
 ) {
     private val cookieName = RefreshTokenCookieFactory.COOKIE_NAME
 
@@ -79,19 +81,62 @@ class AuthControllerRefreshTest(
     }
 
     @Test
-    fun `한 번 사용한 Refresh Token은 재사용할 수 없다 (Rotation)`() {
+    fun `재발급에 쓴 토큰을 30초 안에 다시 보내면 응답 유실로 보고 새 토큰을 준다`() {
         // given
         val old = loginAndGetRefreshCookie()
-        refresh(old)
+        refresh(old).andExpect { status { isOk() } }
 
         // when
         val result = refresh(old)
 
         // then
         result.andExpect {
+            status { isOk() }
+            jsonPath("$.accessToken") { exists() }
+        }
+    }
+
+    @Test
+    fun `재발급에 쓴 토큰이 30초 뒤에 다시 오면 401이고 그 로그인의 토큰을 모두 폐기한다`() {
+        // given: 다른 기기의 로그인 하나와, 재발급으로 새 토큰을 받은 로그인 하나
+        val otherDevice = loginAndGetRefreshCookie()
+        val old = loginAndGetRefreshCookie()
+        val renewed = assertNotNull(refresh(old).andReturn().response.getCookie(cookieName))
+        usedSecondsAgo(old, 31)
+
+        // when: 탈취된 옛 토큰이 다시 쓰였다
+        val result = refresh(old)
+
+        // then: 재사용을 감지해 이 로그인에서 이어진 새 토큰까지 막고, 다른 기기의 로그인은 그대로
+        result.andExpect {
             status { isUnauthorized() }
             jsonPath("$.code") { value("INVALID_REFRESH_TOKEN") }
         }
+        refresh(renewed).andExpect { status { isUnauthorized() } }
+        refresh(otherDevice).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `로그아웃하면 같은 로그인에서 이어진 토큰이 모두 폐기된다`() {
+        // given
+        val old = loginAndGetRefreshCookie()
+        val renewed = assertNotNull(refresh(old).andReturn().response.getCookie(cookieName))
+
+        // when
+        mockMvc.post("/api/v1/auth/logout") { cookie(renewed) }.andExpect { status { isNoContent() } }
+
+        // then: 30초 안이라도 옛 토큰으로 다시 받을 수 없다
+        refresh(old).andExpect { status { isUnauthorized() } }
+    }
+
+    // 재발급에 쓴 시각을 과거로 옮긴다. 컨텍스트에 남은 토큰 엔티티가 옛 값을 돌려주지 않게 비운다
+    private fun usedSecondsAgo(cookie: Cookie, seconds: Long) {
+        entityManager.createNativeQuery("update refresh_tokens set used_at = :usedAt where token_hash = :hash")
+            .setParameter("usedAt", Instant.now().minusSeconds(seconds))
+            .setParameter("hash", sha256Hex(cookie.value))
+            .executeUpdate()
+        entityManager.flush()
+        entityManager.clear()
     }
 
     @Test
@@ -140,6 +185,7 @@ class AuthControllerRefreshTest(
                 user = user,
                 tokenHash = sha256Hex(rawToken),
                 expiresAt = Instant.now().minusSeconds(60),
+                familyId = "expired-family",
             ),
         )
 

@@ -45,6 +45,8 @@ app:
   auth:
     cookie:
       secure: false
+    token-cleanup:
+      enabled: false
   # 테스트 전용 값
   sqids:
     room-alphabet: 9T1CV48Z7FQGS0KY3HMBAJWNXD2PR6E5

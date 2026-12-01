@@ -18,6 +18,7 @@ class RefreshToken protected constructor(
     user: User,
     tokenHash: String,
     expiresAt: Instant,
+    familyId: String,
 ) {
 
     @Id
@@ -38,6 +39,16 @@ class RefreshToken protected constructor(
     var expiresAt: Instant = expiresAt
         protected set
 
+    // 한 번의 로그인에서 재발급으로 이어지는 토큰들의 묶음. 재사용을 감지하면 묶음 전체를 폐기한다
+    @Column(name = "family_id", nullable = false, updatable = false, length = 36)
+    var familyId: String = familyId
+        protected set
+
+    // 재발급에 쓴 시각. 쓴 토큰은 지우지 않고 남겨 다시 오면 재사용으로 판단한다
+    @Column(name = "used_at")
+    var usedAt: Instant? = null
+        protected set
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     lateinit var createdAt: Instant
@@ -46,8 +57,12 @@ class RefreshToken protected constructor(
     // now를 받아서 테스트에서 원하는 시각을 넣을 수 있게 한다
     fun isExpired(now: Instant): Boolean = !expiresAt.isAfter(now)
 
+    fun markUsed(now: Instant) {
+        usedAt = now
+    }
+
     companion object {
-        fun create(user: User, tokenHash: String, expiresAt: Instant): RefreshToken =
-            RefreshToken(user = user, tokenHash = tokenHash, expiresAt = expiresAt)
+        fun create(user: User, tokenHash: String, expiresAt: Instant, familyId: String): RefreshToken =
+            RefreshToken(user = user, tokenHash = tokenHash, expiresAt = expiresAt, familyId = familyId)
     }
 }
