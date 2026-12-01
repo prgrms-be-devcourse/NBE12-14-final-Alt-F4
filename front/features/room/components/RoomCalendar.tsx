@@ -257,9 +257,9 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
         visibleMinutes={visibleMinutes}
         onColumnClick={(day, minute) => {
           const start = new Date(day).setMinutes(minute);
-          const window = windows.find(w => Date.parse(w.startAt) <= start && start < Date.parse(w.endAt));
+          const range = windows.find(w => Date.parse(w.startAt) <= start && start < Date.parse(w.endAt));
           const gap = available.find(w => Date.parse(w.startAt) <= start && start < Date.parse(w.endAt));
-          if (window) openSlot(start, Date.parse((gap ?? window).endAt));
+          if (range) openSlot(start, Date.parse((gap ?? range).endAt));
         }}
         days={days}
         now={now}
@@ -332,10 +332,10 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
                 if (block.mine) return setDialog({ item: block.items[0] });
                 const start = new Date(days[index]).setMinutes(block.start);
                 const end = new Date(days[index]).setMinutes(block.end);
-                const window = windows.find(w => Date.parse(w.startAt) < end && start < Date.parse(w.endAt));
-                const slot = window && {
-                  startAt: new Date(Math.max(start, Date.parse(window.startAt))).toISOString(),
-                  endAt: new Date(Math.min(end, Date.parse(window.endAt))).toISOString(),
+                const range = windows.find(w => Date.parse(w.startAt) < end && start < Date.parse(w.endAt));
+                const slot = range && {
+                  startAt: new Date(Math.max(start, Date.parse(range.startAt))).toISOString(),
+                  endAt: new Date(Math.min(end, Date.parse(range.endAt))).toISOString(),
                 };
                 setDialog({ title: "공유한 일정", items: block.items, slot });
               }}

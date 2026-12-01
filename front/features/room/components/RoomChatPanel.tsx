@@ -2,7 +2,7 @@
 
 import { type FormEvent, useEffect, useMemo, useRef } from "react";
 import { useMe } from "@/features/auth/hooks";
-import { errorMessage, fieldError } from "@/shared/api/errors";
+import { errorMessage, fieldError, hasCode } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
 import { borderClass, fieldBaseClass } from "@/shared/ui/fields";
@@ -48,8 +48,13 @@ export function RoomChatPanel({ roomId, text, setText }: { roomId: string; text:
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!text.trim() || text.length > MAX_LENGTH || send.isPending) return;
-    send.mutate({ content: text, clientMessageId: crypto.randomUUID() });
+    deliver({ content: text, clientMessageId: crypto.randomUUID() });
     setText("");
+  }
+
+  // 입력 규칙에 안 맞아 거절되면(400) 말풍선은 사라지므로 내용을 입력창으로 되돌려 고칠 수 있게 한다
+  function deliver(message: { content: string; clientMessageId: string }) {
+    send.mutate(message, { onError: error => { if (hasCode(error, "INVALID_INPUT")) setText(message.content); } });
   }
 
   return (
@@ -84,7 +89,7 @@ export function RoomChatPanel({ roomId, text, setText }: { roomId: string; text:
             {message.status === "sending"
               ? <span role="status" className="text-xs text-muted">전송 중</span>
               : <button type="button" disabled={send.isPending} className="text-xs text-red-600 underline"
-                  onClick={() => send.mutate({ content: message.content, clientMessageId: message.clientMessageId })}>
+                  onClick={() => deliver({ content: message.content, clientMessageId: message.clientMessageId })}>
                   전송 실패 · 다시 보내기
                 </button>}
           </li>

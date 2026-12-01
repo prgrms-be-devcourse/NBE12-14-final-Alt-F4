@@ -263,7 +263,7 @@ export function useRoomMessages(roomId: string) {
   });
 }
 
-// 받은 메시지를 맨 앞(최신) 페이지 앞에 넣는다. 내가 보낸 것은 응답과 신호로 두 번 오므로 id로 거른다
+// 아직 서버에 저장됐는지 모르는 내 메시지 (전송 중·전송 실패). 방별로 보관한다
 const pendingMessagesKey = (roomId: string) => ["room", "pending-messages", roomId] as const;
 
 export function usePendingMessages(roomId: string) {
@@ -275,6 +275,8 @@ export function usePendingMessages(roomId: string) {
   });
 }
 
+// 받은 메시지를 맨 앞(최신) 페이지 앞에 넣는다. 내가 보낸 것은 응답과 신호로 두 번 오므로 id로 거른다
+// 같은 clientMessageId의 "전송 중" 말풍선은 지운다 (응답과 신호 중 먼저 온 쪽이 지운다)
 function addMessage(queryClient: QueryClient, roomId: string, message: RoomMessage) {
   queryClient.setQueryData<PendingMessage[]>(pendingMessagesKey(roomId), pending =>
     pending?.filter(item => item.clientMessageId !== message.clientMessageId));
@@ -299,7 +301,13 @@ export function useSendMessage(roomId: string) {
       ]);
     },
     onSuccess: message => addMessage(queryClient, roomId, message),
-    onError: (_error, message) => {
+    onError: (error, message) => {
+      // 입력 규칙에 안 맞아 거절된 메시지는 다시 보내도 또 실패하므로 말풍선을 지운다 (화면이 내용을 입력창으로 되돌린다)
+      if (hasCode(error, "INVALID_INPUT")) {
+        queryClient.setQueryData<PendingMessage[]>(pendingMessagesKey(roomId), pending =>
+          pending?.filter(item => item.clientMessageId !== message.clientMessageId));
+        return;
+      }
       // 신호로 이미 성공을 받았다면 늦게 온 HTTP 실패로 되돌리지 않는다.
       queryClient.setQueryData<PendingMessage[]>(pendingMessagesKey(roomId), pending =>
         pending?.map(item => item.clientMessageId === message.clientMessageId ? { ...item, status: "failed" } : item));
