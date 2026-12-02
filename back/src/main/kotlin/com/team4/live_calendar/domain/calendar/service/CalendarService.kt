@@ -157,7 +157,7 @@ class CalendarService(
 
     // 마지막 이용 관계가 빠진 캘린더를 지운다 (lockForLeave로 잠그고 관계를 지운 뒤 부른다)
     // 이용하는 사람이 없으면 OWNER 확인을 할 사람도 없어서 권한 확인 없이 지운다. 남겨 두면 아무도 지울 수 없는 캘린더가 된다
-    // 조율방이 쓰는 캘린더는 이용 관계가 없어도 방이 가리키므로 남긴다 (방 삭제 뒤의 공통 캘린더)
+    // 방이 아직 참조하는 캘린더는 유지한다. 방 삭제 경로는 연결을 해제한 뒤 여기를 부른다.
     @Transactional
     fun deleteIfUnused(calendarId: Long) {
         if (subscribeRepository.findAllByCalendarIdForUpdate(calendarId).isNotEmpty()) return

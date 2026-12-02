@@ -342,10 +342,25 @@ class EventService(
         deleteInternal(userId, eventId, version, scope, occurrenceStart) { checkEditable(userId, it.calendar) }
 
     // 캘린더 역할 대신 다른 권한 규칙을 쓰는 곳이 부른다 (createWithAuthorization과 같음). 반복 없는 일정만
-    // 서버 안에서 부르는 경로라 version을 받지 않는다 (조율방 확정 일정 취소)
+    // 권한 검사를 지정하는 서버 내부 경로는 version을 받지 않는다
     @Transactional
     fun deleteWithAuthorization(userId: Long, eventId: Long, authorize: (Event) -> Unit) =
         deleteInternal(userId, eventId, version = null, scope = null, occurrenceStart = null, authorize)
+
+    // 조율방의 복원 없는 취소. 일반 일정의 휴지통 삭제와 별도 진입점으로 둔다.
+    @Transactional
+    fun deletePermanentlyWithAuthorization(userId: Long, eventId: Long, authorize: (Event) -> Unit) {
+        // 즉시 삭제는 숨김·공유 FK INSERT와도 겹친다. 캘린더 X → 일정 X 순서로 정리한다.
+        val calendarId = eventRepository.findCalendarIdById(eventId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+        calendarRepository.findForUpdate(calendarId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+        val event = findEventForUpdate(eventId)
+        authorize(event)
+        val beforeData = eventHistoryService.captureSnapshot(event)
+        eventHistoryService.recordDeleted(event, userId, beforeData)
+        publishEventsChanged(event, changedPeriod(event.startAt, event.endAt, event.isAllDay))
+        deleteWithChildren(event)
+        eventRepository.flush()
+    }
 
     // authorize는 잠금 조회 다음에 실행된다 (잠금이 트랜잭션의 첫 조회여야 한다)
     // version이 null이면 검사하지 않는다 (deleteWithAuthorization)

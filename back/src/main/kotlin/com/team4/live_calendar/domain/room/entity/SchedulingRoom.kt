@@ -37,9 +37,9 @@ class SchedulingRoom protected constructor(
     var owner: User = owner
         protected set
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "calendar_id", nullable = false)
-    var calendar: Calendar = calendar
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "calendar_id")
+    var calendar: Calendar? = calendar
         protected set
 
     @Column(name = "name", nullable = false, length = 100)
@@ -77,7 +77,7 @@ class SchedulingRoom protected constructor(
     lateinit var updatedAt: Instant
         protected set
 
-    // 비어 있으면 사용 중인 방. 삭제는 이 값만 채운다 (소프트 삭제)
+    // 비어 있으면 사용 중인 방. 삭제 후에도 방·채팅 기록은 보관한다.
     @Column(name = "deleted_at")
     var deletedAt: Instant? = null
         protected set
@@ -86,6 +86,15 @@ class SchedulingRoom protected constructor(
     fun delete(now: Instant) {
         if (deletedAt == null) deletedAt = now
     }
+
+    // 삭제된 방·채팅은 보관하고 캘린더 연결만 끊는다. 사용 중인 방은 항상 캘린더를 가진다.
+    fun detachCalendar() {
+        check(deletedAt != null)
+        calendar = null
+    }
+
+    fun requireCalendar(): Calendar = checkNotNull(calendar) { "Active room must have a calendar" }
+    fun calendarId(): Long = checkNotNull(requireCalendar().id)
 
     // owner는 LAZY 프록시지만 id만 읽으면 DB를 다시 조회하지 않는다
     fun isOwner(userId: Long): Boolean = owner.id == userId

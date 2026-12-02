@@ -28,7 +28,7 @@ class RoomFreeTimeService(
         val sharedBusy = roomSharedEventService.occurrencesInRoom(room, fromAt, toAt)
             .map { (_, occurrence) -> toBusy(occurrence, zone) }
         // 개인 표시 설정과 무관하게 원본을 조회한다. 취소된 일정은 저장소 쿼리에서 제외한다.
-        val confirmedBusy = eventRepository.findSingleOverlapping(listOf(requireNotNull(room.calendar.id)), fromAt, toAt)
+        val confirmedBusy = eventRepository.findSingleOverlapping(listOf(room.calendarId()), fromAt, toAt)
             .map { FreeTimeCalculator.Slot(it.startAt, it.endAt) }
         val windows = room.windowsIn(fromAt, toAt).map { (start, end) -> FreeTimeCalculator.Slot(start, end) }
 
