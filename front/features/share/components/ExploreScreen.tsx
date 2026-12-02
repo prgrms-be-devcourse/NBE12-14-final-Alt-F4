@@ -41,29 +41,31 @@ export function ExploreScreen() {
 
   return (
     <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-5 px-4 py-8 sm:px-8 sm:py-10">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-[22px] font-semibold sm:text-[26px]">공개 캘린더 둘러보기</h1>
-        <p className="text-sm text-muted">다른 사람이 공개한 캘린더를 찾아보고, 마음에 들면 내 목록에 구독해요.</p>
-      </div>
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="text-[22px] font-semibold sm:text-[26px]">공개 캘린더 둘러보기</h1>
+          <p className="text-sm text-muted">다른 사람이 공개한 캘린더를 찾아보고, 마음에 들면 내 목록에 구독해요.</p>
+        </div>
 
-      <form role="search" onSubmit={handleSubmit} className="flex max-w-xl gap-2">
-        <label className="flex h-10 flex-1 items-center gap-2.5 rounded-xl bg-white px-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.06),0_0_0_1px_var(--color-line)] focus-within:shadow-[0_0_0_2px_var(--color-brand)]">
-          <Search className="h-[18px] w-[18px] shrink-0 text-muted" aria-hidden />
-          <span className="sr-only">검색어</span>
-          {/* 뒤로 가기로 검색어가 바뀌면 칸도 그 값으로 다시 그린다 */}
-          <input
-            key={keyword}
-            type="search"
-            name="q"
-            defaultValue={keyword}
-            placeholder="제목이나 설명으로 찾기"
-            className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-zinc-400"
-          />
-        </label>
-        <Button type="submit">
-          검색
-        </Button>
-      </form>
+        <form role="search" onSubmit={handleSubmit} className="flex w-full max-w-xl gap-2 sm:w-[min(32rem,44vw)] sm:shrink-0">
+          <label className="flex h-10 flex-1 items-center gap-2.5 rounded-xl bg-white px-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.06),0_0_0_1px_var(--color-line)] focus-within:shadow-[0_0_0_2px_var(--color-brand)]">
+            <Search className="h-[18px] w-[18px] shrink-0 text-muted" aria-hidden />
+            <span className="sr-only">검색어</span>
+            {/* 뒤로 가기로 검색어가 바뀌면 칸도 그 값으로 다시 그린다 */}
+            <input
+              key={keyword}
+              type="search"
+              name="q"
+              defaultValue={keyword}
+              placeholder="제목이나 설명으로 찾기"
+              className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-zinc-400"
+            />
+          </label>
+          <Button type="submit">
+            검색
+          </Button>
+        </form>
+      </header>
 
       {keyword ? shares.isPending ? (
         <Spinner />
