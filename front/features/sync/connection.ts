@@ -11,6 +11,7 @@ import { API_URL } from "@/shared/config/env";
 
 // 실시간 동기화 (백엔드 STOMP /ws). 신호에는 내용이 없다: 받으면 바뀐 것만 조회 API로 다시 불러온다
 // - /user/queue/display: 내 화면 설정(표시·숨김·내 색·그룹·알림·새 캘린더)이 바뀌었다. 내 연결에만 온다
+//   탈퇴하면 같은 주소로 ACCOUNT_CLOSED가 와서 로그아웃한다
 // - /topic/calendars/{id}: 그 캘린더의 일정·캘린더·카테고리가 바뀌었다. 그 캘린더를 이용하는 모두에게 온다
 // 구독할 캘린더는 그룹 목록(GET /groups)을 따른다. 목록이 바뀌면 구독도 늘리고 줄인다
 // (캘린더 만들기·구독 해지·조율방 만들기는 목록을 다시 불러오므로 따로 구독하지 않아도 된다)
@@ -23,6 +24,8 @@ type CalendarSignal = {
   from: string | null; // 바뀐 기간 (ISO). null이면 전체 (반복 일정 등)
   to: string | null;
 };
+
+type DisplaySignal = { type: "DISPLAY_CHANGED" | "ACCOUNT_CLOSED"; occurredAt: string };
 
 const WS_URL = `${API_URL.replace(/^http/, "ws")}/ws`;
 const DISPLAY_QUEUE = "/user/queue/display";
@@ -162,7 +165,13 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
   }
 
   // 숨김·내 색·그룹·새 캘린더: 목록·캘린더 상세(설정 화면의 그룹)·일정을 다시 불러온다 (구독은 목록이 바뀌면 아래에서 맞춘다)
-  function handleDisplaySignal() {
+  // ACCOUNT_CLOSED: 다른 기기에서 탈퇴했다. 남은 Access Token은 서버가 이미 거절하므로 다시 부르지 않고 로그아웃한다
+  // (돌아갈 주소를 남기지 않게 사용자가 한 로그아웃과 같게 처리한다)
+  function handleDisplaySignal(message: IMessage) {
+    if (parse<DisplaySignal>(message)?.type === "ACCOUNT_CLOSED") {
+      session.signOut(true);
+      return;
+    }
     pending.groups = pending.calendarDetail = pending.allEvents = true;
     // 다른 탭에서 방을 나가면 이 탭도 접근 권한을 다시 확인한다.
     // 나간 방의 브로커 신호는 서버가 차단하므로 개인 표시 신호로 조회한다.

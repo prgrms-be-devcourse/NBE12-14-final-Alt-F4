@@ -10,4 +10,7 @@ enum class SyncType {
 
     // 표시 신호 (/user/queue/display, 나에게만)
     DISPLAY_CHANGED,
+
+    // 탈퇴로 계정이 닫혔다: 받은 탭·기기는 로그아웃한다 (같은 표시 주소로 보낸다)
+    ACCOUNT_CLOSED,
 }
