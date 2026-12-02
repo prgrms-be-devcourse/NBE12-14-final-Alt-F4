@@ -104,6 +104,8 @@ class RoomLeaveDeleteControllerTest(
             ),
         )
         roomMembership.join(roomEntity(), guest, guestGroup)
+        // 준비 중의 방 만들기·참여 신호는 세지 않는다 (테스트는 그 뒤의 동작만 본다)
+        events.clear()
     }
 
     private fun <T : Any> persist(entity: T): T = entity.also { em.persist(it) }
