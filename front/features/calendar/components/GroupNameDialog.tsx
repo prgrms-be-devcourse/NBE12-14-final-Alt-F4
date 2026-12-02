@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { errorMessage, fieldError } from "@/shared/api/errors";
+import { errorMessage, fieldError, saveErrorMessage } from "@/shared/api/errors";
 import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
@@ -57,7 +57,7 @@ export function GroupNameDialog({ group, onClose }: { group?: CalendarGroup; onC
         />
         {mutation.isError && !serverNameError && (
           <p role="alert" className="text-sm text-red-600">
-            {errorMessage(mutation.error)}
+            {group ? errorMessage(mutation.error) : saveErrorMessage(mutation.error)}
           </p>
         )}
         <div className="flex justify-end gap-2">

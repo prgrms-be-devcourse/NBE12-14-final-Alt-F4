@@ -6,6 +6,9 @@ import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.service.EventService
+import com.team4.live_calendar.domain.room.dto.RoomEventRequest
+import com.team4.live_calendar.domain.room.dto.RoomEventUpdateRequest
+import com.team4.live_calendar.domain.room.service.RoomEventService
 import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
 import com.team4.live_calendar.domain.room.dto.RoomDetailResponse
 import com.team4.live_calendar.domain.room.dto.SharedEventCreateRequest
@@ -39,6 +42,7 @@ class RoomFreeTimeControllerTest(
     @Autowired private val roomMembership: RoomMembership,
     @Autowired private val roomSharedEventService: RoomSharedEventService,
     @Autowired private val eventService: EventService,
+    @Autowired private val roomEventService: RoomEventService,
     @Autowired private val publicIds: PublicIds,
     @Autowired private val em: EntityManager,
 ) {
@@ -169,6 +173,130 @@ class RoomFreeTimeControllerTest(
             jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T01:00:00Z") }
             jsonPath("$.freeTimes[1].startAt") { value("2026-11-24T02:00:00Z") }
             jsonPath("$.freeTimes[2].startAt") { value("2026-11-25T00:00:00Z") }
+        }
+    }
+
+    private fun confirm(
+        roomCode: String = room.id,
+        start: String = "2026-11-24T10:00:00+09:00",
+        end: String = "2026-11-24T11:00:00+09:00",
+    ) = roomEventService.confirm(
+        requireNotNull(owner.id), roomCode,
+        RoomEventRequest("모임", OffsetDateTime.parse(start), OffsetDateTime.parse(end)),
+    )
+
+    @Test
+    fun `공유하지 않은 확정 일정도 모든 참여자의 빈 시간에서 빠진다`() {
+        confirm()
+
+        for (user in listOf(owner, guest)) {
+            freeTimes(user).andExpect {
+                status { isOk() }
+                jsonPath("$.windows.length()") { value(2) }
+                jsonPath("$.freeTimes.length()") { value(3) }
+                jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T01:00:00Z") }
+                jsonPath("$.freeTimes[1].startAt") { value("2026-11-24T02:00:00Z") }
+            }
+        }
+    }
+
+    @Test
+    fun `공유 일정과 확정 일정이 겹치면 합친 시간을 제외한다`() {
+        share(timed("2026-11-24T10:00:00+09:00", "2026-11-24T12:00:00+09:00"))
+        confirm(start = "2026-11-24T11:00:00+09:00", end = "2026-11-24T13:00:00+09:00")
+
+        freeTimes(owner).andExpect {
+            status { isOk() }
+            jsonPath("$.freeTimes.length()") { value(3) }
+            jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T01:00:00Z") }
+            jsonPath("$.freeTimes[1].startAt") { value("2026-11-24T04:00:00Z") }
+        }
+    }
+
+    @Test
+    fun `확정 시간을 수정하면 이전 시간은 비고 새 시간을 제외한다`() {
+        val event = confirm()
+        roomEventService.update(
+            requireNotNull(guest.id), room.id, event.id,
+            RoomEventUpdateRequest(
+                "바뀐 모임", OffsetDateTime.parse("2026-11-24T13:00:00+09:00"),
+                OffsetDateTime.parse("2026-11-24T14:00:00+09:00"), event.version,
+            ),
+        )
+
+        freeTimes(owner).andExpect {
+            status { isOk() }
+            jsonPath("$.freeTimes.length()") { value(3) }
+            jsonPath("$.freeTimes[0].startAt") { value("2026-11-24T00:00:00Z") }
+            jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T04:00:00Z") }
+            jsonPath("$.freeTimes[1].startAt") { value("2026-11-24T05:00:00Z") }
+        }
+    }
+
+    @Test
+    fun `같은 시간의 별도 확정은 허용하고 마지막 일정 취소 뒤에야 다시 빈다`() {
+        val first = confirm()
+        val second = confirm()
+        roomEventService.cancel(requireNotNull(owner.id), room.id, first.id)
+
+        freeTimes(owner).andExpect {
+            status { isOk() }
+            jsonPath("$.freeTimes.length()") { value(3) }
+            jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T01:00:00Z") }
+            jsonPath("$.freeTimes[1].startAt") { value("2026-11-24T02:00:00Z") }
+        }
+
+        roomEventService.cancel(requireNotNull(guest.id), room.id, second.id)
+        freeTimes(owner).andExpect {
+            status { isOk() }
+            jsonPath("$.freeTimes.length()") { value(2) }
+            jsonPath("$.freeTimes[0].startAt") { value("2026-11-24T00:00:00Z") }
+            jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T09:00:00Z") }
+        }
+    }
+
+    @Test
+    fun `내 달력에서 숨긴 확정 일정도 빈 시간에서 제외한다`() {
+        val event = confirm()
+        eventService.hide(requireNotNull(guest.id), event.id)
+
+        freeTimes(guest).andExpect {
+            status { isOk() }
+            jsonPath("$.freeTimes.length()") { value(3) }
+            jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T01:00:00Z") }
+            jsonPath("$.freeTimes[1].startAt") { value("2026-11-24T02:00:00Z") }
+        }
+    }
+
+    @Test
+    fun `다른 방의 확정 일정은 그 방에 공유해야 빈 시간에서 제외한다`() {
+        val other = createRoom("다른 모임", "2026-11-24", "2026-11-25", "09:00", "18:00")
+        val event = confirm(roomCode = other.id)
+
+        freeTimes(owner).andExpect {
+            status { isOk() }
+            jsonPath("$.freeTimes.length()") { value(2) }
+            jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T09:00:00Z") }
+        }
+
+        roomSharedEventService.share(requireNotNull(owner.id), room.id, SharedEventCreateRequest(listOf(event.id)))
+        freeTimes(owner).andExpect {
+            status { isOk() }
+            jsonPath("$.freeTimes.length()") { value(3) }
+            jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T01:00:00Z") }
+        }
+    }
+
+    @Test
+    fun `자정을 넘는 확정 일정은 조회 구간과 겹치는 부분만 제외한다`() {
+        val night = createRoom("밤 모임", "2026-11-24", "2026-11-24", "22:00", "02:00")
+        confirm(night.id, "2026-11-24T23:30:00+09:00", "2026-11-25T00:30:00+09:00")
+
+        freeTimes(owner, night.id, from = "2026-11-24T15:00:00Z", to = "2026-11-24T17:00:00Z").andExpect {
+            status { isOk() }
+            jsonPath("$.freeTimes.length()") { value(1) }
+            jsonPath("$.freeTimes[0].startAt") { value("2026-11-24T15:30:00Z") }
+            jsonPath("$.freeTimes[0].endAt") { value("2026-11-24T17:00:00Z") }
         }
     }
 

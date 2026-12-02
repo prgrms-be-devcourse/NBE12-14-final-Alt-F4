@@ -17,6 +17,11 @@ interface SchedulingRoomRepository : JpaRepository<SchedulingRoom, Long> {
     @Query("select r from SchedulingRoom r where r.id = :roomId")
     fun findForUpdate(roomId: Long): SchedulingRoom?
 
+    // WHERE도 최신 잠금 읽기로 검사한다. 같은 트랜잭션에서 미리 읽은 삭제 전 엔티티를 믿지 않는다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from SchedulingRoom r where r.id = :roomId and r.deletedAt is null")
+    fun findActiveForUpdate(roomId: Long): SchedulingRoom?
+
     // 내가 지금 참여 중인 방 (나간 방·삭제된 방 제외), 최근에 만든 방부터
     @Query(
         """

@@ -129,6 +129,13 @@ class ShareController(
         @RequestParam(required = false) keyword: String?,
     ): List<MyShareResponse> = shareService.findMyShares(userId, keyword)
 
+    @GetMapping("/tags")
+    fun findTagSuggestions(
+        @CurrentUserId userId: Long,
+        @RequestParam(required = false) keyword: String?,
+    ): List<String> =
+        shareService.findTagSuggestions(userId, keyword)
+
     @SecurityRequirements
     @GetMapping("/{shareId}")
     fun getDetail(

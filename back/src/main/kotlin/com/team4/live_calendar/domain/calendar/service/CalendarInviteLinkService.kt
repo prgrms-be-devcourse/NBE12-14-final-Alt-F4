@@ -13,6 +13,7 @@ import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepositor
 import com.team4.live_calendar.domain.calendar.repository.CalendarInvitationRepository
 import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
+import com.team4.live_calendar.domain.room.realtime.SharedEventRoomSignals
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.security.OpaqueToken
@@ -33,6 +34,7 @@ class CalendarInviteLinkService(
     private val calendarInvitationRepository: CalendarInvitationRepository,
     private val calendarGroupRepository: CalendarGroupRepository,
     private val eventPublisher: ApplicationEventPublisher,
+    private val sharedEventRoomSignals: SharedEventRoomSignals,
 ) {
 
     @Transactional
@@ -108,6 +110,8 @@ class CalendarInviteLinkService(
             }
         }
 
+        // 이 캘린더 일정을 예전에 조율방에 공유했으면 가려졌던 공유가 다시 보인다
+        sharedEventRoomSignals.userCalendarChanged(userId, calendarId)
         eventPublisher.publishEvent(DisplayChangedEvent(userId))
         return CalendarInviteLinkAcceptResponse(calendarId)
     }

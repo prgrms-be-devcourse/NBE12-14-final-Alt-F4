@@ -1,21 +1,32 @@
 package com.team4.live_calendar.global.websocket
 
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
+import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepository
 import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
+import com.team4.live_calendar.domain.category.dto.CategoryCreateRequest
+import com.team4.live_calendar.domain.category.service.CategoryService
+import com.team4.live_calendar.domain.event.dto.EventCreateRequest
+import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
+import com.team4.live_calendar.domain.event.dto.RecurrenceScope
+import com.team4.live_calendar.domain.event.service.EventService
 import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
 import com.team4.live_calendar.domain.room.dto.RoomDetailResponse
 import com.team4.live_calendar.domain.room.dto.RoomMessageRequest
+import com.team4.live_calendar.domain.room.dto.SharedEventCreateRequest
 import com.team4.live_calendar.domain.room.realtime.RoomSignalListener
 import com.team4.live_calendar.domain.room.realtime.RoomSignalType
 import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
 import com.team4.live_calendar.domain.room.repository.RoomMessageRepository
+import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.domain.room.repository.SchedulingRoomRepository
 import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomMessageService
 import com.team4.live_calendar.domain.room.service.RoomService
+import com.team4.live_calendar.domain.room.service.RoomSharedEventService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.publicid.PublicIds
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -26,7 +37,9 @@ import org.springframework.data.repository.findByIdOrNull
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import kotlin.test.assertEquals
+import org.junit.jupiter.api.assertThrows
 
 // 조율방 신호·채팅이 실제 STOMP 연결에 도착하는지 본다 (서비스를 테스트 트랜잭션 없이 불러 커밋된다)
 class RoomSyncStompTest : StompTestSupport() {
@@ -42,6 +55,10 @@ class RoomSyncStompTest : StompTestSupport() {
     @Autowired private lateinit var subscribeRepository: SubscribeRepository
     @Autowired private lateinit var calendarGroupRepository: CalendarGroupRepository
     @Autowired private lateinit var calendarRepository: CalendarRepository
+    @Autowired private lateinit var roomSharedEventRepository: RoomSharedEventRepository
+    @Autowired private lateinit var roomSharedEventService: RoomSharedEventService
+    @Autowired private lateinit var eventService: EventService
+    @Autowired private lateinit var categoryService: CategoryService
 
     private val rooms = mutableListOf<RoomDetailResponse>()
     private val roomUsers = mutableListOf<User>()
@@ -55,6 +72,9 @@ class RoomSyncStompTest : StompTestSupport() {
         rooms.forEach { room ->
             val roomPk = requireNotNull(publicIds.room.decode(room.id))
             runCatching {
+                // 공유 줄이 참여 행을 참조한다 (원본 일정은 부모 정리의 캘린더 삭제가 지운다)
+                roomUsers.mapNotNull { roomMemberRepository.findByRoomIdAndUserId(roomPk, requireNotNull(it.id)) }
+                    .forEach { roomSharedEventRepository.deleteAll(roomSharedEventRepository.findAllByMemberId(requireNotNull(it.id))) }
                 roomMessageRepository.deleteAll(roomMessageRepository.findRecent(roomPk, null, PageRequest.of(0, 1000)))
                 roomUsers.mapNotNull { roomMemberRepository.findByRoomIdAndUserId(roomPk, requireNotNull(it.id)) }
                     .let(roomMemberRepository::deleteAll)
@@ -173,6 +193,190 @@ class RoomSyncStompTest : StompTestSupport() {
         val signal = awaitSignal(received, RoomSignalType.ROOM_DELETED)
         assertEquals(room.id, signal["roomId"])
     }
+
+    @Test
+    fun `공유한 일정을 고치면 방 주소로 공유 일정 신호가 간다`() {
+        // given: 참여자가 자기 캘린더 일정을 방에 공유했다
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val calendar = newCalendar().also { join(guest, it, CalendarRole.OWNER) }
+        val event = eventService.create(requireNotNull(guest.id), eventRequest(requireNotNull(calendar.id)))
+        roomSharedEventService.share(requireNotNull(guest.id), room.id, SharedEventCreateRequest(listOf(event.id)))
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(owner)).subscribeTo(destination)
+        assertReceives(destination, received)
+
+        // when
+        eventService.update(
+            requireNotNull(guest.id), event.id,
+            EventUpdateRequest(null, "회의", null, null, startAt = kst("2026-11-25T13:00"), endAt = kst("2026-11-25T14:00"), version = event.version),
+        )
+
+        // then
+        val signal = awaitSignal(received, RoomSignalType.SHARED_EVENTS_CHANGED)
+        assertEquals(room.id, signal["roomId"])
+        assertNoRealSignal(received)
+    }
+
+    @Test
+    fun `검증에 걸려 롤백된 수정은 방 주소로 신호가 가지 않는다`() {
+        // given: 반복 일정을 공유했다
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val calendar = newCalendar().also { join(guest, it, CalendarRole.OWNER) }
+        val calendarId = requireNotNull(calendar.id)
+        val event = eventService.create(requireNotNull(guest.id), eventRequest(calendarId, rrule = "FREQ=DAILY;COUNT=3"))
+        val category = categoryService.create(requireNotNull(guest.id), CategoryCreateRequest(calendarId, "업무", null))
+        roomSharedEventService.share(requireNotNull(guest.id), room.id, SharedEventCreateRequest(listOf(event.id)))
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(owner)).subscribeTo(destination)
+        assertReceives(destination, received)
+
+        // when: 이 일정만 수정에서 카테고리를 바꾸면 400 (신호 발행 뒤에 검사한다)
+        assertThrows<BusinessException> {
+            eventService.update(
+                requireNotNull(guest.id), event.id,
+                EventUpdateRequest(category.id, "회의", null, null, startAt = kst("2026-11-25T13:00"), endAt = kst("2026-11-25T14:00"), version = event.version),
+                RecurrenceScope.THIS, kst("2026-11-25T10:00"),
+            )
+        }
+
+        // then
+        assertNoRealSignal(received)
+    }
+
+    @Test
+    fun `나간 회원의 모든 기존 연결은 이후 채팅을 받지 않는다`() {
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val firstSession = connect(tokenOf(guest))
+        val first = firstSession.subscribeTo(destination)
+        val second = connect(tokenOf(guest)).subscribeTo(destination)
+        val ownerMessages = connect(tokenOf(owner)).subscribeTo(destination)
+        assertReceives(destination, first)
+        assertReceives(destination, second)
+        assertReceives(destination, ownerMessages)
+
+        roomService.leave(requireNotNull(guest.id), room.id)
+        awaitSignal(ownerMessages, RoomSignalType.MEMBERS_CHANGED)
+        assertThrows<BusinessException> { roomMessageService.findRecent(requireNotNull(guest.id), room.id, null) }
+        assertThrows<BusinessException> {
+            roomMessageService.send(requireNotNull(guest.id), room.id, RoomMessageRequest("차단", "guest-left"))
+        }
+        val rejected = firstSession.subscribeTo(destination)
+        val display = firstSession.subscribeTo(DISPLAY)
+        assertReceivesDisplay(guest, display)
+
+        roomMessageService.send(requireNotNull(owner.id), room.id, RoomMessageRequest("나간 뒤 메시지", "after-leave"))
+        val signal = awaitSignal(ownerMessages, RoomSignalType.CHAT_MESSAGE)
+        assertEquals("나간 뒤 메시지", (signal["message"] as Map<*, *>)["content"])
+        assertNothingReceived(rejected)
+        assertNoRealSignal(first)
+        assertNoRealSignal(second)
+    }
+
+    @Test
+    fun `한 방에서 나가도 같은 연결의 다른 방 채팅은 받는다`() {
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val leftRoom = createRoom(owner)
+        val activeRoom = createRoom(owner)
+        joinRoom(leftRoom, guest)
+        joinRoom(activeRoom, guest)
+        val session = connect(tokenOf(guest))
+        val leftTopic = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${leftRoom.id}"
+        val activeTopic = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${activeRoom.id}"
+        val leftMessages = session.subscribeTo(leftTopic)
+        val activeMessages = session.subscribeTo(activeTopic)
+        assertReceives(leftTopic, leftMessages)
+        assertReceives(activeTopic, activeMessages)
+
+        roomService.leave(requireNotNull(guest.id), leftRoom.id)
+        roomMessageService.send(requireNotNull(owner.id), leftRoom.id, RoomMessageRequest("나간 방", "left-room"))
+        roomMessageService.send(requireNotNull(owner.id), activeRoom.id, RoomMessageRequest("참여 중인 방", "active-room"))
+
+        val signal = awaitSignal(activeMessages, RoomSignalType.CHAT_MESSAGE)
+        assertEquals(activeRoom.id, signal["roomId"])
+        assertNoRealSignal(leftMessages)
+    }
+
+    @Test
+    fun `나가기가 롤백되면 기존 연결로 채팅을 계속 받는다`() {
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        assertReceives(destination, received)
+
+        transactionTemplate.executeWithoutResult { status ->
+            roomService.leave(requireNotNull(guest.id), room.id)
+            status.setRollbackOnly()
+        }
+        roomMessageService.send(requireNotNull(owner.id), room.id, RoomMessageRequest("유지된 참여", "rollback-leave"))
+
+        awaitSignal(received, RoomSignalType.CHAT_MESSAGE)
+        assertNoRealSignal(received)
+    }
+
+    @Test
+    fun `나간 회원은 방 삭제 신호도 받지 않는다`() {
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        val ownerMessages = connect(tokenOf(owner)).subscribeTo(destination)
+        assertReceives(destination, received)
+        assertReceives(destination, ownerMessages)
+
+        roomService.leave(requireNotNull(guest.id), room.id)
+        awaitSignal(ownerMessages, RoomSignalType.MEMBERS_CHANGED)
+        roomService.delete(requireNotNull(owner.id), room.id)
+
+        awaitSignal(ownerMessages, RoomSignalType.ROOM_DELETED)
+        assertNoRealSignal(received)
+    }
+
+    @Test
+    fun `정상적으로 재참여하면 기존 연결로 다시 채팅을 받는다`() {
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        val ownerMessages = connect(tokenOf(owner)).subscribeTo(destination)
+        assertReceives(destination, received)
+        assertReceives(destination, ownerMessages)
+
+        roomService.leave(requireNotNull(guest.id), room.id)
+        awaitSignal(ownerMessages, RoomSignalType.MEMBERS_CHANGED)
+        assertNoRealSignal(received)
+        joinRoom(room, guest)
+        awaitSignal(received, RoomSignalType.MEMBERS_CHANGED)
+        roomMessageService.send(requireNotNull(owner.id), room.id, RoomMessageRequest("재참여 후", "after-rejoin"))
+
+        awaitSignal(received, RoomSignalType.CHAT_MESSAGE)
+        assertNoRealSignal(received)
+    }
+
+    private fun kst(dateTime: String) = OffsetDateTime.parse("${dateTime}:00+09:00")
+
+    private fun eventRequest(calendarId: Long, rrule: String? = null) = EventCreateRequest(
+        calendarId = calendarId, categoryId = null, title = "회의", description = null, location = null,
+        startAt = kst("2026-11-25T10:00"), endAt = kst("2026-11-25T11:00"),
+        timezone = rrule?.let { "Asia/Seoul" }, rrule = rrule,
+    )
 
     private fun newRoomUser(): User =
         newUser().also { user ->

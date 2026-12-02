@@ -43,6 +43,9 @@ class EventVersionServiceTest(
     @Autowired private val em: EntityManager,
 ) {
 
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
+
     @Autowired
     lateinit var events: ApplicationEvents
 
@@ -290,7 +293,7 @@ class EventVersionServiceTest(
         val event = createWeekly()
 
         // when
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
 
         // then
         assertEquals(1, reloaded(event.id).version)
@@ -302,7 +305,7 @@ class EventVersionServiceTest(
         val event = createWeekly()
 
         // when
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-12-07T08:00"))
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-12-07T08:00"))
 
         // then
         assertEquals(1, reloaded(event.id).version)

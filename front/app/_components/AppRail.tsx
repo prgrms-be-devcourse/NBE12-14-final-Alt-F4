@@ -7,6 +7,7 @@ import { useEffect, type ComponentType } from "react";
 import { useMe, useSessionStatus } from "@/features/auth/hooks";
 import { NotificationBell } from "@/features/notification/components/NotificationBell";
 import { useLogout } from "@/features/auth/useLogout";
+import { LogoutErrorDialog } from "@/features/auth/components/LogoutErrorDialog";
 import { restoreSession } from "@/shared/api/session";
 import { cn } from "@/shared/lib/cn";
 import { useCopyMessage } from "@/shared/ui/CopyButton";
@@ -27,7 +28,7 @@ export function AppRail() {
   const router = useRouter();
   const status = useSessionStatus();
   const me = useMe();
-  const { logout, pending } = useLogout();
+  const { logout, pending, error: logoutError, clearError: clearLogoutError } = useLogout();
 
   useEffect(() => {
     if (status === "unknown") void restoreSession();
@@ -107,6 +108,7 @@ export function AppRail() {
           로그인
         </Link>
       ) : null}
+      <LogoutErrorDialog error={logoutError} pending={pending} onRetry={() => void logout()} onClose={clearLogoutError} />
     </nav>
   );
 }

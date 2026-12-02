@@ -37,8 +37,8 @@ export function deleteShare(shareId: string) {
   return api<void>(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: "DELETE" });
 }
 
-export function fetchPublicShares(keyword: string, page: number) {
-  return api<SharePage>("/api/v1/shares", { query: { keyword: keyword || undefined, page, size: 12 } });
+export function fetchPublicShares(keyword: string, tag: string, page: number) {
+  return api<SharePage>("/api/v1/shares", { query: { keyword: keyword || undefined, tag: tag || undefined, page, size: 12 } });
 }
 
 export function fetchExploreHome() {
@@ -51,6 +51,10 @@ export function updateExploreHome(body: ExploreHomeUpdateRequest) {
 
 export function fetchMyShares(keyword: string) {
   return api<MyShare[]>("/api/v1/shares/mine", { query: { keyword: keyword || undefined } });
+}
+
+export function findShareTags(keyword: string) {
+  return api<string[]>("/api/v1/shares/tags", { query: { keyword } });
 }
 
 export function fetchShare(shareId: string) {

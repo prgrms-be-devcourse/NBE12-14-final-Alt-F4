@@ -25,7 +25,7 @@ class RoomMessageService(
 
     @Transactional
     fun send(userId: Long, roomId: String, request: RoomMessageRequest): RoomMessageResponse {
-        val member = roomAccess.currentMember(roomId, userId)
+        val member = roomAccess.currentMemberForUpdate(roomId, userId)
         val clientMessageId = request.clientMessageId.trim()
         // 응답이 유실돼 같은 id로 다시 보낸 경우: 저장된 메시지를 돌려주고 신호는 다시 보내지 않는다 (다른 화면에 두 줄이 되지 않게)
         roomMessageRepository.findByMemberIdAndClientMessageId(requireNotNull(member.id), clientMessageId)

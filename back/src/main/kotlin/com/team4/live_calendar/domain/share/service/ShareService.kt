@@ -25,6 +25,7 @@ import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
 import org.slf4j.LoggerFactory
+import org.springframework.data.domain.PageRequest
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -258,6 +259,12 @@ class ShareService(
         }
     }
 
+    @Transactional(readOnly = true)
+    fun findTagSuggestions(userId: Long, keyword: String?): List<String> {
+        val normalizedKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        return tagRepository.findVisibleTagNames(userId, normalizedKeyword, PageRequest.of(0, TAG_SUGGESTION_LIMIT))
+    }
+
     private fun registerImageCompensation(objectKey: String) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) return
         TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
@@ -295,6 +302,7 @@ class ShareService(
 
     companion object {
         private const val MAX_TAG_NAME_LENGTH = 100
+        private const val TAG_SUGGESTION_LIMIT = 10
         private val logger = LoggerFactory.getLogger(ShareService::class.java)
     }
 }

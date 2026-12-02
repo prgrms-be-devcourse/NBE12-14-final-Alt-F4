@@ -26,6 +26,8 @@ import {
 } from "../hooks";
 import { canEditEvents, canLeave, isOwner } from "../permissions";
 import type { CalendarDetail, CalendarGroup, CalendarSummary } from "../types";
+import { CalendarInviteLinkSection } from "./CalendarInviteLinkSection";
+import { CalendarMemberInvitationSection } from "./CalendarMemberInvitationSection";
 import { CategorySection } from "./CategorySection";
 
 const roleNames: Record<string, string> = {
@@ -67,6 +69,12 @@ export function CalendarSettingsScreen() {
       <GroupSection calendar={calendar.data} groups={groups.data} />
       {summary && <NotificationSection calendar={summary} />}
       <CategorySection calendarId={calendarId} categories={summary?.categories ?? []} editable={canEditEvents(calendar.data.role)} />
+      {owner && (
+        <>
+          <CalendarMemberInvitationSection key={`member-invite-${calendarId}`} calendarId={calendarId} />
+          <CalendarInviteLinkSection key={`link-invite-${calendarId}`} calendarId={calendarId} />
+        </>
+      )}
       <DangerSection calendar={calendar.data} />
     </main>
   );
@@ -160,7 +168,7 @@ function InfoSection({ calendar, editable }: { calendar: CalendarDetail; editabl
           error={nameError ?? nameServerError}
           onChange={() => setNameError(null)}
         />
-        <TextareaField label="설명" name="description" defaultValue={calendar.description ?? ""} />
+        <TextareaField label="설명" name="description" maxLength={5000} defaultValue={calendar.description ?? ""} />
         <div className="flex flex-col gap-1">
           <label htmlFor="calendar-color" className="text-sm font-medium text-zinc-700">
             기본 색 (이 캘린더를 쓰는 모든 사람에게 보여요)

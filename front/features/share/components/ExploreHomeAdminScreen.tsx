@@ -279,7 +279,7 @@ function ShareItemEditDialog({ shareId: initialShareId, order, count, onSave, on
 function SharePickerDialog({ onSelect, onClose }: { onSelect: (share: ShareSummary) => void; onClose: () => void }) {
   const [input, setInput] = useState("");
   const [keyword, setKeyword] = useState("");
-  const shares = usePublicShares(keyword, Boolean(keyword));
+  const shares = usePublicShares(keyword, "", Boolean(keyword));
   return <Modal title="공유페이지 검색" onClose={onClose}>
     <form className="mb-4 flex gap-2" onSubmit={(event) => { event.preventDefault(); setKeyword(input.trim()); }}>
       <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line-strong px-3"><Search className="h-4 w-4 shrink-0 text-muted" aria-hidden /><span className="sr-only">공유페이지 검색어</span><input autoFocus data-autofocus value={input} onChange={(event) => setInput(event.target.value)} placeholder="제목이나 설명 검색" className="min-w-0 flex-1 bg-transparent text-sm outline-none" /></label>

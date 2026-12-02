@@ -142,6 +142,30 @@ class RecurrenceRuleTest {
         assertEquals("FREQ=WEEKLY;BYDAY=MO", result.rrule)
     }
 
+    // ===== UNTIL 연도 범위 (1900~2200년) =====
+
+    @Test
+    fun `종일 UNTIL은 2200년 12월 31일까지 쓸 수 있고 넘으면 400 INVALID_RECURRENCE`() {
+        // when
+        val result = allDay("FREQ=YEARLY;UNTIL=22001231")
+
+        // then: 2200-11-16 회차의 다음 날
+        assertEquals(Instant.parse("2200-11-17T00:00:00Z"), result.recurUntil)
+        assertInvalid { allDay("FREQ=YEARLY;UNTIL=22010101") }
+        assertInvalid { allDay("FREQ=YEARLY;UNTIL=99991231") }
+    }
+
+    @Test
+    fun `시간 UNTIL은 UTC 2201년 1월 2일 0시까지 쓸 수 있고 넘으면 400 INVALID_RECURRENCE`() {
+        // when: 뉴욕 2200-12-31 23:59:59 = UTC 2201-01-01 04:59:59 (시간대 여유 안)
+        val result = timed("FREQ=YEARLY;UNTIL=22010101T045959Z", timezone = "America/New_York")
+
+        // then
+        assertEquals(Instant.parse("2200-11-16T00:00:00Z"), result.recurUntil)
+        assertInvalid { timed("FREQ=YEARLY;UNTIL=22010102T000001Z") }
+        assertInvalid { timed("FREQ=YEARLY;UNTIL=99991231T235959Z") }
+    }
+
     // ===== recurUntil =====
 
     @Test

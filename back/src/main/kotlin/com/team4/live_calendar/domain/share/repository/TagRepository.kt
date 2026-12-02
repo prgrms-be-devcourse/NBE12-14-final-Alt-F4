@@ -2,12 +2,33 @@ package com.team4.live_calendar.domain.share.repository
 
 import com.team4.live_calendar.domain.share.entity.Tag
 import jakarta.persistence.LockModeType
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
 
 interface TagRepository : JpaRepository<Tag, Long> {
+
+    @Query(
+        """
+        select t.name
+        from Tag t
+        where locate(lower(:keyword), lower(t.name)) > 0
+          and exists (
+              select 1
+              from ShareTagConnection c
+              where c.tag = t and (c.share.isPublic = true or c.share.user.id = :userId)
+          )
+        order by t.name, t.id
+        """,
+    )
+    fun findVisibleTagNames(
+        @Param("userId") userId: Long,
+        @Param("keyword") keyword: String,
+        pageable: Pageable,
+    ): List<String>
 
     // tag.name의 비교 규칙으로 정렬해 동시 요청도 같은 순서로 잠근다
     @Query(

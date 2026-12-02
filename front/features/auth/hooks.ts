@@ -9,9 +9,15 @@ export const authQueryKeys = {
   me: ["auth", "me"] as const,
 };
 
+const serverSessionSnapshot = { status: "unknown", generation: 0, hasSessionContext: false } as const;
+
+export function useSessionSnapshot() {
+  return useSyncExternalStore(session.subscribe, session.getSnapshot, () => serverSessionSnapshot);
+}
+
 // 로그인 상태. 서버 렌더·첫 렌더에서는 "unknown" (토큰은 브라우저에서만 안다)
 export function useSessionStatus(): SessionStatus {
-  return useSyncExternalStore(session.subscribe, session.getStatus, () => "unknown");
+  return useSessionSnapshot().status;
 }
 
 export function useMe() {

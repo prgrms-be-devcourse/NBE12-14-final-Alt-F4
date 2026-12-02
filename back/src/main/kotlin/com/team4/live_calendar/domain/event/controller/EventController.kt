@@ -5,6 +5,8 @@ import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.dto.RecurrenceScope
 import com.team4.live_calendar.domain.event.service.EventService
+import com.team4.live_calendar.global.exception.BusinessException
+import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.idempotency.IdempotencyService
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
@@ -105,12 +107,18 @@ class EventController(
             eventService.update(userId, id, request, scope, occurrenceStart)
         }
 
+    // version 필수: 상세 창을 열 때 받은 일정의 version. 다르면 409 EVENT_VERSION_CONFLICT (수정과 같은 규칙)
+    // 없으면 400 INVALID_INPUT (스프링 기본 400은 code가 없어서 직접 검사한다)
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(
         @CurrentUserId userId: Long,
         @PathVariable id: Long,
+        @RequestParam(required = false) version: Long?,
         @RequestParam(required = false) scope: RecurrenceScope?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) occurrenceStart: OffsetDateTime?,
-    ) = eventService.delete(userId, id, scope, occurrenceStart)
+    ) {
+        val requiredVersion = version ?: throw BusinessException(ErrorCode.INVALID_INPUT, "삭제하려면 version이 필요합니다.")
+        eventService.delete(userId, id, requiredVersion, scope, occurrenceStart)
+    }
 }

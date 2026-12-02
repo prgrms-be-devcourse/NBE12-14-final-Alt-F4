@@ -88,4 +88,11 @@ class FreeTimeCalculatorTest {
         // then
         assertEquals(listOf(slot("11-25 09:00", "11-25 18:00")), result)
     }
+    @Test
+    fun `맞닿은 조율 범위는 바쁜 시간을 빼기 전에 합친다`() {
+        val result = FreeTimeCalculator.calculate(listOf(
+            slot("11-24 23:00", "11-25 00:00"), slot("11-25 00:00", "11-25 02:00"),
+        ), listOf(slot("11-25 01:00", "11-25 02:00")))
+        assertEquals(listOf(slot("11-24 23:00", "11-25 01:00")), result)
+    }
 }
