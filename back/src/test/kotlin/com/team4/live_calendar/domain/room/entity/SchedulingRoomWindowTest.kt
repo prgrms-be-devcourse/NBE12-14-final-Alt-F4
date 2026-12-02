@@ -7,6 +7,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 class SchedulingRoomWindowTest {
     private fun at(value: String) = OffsetDateTime.parse(value).toInstant()
@@ -51,5 +53,20 @@ class SchedulingRoomWindowTest {
             at("2026-11-24T09:00:00+09:00") to at("2026-11-24T18:00:00+09:00"),
             at("2026-11-25T09:00:00+09:00") to at("2026-11-25T18:00:00+09:00"),
         ), room("09:00", "18:00").windowsIn(at("2026-11-24T00:00:00+09:00"), at("2026-11-26T00:00:00+09:00")))
+    }
+    @Test
+    fun `연속 범위 검사도 첫날 시작 전과 마지막 날 종료 후를 허용하지 않는다`() {
+        val room = room("09:00", "09:00")
+        assertTrue(room.containsInterval(at("2026-11-25T23:00:00+09:00"), at("2026-11-26T01:00:00+09:00")))
+        assertFalse(room.containsInterval(at("2026-11-24T08:00:00+09:00"), at("2026-11-24T10:00:00+09:00")))
+        assertFalse(room.containsInterval(at("2026-11-27T08:00:00+09:00"), at("2026-11-27T10:00:00+09:00")))
+        assertFalse(room.containsInterval(at("2026-11-25T10:00:00+09:00"), at("2026-11-25T10:00:00+09:00")))
+    }
+
+    @Test
+    fun `일반 방은 긴 기간이나 야간 공백을 한 일정으로 확정할 수 없다`() {
+        val room = room("09:00", "18:00", last = null)
+        assertFalse(room.containsInterval(at("2026-11-25T17:00:00+09:00"), at("2026-11-26T10:00:00+09:00")))
+        assertFalse(room.containsInterval(at("2026-11-25T09:00:00+09:00"), at("2200-11-26T10:00:00+09:00")))
     }
 }
