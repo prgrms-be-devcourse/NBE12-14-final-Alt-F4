@@ -306,6 +306,42 @@ class ShareControllerTest(
     }
 
     @Test
+    fun `공개 여부를 생략하면 공개 공유 상태를 유지하며 제목과 소개를 수정한다`() {
+        val owner = persist(User.signUp("owner-update-public@mail.com", "{bcrypt}hash", "소유자"))
+        val share = persistShareWithCalendar(owner, "이전 공개 제목")
+        val shareId = checkNotNull(share.id)
+        val shareCode = publicIds.share.encode(shareId)
+        val ownerLogin = authentication(
+            UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+        )
+
+        mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
+            with(ownerLogin)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title":"새 공개 제목","content":"새 소개"}"""
+        }.andExpect { status { isNoContent() } }
+        em.flush()
+        em.clear()
+
+        assertTrue(checkNotNull(em.find(ShareInfo::class.java, shareId)).isPublic)
+        getShareDetail(null, shareId).andExpect {
+            status { isOk() }
+            jsonPath("$.title") { value("새 공개 제목") }
+            jsonPath("$.content") { value("새 소개") }
+        }
+
+        mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
+            with(ownerLogin)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title":"새 공개 제목","content":"새 소개","isPublic":false}"""
+        }.andExpect { status { isNoContent() } }
+        getShareDetail(null, shareId).andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("SHARE_NOT_FOUND") }
+        }
+    }
+
+    @Test
     fun `공유 페이지 소유자는 이미지를 제거할 수 있다`() {
         val owner = persist(User.signUp("owner-image-delete@mail.com", "{bcrypt}hash", "소유자"))
         val share = persist(ShareInfo.create(owner, "이미지 공유", null, null, isPublic = true))
@@ -698,8 +734,21 @@ class ShareControllerTest(
         mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
             with(ownerLogin)
             contentType = MediaType.APPLICATION_JSON
-            content = """{"title":"동아리 공지","isPublic":false,"calendarIds":[$replacementCalendarId]}"""
+            content = """{"title":"동아리 공지","calendarIds":[$replacementCalendarId]}"""
         }.andExpect { status { isNoContent() } }
+        em.flush()
+        em.clear()
+
+        assertEquals(false, checkNotNull(em.find(ShareInfo::class.java, shareId)).isPublic)
+        mockMvc.get("/api/v1/shares/mine") {
+            with(ownerLogin)
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(1) }
+            jsonPath("$[0].shareId") { value(shareCode) }
+            jsonPath("$[0].isPublic") { value(false) }
+            jsonPath("$[0].calendars[0].calendarId") { value(replacementCalendarId) }
+        }
 
         getShareList(null, keyword = "동아리", tag = "야구").andExpect {
             status { isOk() }

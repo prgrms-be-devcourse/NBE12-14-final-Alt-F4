@@ -16,7 +16,7 @@ export type ShareCreateResponse = { shareId: string };
 export type ShareUpdateRequest = {
   title: string;
   content: string | null;
-  isPublic: boolean;
+  isPublic?: boolean;
   calendarIds?: number[];
   tags?: string[];
 };

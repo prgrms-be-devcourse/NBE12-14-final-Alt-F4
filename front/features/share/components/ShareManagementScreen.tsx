@@ -247,6 +247,7 @@ function ShareEditor({
           return;
         }
         setImageError(null);
+        const isPublic = form.get("isPublic") === "on";
         const calendarIds = form.getAll("calendarIds").map(Number);
         // 선택이 그대로면 기존 캘린더 연결과 표시 순서를 유지한다.
         const calendarSelectionChanged =
@@ -254,8 +255,8 @@ function ShareEditor({
         onSave({
           title,
           content,
-          isPublic: form.get("isPublic") === "on",
           tags,
+          ...(isPublic !== share.isPublic ? { isPublic } : {}),
           ...(calendarSelectionChanged ? { calendarIds } : {}),
         }, image);
       }}
