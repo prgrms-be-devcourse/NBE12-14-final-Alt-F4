@@ -45,7 +45,7 @@ export function RoomEventDialog({ room, slot, event, onClose }: { room: RoomDeta
     mutation.mutate(event ? { method: "PATCH", id: event.id, body: { ...body, version: event.version } } : { method: "POST", body }, { onSuccess: onClose });
   }
   if (stale) return <Modal title="확정 일정이 변경됐어요" onClose={onClose}><p>{hasCode(mutation.error, "EVENT_NOT_FOUND") ? "다른 참여자가 먼저 취소했어요." : "다른 참여자가 먼저 수정했어요. 최신 일정을 다시 선택해 주세요."}</p><Button onClick={onClose}>닫기</Button></Modal>;
-  if (cancel && event) return <ConfirmDialog danger title="일정을 취소할까요?" message="취소하면 모든 참여자의 달력에서 사라져요." confirmLabel="일정 취소" pending={mutation.isPending} error={mutation.error && errorMessage(mutation.error)} onClose={() => setCancel(false)} onConfirm={() => mutation.mutate({ method: "DELETE", id: event.id }, { onSuccess: onClose })} />;
+  if (cancel && event) return <ConfirmDialog danger title="일정을 취소할까요?" message="취소하면 이 확정 일정이 모든 참여자의 달력에서 영구 삭제돼요. 휴지통에 남지 않으며 복원할 수 없어요." confirmLabel="일정 취소" pending={mutation.isPending} error={mutation.error && errorMessage(mutation.error)} onClose={() => setCancel(false)} onConfirm={() => mutation.mutate({ method: "DELETE", id: event.id }, { onSuccess: onClose })} />;
   return <Modal title={event ? "확정 일정 수정" : "일정 확정"} busy={mutation.isPending} onClose={onClose}>
     <form onSubmit={save} className="flex flex-col gap-3">
       <TextField label="제목" name="title" required maxLength={200} value={title} onChange={e => setTitle(e.target.value)} error={fieldError(mutation.error,"title")} />
