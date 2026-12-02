@@ -39,7 +39,7 @@ export function ExploreScreen() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-8 sm:px-8 sm:py-10">
+    <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-5 px-4 py-8 sm:px-8 sm:py-10">
       <div className="flex flex-col gap-1.5">
         <h1 className="text-[22px] font-semibold sm:text-[26px]">공개 캘린더 둘러보기</h1>
         <p className="text-sm text-muted">다른 사람이 공개한 캘린더를 찾아보고, 마음에 들면 내 목록에 구독해요.</p>
@@ -82,7 +82,7 @@ export function ExploreScreen() {
               &apos;{keyword}&apos; 검색 결과 {shares.data?.pages[0]?.totalElements ?? 0}개
             </p>
           )}
-          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 min-[1400px]:grid-cols-5">
+          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
             {shares.data?.pages.flatMap((page) => page.content).map((share) => (
               <li key={share.shareId}>
                 <Link
