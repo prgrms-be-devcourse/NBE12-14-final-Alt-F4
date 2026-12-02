@@ -123,6 +123,10 @@ jobs:
         if: ${{ steps.filter.outputs.front == 'true' }}
         run: npm run test:session
 
+      - name: Test save error messages
+        if: ${{ steps.filter.outputs.front == 'true' }}
+        run: npm run test:errors
+
       - name: Build frontend
         if: ${{ steps.filter.outputs.front == 'true' }}
         run: npm run build

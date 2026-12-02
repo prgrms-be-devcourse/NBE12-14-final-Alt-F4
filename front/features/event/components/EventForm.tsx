@@ -5,7 +5,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { colorOf } from "@/features/calendar/color";
 import { CreateCategoryDialog } from "@/features/calendar/components/CreateCategoryDialog";
 import type { CalendarSummary } from "@/features/calendar/types";
-import { errorMessage, fieldError } from "@/shared/api/errors";
+import { fieldError, saveErrorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
 import { browserTimeZone, MAX_EVENT_DATE, MIN_EVENT_DATE, sameTimeZone } from "@/shared/lib/date";
 import { Button } from "@/shared/ui/Button";
@@ -163,7 +163,7 @@ export function EventForm({
   const locationError = fieldError(error, "location");
   const timeError = ["startAt", "endAt", "startDate", "endDate"].map((field) => fieldError(error, field)).find(Boolean);
   const hasFieldError = Boolean(titleError || locationError || timeError);
-  const commonError = formError ?? (error && !hasFieldError ? errorMessage(error) : null);
+  const commonError = formError ?? (error && !hasFieldError ? saveErrorMessage(error) : null);
   const otherZone = !sameTimeZone(values.timezone, myTimeZone);
 
   return (

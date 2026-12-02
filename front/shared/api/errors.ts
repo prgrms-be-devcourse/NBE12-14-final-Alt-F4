@@ -22,6 +22,21 @@ export function errorMessage(error: unknown): string {
   return "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.";
 }
 
+// 서버가 처리했는지 모르는 실패: 네트워크 오류(TypeError), 앞단(Nginx 등)이 낸 502·503·504
+// 앱이 낸 400·404·409·422·500은 처리하지 않았다는 답이라 여기에 넣지 않는다
+export function isUnknownSaveResult(error: unknown): boolean {
+  if (error instanceof TypeError) return true;
+  return error instanceof ApiError && [502, 503, 504].includes(error.status);
+}
+
+// 멱등성 키로 저장하는 곳의 오류 문구. 결과를 모르면 같은 내용으로 다시 누르게 하고(같은 키라 한 번만 저장), 아니면 errorMessage와 같다
+export function saveErrorMessage(error: unknown): string {
+  if (isUnknownSaveResult(error)) {
+    return "저장됐는지 확인하지 못했어요. 내용을 그대로 두고 다시 누르면 한 번만 저장돼요. 새로 입력한다면 먼저 목록에서 확인해 주세요.";
+  }
+  return errorMessage(error);
+}
+
 // 입력 칸 하나의 서버 검증 오류 (없으면 undefined)
 export function fieldError(error: unknown, field: string): string | undefined {
   return error instanceof ApiError ? error.fieldErrors.find((item) => item.field === field)?.reason : undefined;
