@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Search } from "lucide-react";
+import { ImagePlus, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
@@ -71,19 +71,22 @@ export function ExploreScreen() {
               &apos;{keyword}&apos; 검색 결과 {shares.data.length}개
             </p>
           )}
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {shares.data.map((share) => (
               <li key={share.shareId}>
                 <Link
                   href={`/shares/${share.shareId}`}
-                  className="flex h-full min-h-[132px] flex-col gap-2 rounded-card bg-white p-5 shadow-card transition-shadow hover:shadow-raised focus-visible:outline-2 focus-visible:outline-brand"
+                  className="group flex h-full flex-col overflow-hidden rounded-card bg-white text-left shadow-card transition-shadow hover:shadow-raised focus-visible:outline-2 focus-visible:outline-brand"
                 >
-                  <span className="text-base font-semibold">{share.title}</span>
-                  {share.content && <span className="line-clamp-3 text-[13.5px] leading-[1.55] text-zinc-600">{share.content}</span>}
-                  <span className="mt-auto flex items-center gap-1 text-[13px] font-semibold text-brand">
-                    자세히 보기
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                  <span className="relative block aspect-[16/9] w-full overflow-hidden bg-zinc-100">
+                    {share.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={share.imageUrl} alt={`${share.title} 대표 이미지`} className="h-full w-full object-cover transition-transform group-hover:scale-[1.02]" />
+                    ) : (
+                      <span className="flex h-full items-center justify-center text-zinc-400"><ImagePlus className="h-8 w-8" aria-hidden /></span>
+                    )}
                   </span>
+                  <span className="p-5 text-base font-semibold">{share.title}</span>
                 </Link>
               </li>
             ))}

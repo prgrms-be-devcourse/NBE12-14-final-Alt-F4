@@ -16,7 +16,7 @@ const menus: { href: string; label: string; icon: ComponentType<{ className?: st
   { href: "/calendar", label: "캘린더", icon: CalendarDays },
   { href: "/rooms", label: "조율", icon: Users },
   { href: "/my-shares", label: "공유", icon: Share2 },
-  { href: "/explore", label: "둘러보기", icon: Compass },
+  { href: "/explore", label: "탐색", icon: Compass },
 ];
 
 // 왼쪽 아이콘 줄 (디자인 기준: 앱 이동은 여기, 화면 위쪽은 각 화면의 툴바가 쓴다)
