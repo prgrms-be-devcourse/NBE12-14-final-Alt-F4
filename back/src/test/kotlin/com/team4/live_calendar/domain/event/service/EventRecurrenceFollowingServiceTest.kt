@@ -199,6 +199,24 @@ class EventRecurrenceFollowingServiceTest(
     }
 
     @Test
+    fun `이 일정과 이후 수정에서 보낸 COUNT는 원래 남은 횟수가 아니라 새 일정의 횟수다`() {
+        // given: 11/16부터 10번 반복
+        val event = createWeekly(rrule = "FREQ=WEEKLY;BYDAY=MO;COUNT=10")
+
+        // when: 3번째 회차(11/30)부터 같은 COUNT=10을 보낸다 (프론트는 종료를 다시 고르게 하고, 고른 값을 그대로 보낸다)
+        val response = updateFollowing(
+            event,
+            kst("2026-11-30T08:00"),
+            timedUpdate("2026-11-30T08:00", "2026-11-30T09:00", rrule = "FREQ=WEEKLY;BYDAY=MO;COUNT=10"),
+        )
+
+        // then: 앞에 2번(11/16, 11/23)이 남고, 새 일정은 11/30부터 10번(2027-02-01까지)이라 모두 12번이다
+        assertTrue(seriesOf(response).rrule!!.contains("COUNT=10"))
+        assertEquals(10, findKst("2026-11-16", "2027-02-15").count { it.id == response.id })
+        assertEquals(12, findKst("2026-11-16", "2027-02-15").size)
+    }
+
+    @Test
     fun `종일 반복을 자르면 고른 회차 전날까지 남는다`() {
         // given: 11/16 ~ 11/20
         val event = createAllDayDaily()
