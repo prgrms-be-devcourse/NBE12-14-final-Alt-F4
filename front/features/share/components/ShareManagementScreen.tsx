@@ -221,6 +221,8 @@ function ShareEditor({
   const [imageError, setImageError] = useState<string | null>(null);
   const [imageName, setImageName] = useState("");
   const [tagError, setTagError] = useState<string | undefined>();
+  const linkedCalendarIds = new Set(share.calendars.map((calendar) => calendar.calendarId));
+  const initialCalendarCount = ownedCalendars.filter((calendar) => linkedCalendarIds.has(calendar.id)).length;
 
   return (
     <form
@@ -246,12 +248,15 @@ function ShareEditor({
         }
         setImageError(null);
         const calendarIds = form.getAll("calendarIds").map(Number);
+        // 선택이 그대로면 기존 캘린더 연결과 표시 순서를 유지한다.
+        const calendarSelectionChanged =
+          calendarIds.length !== initialCalendarCount || calendarIds.some((id) => !linkedCalendarIds.has(id));
         onSave({
           title,
           content,
           isPublic: form.get("isPublic") === "on",
           tags,
-          ...(ownedCalendars.length ? { calendarIds } : {}),
+          ...(calendarSelectionChanged ? { calendarIds } : {}),
         }, image);
       }}
     >
@@ -278,7 +283,7 @@ function ShareEditor({
               type="checkbox"
               name="calendarIds"
               value={calendar.id}
-              defaultChecked={share.calendars.some((item) => item.calendarId === calendar.id)}
+              defaultChecked={linkedCalendarIds.has(calendar.id)}
               className="h-4 w-4 accent-brand"
             />
             {calendar.name}
