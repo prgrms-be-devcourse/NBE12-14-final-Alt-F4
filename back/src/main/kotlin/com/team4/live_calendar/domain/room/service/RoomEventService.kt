@@ -17,7 +17,6 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
 import java.time.OffsetDateTime
-import java.time.ZoneId
 
 // 확정 일정은 방의 공통 캘린더에 들어가는 보통 일정이다
 // 참여자는 공통 캘린더의 VIEWER라서, EventService의 ...WithAuthorization에 캘린더 역할 대신 방 권한(참여자·조율 범위) 검사를 넘긴다
@@ -109,23 +108,11 @@ class RoomEventService(
         return room
     }
 
-    // 조율 기간 안의 어느 날짜 범위(room.windowOn) 하나에 통째로 들어가야 한다 (방 시간대 기준)
-    // 범위가 자정을 넘으면(22:00~02:00) 시작 날짜의 범위일 수도, 전날 범위일 수도 있어서 둘 다 본다
+    // 맞닿은 24시간 범위는 하나로 보고, 방의 실제 시작·끝과 시간 공백은 지킨다.
     private fun checkInRange(room: SchedulingRoom, startAt: OffsetDateTime, endAt: OffsetDateTime) {
-        val start = startAt.toInstant()
-        val end = endAt.toInstant()
-        val startDate = start.atZone(ZoneId.of(room.timezone)).toLocalDate()
-        // 끝 날짜가 없으면 시작 날짜 뒤는 모두 조율 기간이다
-        val lastDate = room.endDate
-
-        val inRange = start.isBefore(end) &&
-                listOf(startDate.minusDays(1), startDate)
-                    .filter { !it.isBefore(room.startDate) && (lastDate == null || !it.isAfter(lastDate)) }
-                    .any { date ->
-                        val (windowStart, windowEnd) = room.windowOn(date)
-                        !start.isBefore(windowStart) && !end.isAfter(windowEnd)
-                    }
-        if (!inRange) throw BusinessException(ErrorCode.OUT_OF_ROOM_RANGE)
+        if (!room.containsInterval(startAt.toInstant(), endAt.toInstant())) {
+            throw BusinessException(ErrorCode.OUT_OF_ROOM_RANGE)
+        }
     }
 
     companion object {

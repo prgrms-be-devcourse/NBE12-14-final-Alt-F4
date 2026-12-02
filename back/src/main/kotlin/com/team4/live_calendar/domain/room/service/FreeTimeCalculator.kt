@@ -10,7 +10,7 @@ object FreeTimeCalculator {
 
     fun calculate(windows: List<Slot>, busy: List<Slot>): List<Slot> {
         val merged = merge(busy)
-        return windows.flatMap { subtract(it, merged) }
+        return merge(windows).flatMap { subtract(it, merged) }
     }
 
     // 시작 순으로 정렬해 겹치거나 맞닿은 구간을 하나로 합친다
