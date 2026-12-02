@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ImagePlus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/shared/ui/Button";
 import { Spinner } from "@/shared/ui/Spinner";
 import { useExploreHome, useShare } from "../hooks";
+import { useExploreRail } from "../lib/useExploreRail";
 import type { ExploreHomeCategory } from "../types";
 
 export function ExploreHome() {
@@ -31,26 +31,7 @@ export function ExploreHome() {
 }
 
 function ExploreCategory({ category }: { category: ExploreHomeCategory }) {
-  const trackRef = useRef<HTMLUListElement>(null);
-  const [canScroll, setCanScroll] = useState(false);
-
-  useEffect(() => {
-    const track = trackRef.current;
-    if (!track) return;
-    const updateOverflow = () => setCanScroll(track.scrollWidth > track.clientWidth + 1);
-    updateOverflow();
-    const observer = new ResizeObserver(updateOverflow);
-    observer.observe(track);
-    return () => observer.disconnect();
-  }, [category.shareIds.length]);
-
-  function scrollByCards(direction: -1 | 1) {
-    const track = trackRef.current;
-    if (!track) return;
-    const cardWidth = track.querySelector("li")?.getBoundingClientRect().width ?? 290;
-    const gap = Number.parseFloat(getComputedStyle(track).columnGap) || 20;
-    track.scrollBy({ left: direction * (cardWidth + gap) * 3, behavior: "smooth" });
-  }
+  const { trackRef, canScrollLeft, canScrollRight, scrollByCards, handleWheel } = useExploreRail(category.shareIds.length, 290);
 
   return (
     <section aria-labelledby={`explore-category-${category.id}`} className="flex flex-col gap-3">
@@ -58,10 +39,11 @@ function ExploreCategory({ category }: { category: ExploreHomeCategory }) {
       {category.shareIds.length === 0 ? (
         <p className="text-sm text-muted">아직 등록된 공유 페이지가 없어요.</p>
       ) : (
-        <div className="group/rail relative">
+        <div className="group/rail relative -my-3">
           <ul
             ref={trackRef}
-            className="flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth [&::-webkit-scrollbar]:hidden"
+            onWheel={handleWheel}
+            className="flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth py-3 [&::-webkit-scrollbar]:hidden"
             style={{ scrollbarWidth: "none" }}
           >
             {category.shareIds.map((shareId) => (
@@ -70,25 +52,25 @@ function ExploreCategory({ category }: { category: ExploreHomeCategory }) {
               </li>
             ))}
           </ul>
-          {canScroll && (
-            <>
+          {canScrollLeft && (
               <button
                 type="button"
                 aria-label={`${category.categoryName} 왼쪽 카드 보기`}
                 onClick={() => scrollByCards(-1)}
-                className="absolute left-2 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-zinc-700 shadow-raised opacity-0 transition-opacity group-hover/rail:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-brand"
+                className="absolute left-0 top-1/2 z-10 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-zinc-700 shadow-raised opacity-0 transition-opacity group-hover/rail:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-brand"
               >
                 <ChevronLeft className="h-5 w-5" aria-hidden />
               </button>
+          )}
+          {canScrollRight && (
               <button
                 type="button"
                 aria-label={`${category.categoryName} 오른쪽 카드 보기`}
                 onClick={() => scrollByCards(1)}
-                className="absolute right-2 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-zinc-700 shadow-raised opacity-0 transition-opacity group-hover/rail:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-brand"
+                className="absolute right-0 top-1/2 z-10 flex h-10 w-10 translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-zinc-700 shadow-raised opacity-0 transition-opacity group-hover/rail:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-brand"
               >
                 <ChevronRight className="h-5 w-5" aria-hidden />
               </button>
-            </>
           )}
         </div>
       )}
