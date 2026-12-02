@@ -33,6 +33,11 @@ interface ShareInfoRepository : JpaRepository<ShareInfo, Long> {
         select s
         from ShareInfo s
         where s.isPublic = true
+          and exists (
+              select 1
+              from ShareCalendarConnection connection
+              where connection.share = s
+          )
           and (
               :keyword is null
               or locate(lower(:keyword), lower(s.title)) > 0

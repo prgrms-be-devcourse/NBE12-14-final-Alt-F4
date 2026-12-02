@@ -253,7 +253,7 @@ class ShareControllerTest(
     @Test
     fun `공유 상세 조회에 Presigned 이미지 URL을 포함한다`() {
         val owner = persist(User.signUp("owner-image-detail@mail.com", "{bcrypt}hash", "소유자"))
-        val share = persist(ShareInfo.create(owner, "이미지 공유", null, null, isPublic = true))
+        val share = persistShareWithCalendar(owner, "이미지 공유")
         val shareId = checkNotNull(share.id)
         val objectKey = "share-pages/$shareId/cover.webp"
         share.assignImageObjectKey(objectKey)
@@ -270,7 +270,7 @@ class ShareControllerTest(
     @Test
     fun `Presigned URL 생성 실패는 내부 오류 응답으로 처리한다`() {
         val owner = persist(User.signUp("owner-presign-fail@mail.com", "{bcrypt}hash", "소유자"))
-        val share = persist(ShareInfo.create(owner, "이미지 공유", null, null, isPublic = true))
+        val share = persistShareWithCalendar(owner, "이미지 공유")
         val shareId = checkNotNull(share.id)
         val objectKey = "share-pages/$shareId/cover.webp"
         share.assignImageObjectKey(objectKey)
@@ -418,6 +418,18 @@ class ShareControllerTest(
         val calendar = persist(Calendar.create(name, null, null))
         persist(Subscribe.create(owner, group, calendar, CalendarRole.OWNER, null))
         return checkNotNull(calendar.id)
+    }
+
+    private fun persistShareWithCalendar(
+        owner: User,
+        title: String,
+        content: String? = null,
+        isPublic: Boolean = true,
+    ): ShareInfo {
+        val share = persist(ShareInfo.create(owner, title, null, content, isPublic))
+        val calendar = em.getReference(Calendar::class.java, createOwnedCalendar(owner, title))
+        persist(ShareCalendarConnection.create(share, calendar, 1))
+        return share
     }
 
     private fun <T : Any> persist(entity: T): T = entity.also { em.persist(it) }
@@ -586,7 +598,7 @@ class ShareControllerTest(
             .andExpect { status { isCreated() } }
             .andReturn().response
         val shareId = readInternalShareId(response.contentAsString)
-        persist(ShareInfo.create(owner, "비공개 일정", null, null, isPublic = false))
+        persistShareWithCalendar(owner, "비공개 일정", isPublic = false)
 
         getShareList(null).andExpect {
             status { isOk() }
@@ -596,6 +608,88 @@ class ShareControllerTest(
         getShareDetail(null, shareId).andExpect {
             status { isOk() }
             jsonPath("$.calendars[0].calendarId") { value(calendarId) }
+        }
+    }
+
+    @Test
+    fun `마지막 캘린더를 삭제한 공유는 공개 조회에서 제외하고 내 공유에 남긴다`() {
+        val owner = persist(User.signUp("owner-empty-share@mail.com", "{bcrypt}hash", "공유자"))
+        val reader = persist(User.signUp("reader-empty-share@mail.com", "{bcrypt}hash", "조회자"))
+        val calendarId = createOwnedCalendar(owner, "야구")
+        val response = postShare(owner, listOf(calendarId), tagsJson = """["야구"]""")
+            .andExpect { status { isCreated() } }
+            .andReturn().response
+        val shareId = readInternalShareId(response.contentAsString)
+        val shareCode = publicIds.share.encode(shareId)
+
+        getShareList(null, keyword = "동아리", tag = "야구").andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(1) }
+            jsonPath("$[0].shareId") { value(shareCode) }
+        }
+        getTagSuggestions(reader, "야구").andExpect {
+            status { isOk() }
+            jsonPath("$[0]") { value("야구") }
+        }
+
+        mockMvc.delete("/api/v1/calendars/{calendarId}", calendarId) {
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+            ))
+        }.andExpect { status { isNoContent() } }
+        em.flush()
+        em.clear()
+
+        getShareList(null).andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(0) }
+        }
+        getShareList(reader, keyword = "동아리", tag = "야구").andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(0) }
+        }
+        getShareDetail(null, shareId).andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("SHARE_NOT_FOUND") }
+        }
+        getTagSuggestions(reader, "야구").andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(0) }
+        }
+        getTagSuggestions(owner, "야구").andExpect {
+            status { isOk() }
+            jsonPath("$[0]") { value("야구") }
+        }
+        mockMvc.get("/api/v1/shares/mine") {
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+            ))
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(1) }
+            jsonPath("$[0].shareId") { value(shareCode) }
+            jsonPath("$[0].calendars.length()") { value(0) }
+            jsonPath("$[0].tags[0]") { value("야구") }
+        }
+
+        val replacementCalendarId = createOwnedCalendar(owner, "새 야구 일정")
+        mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+            ))
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title":"동아리 공지","isPublic":true,"calendarIds":[$replacementCalendarId]}"""
+        }.andExpect { status { isNoContent() } }
+
+        getShareList(null, keyword = "동아리", tag = "야구").andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(1) }
+            jsonPath("$[0].shareId") { value(shareCode) }
+        }
+        getShareDetail(null, shareId).andExpect {
+            status { isOk() }
+            jsonPath("$.calendars.length()") { value(1) }
+            jsonPath("$.calendars[0].calendarId") { value(replacementCalendarId) }
         }
     }
 
@@ -612,8 +706,8 @@ class ShareControllerTest(
         val reader = persist(User.signUp("reader-suggestions@mail.com", "{bcrypt}hash", "조회자"))
         val other = persist(User.signUp("other-suggestions@mail.com", "{bcrypt}hash", "다른 공유자"))
         val myPrivate = persist(ShareInfo.create(reader, "내 비공개 공유", null, null, isPublic = false))
-        val otherPublic = persist(ShareInfo.create(other, "공개 공유", null, null, isPublic = true))
-        val otherPrivate = persist(ShareInfo.create(other, "다른 비공개 공유", null, null, isPublic = false))
+        val otherPublic = persistShareWithCalendar(other, "공개 공유")
+        val otherPrivate = persistShareWithCalendar(other, "다른 비공개 공유", isPublic = false)
         persist(ShareTagConnection.create(myPrivate, persist(Tag.create("Sports%_mine"))))
         val publicTag = persist(Tag.create("Sports%_public"))
         persist(ShareTagConnection.create(otherPublic, publicTag))
@@ -637,7 +731,7 @@ class ShareControllerTest(
     @Test
     fun `태그 추천은 이름순으로 최대 열 개까지 반환한다`() {
         val owner = persist(User.signUp("owner-tag-limit@mail.com", "{bcrypt}hash", "공유자"))
-        val share = persist(ShareInfo.create(owner, "공개 공유", null, null, isPublic = true))
+        val share = persistShareWithCalendar(owner, "공개 공유")
         (11 downTo 1).forEach { index ->
             val tag = persist(Tag.create("number-${index.toString().padStart(2, '0')}"))
             persist(ShareTagConnection.create(share, tag))
@@ -729,9 +823,9 @@ class ShareControllerTest(
     fun `공유 탐색은 공개 항목만 최신순으로 반환한다`() {
         val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
         val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
-        val recent = persist(ShareInfo.create(owner, "최근 공유", null, "일정 소개", isPublic = true))
-        val older = persist(ShareInfo.create(owner, "이전 공유", null, null, isPublic = true))
-        persist(ShareInfo.create(owner, "비공개 공유", null, null, isPublic = false))
+        val recent = persistShareWithCalendar(owner, "최근 공유", "일정 소개")
+        val older = persistShareWithCalendar(owner, "이전 공유")
+        persistShareWithCalendar(owner, "비공개 공유", isPublic = false)
 
         em.flush()
         setShareCreatedAt(recent, Instant.parse("2026-11-02T00:00:00Z"))
@@ -753,7 +847,8 @@ class ShareControllerTest(
     @Test
     fun `공개 공유 항목이 없으면 빈 배열을 반환한다`() {
         val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
-        persist(ShareInfo.create(reader, "내 비공개 공유", null, null, isPublic = false))
+        persistShareWithCalendar(reader, "내 비공개 공유", isPublic = false)
+        persist(ShareInfo.create(reader, "캘린더가 없는 공개 공유", null, null, isPublic = true))
 
         getShareList(reader).andExpect {
             status { isOk() }
@@ -765,11 +860,11 @@ class ShareControllerTest(
     fun `키워드는 공개 공유 항목의 제목과 소개에서 찾는다`() {
         val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
         val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
-        persist(ShareInfo.create(owner, "MLB 경기 일정", null, null, isPublic = true))
-        persist(ShareInfo.create(owner, "이번 주 경기", null, "다가오는 mlb 일정을 확인해요.", isPublic = true))
-        persist(ShareInfo.create(owner, "MLB 연습 일정", null, null, isPublic = false))
-        persist(ShareInfo.create(owner, "개인 일정", null, "mlb 관람 준비", isPublic = false))
-        persist(ShareInfo.create(owner, "축구 일정", null, null, isPublic = true))
+        persistShareWithCalendar(owner, "MLB 경기 일정")
+        persistShareWithCalendar(owner, "이번 주 경기", "다가오는 mlb 일정을 확인해요.")
+        persistShareWithCalendar(owner, "MLB 연습 일정", isPublic = false)
+        persistShareWithCalendar(owner, "개인 일정", "mlb 관람 준비", isPublic = false)
+        persistShareWithCalendar(owner, "축구 일정")
 
         val response = getShareList(reader, keyword = "  mLb  ")
             .andExpect {
@@ -788,9 +883,9 @@ class ShareControllerTest(
         val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
         val sports = persist(Tag.create("Sports"))
         val sportsNews = persist(Tag.create("SportsNews"))
-        val tagged = persist(ShareInfo.create(owner, "경기 일정", null, null, isPublic = true))
-        val other = persist(ShareInfo.create(owner, "스포츠 뉴스", null, null, isPublic = true))
-        val privateShare = persist(ShareInfo.create(owner, "개인 운동 일정", null, null, isPublic = false))
+        val tagged = persistShareWithCalendar(owner, "경기 일정")
+        val other = persistShareWithCalendar(owner, "스포츠 뉴스")
+        val privateShare = persistShareWithCalendar(owner, "개인 운동 일정", isPublic = false)
         repeat(2) { persist(ShareTagConnection.create(tagged, sports)) }
         persist(ShareTagConnection.create(other, sportsNews))
         persist(ShareTagConnection.create(privateShare, sports))
@@ -807,9 +902,9 @@ class ShareControllerTest(
         val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
         val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
         val sports = persist(Tag.create("스포츠"))
-        val both = persist(ShareInfo.create(owner, "야구 경기 일정", null, null, isPublic = true))
-        val tagOnly = persist(ShareInfo.create(owner, "농구 일정", null, null, isPublic = true))
-        persist(ShareInfo.create(owner, "야구 관람 모임", null, null, isPublic = true))
+        val both = persistShareWithCalendar(owner, "야구 경기 일정")
+        val tagOnly = persistShareWithCalendar(owner, "농구 일정")
+        persistShareWithCalendar(owner, "야구 관람 모임")
         persist(ShareTagConnection.create(both, sports))
         persist(ShareTagConnection.create(tagOnly, sports))
 
@@ -823,8 +918,8 @@ class ShareControllerTest(
     @Test
     fun `공백 검색 조건은 생략해 공개 목록을 반환한다`() {
         val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
-        persist(ShareInfo.create(reader, "공개 일정", null, null, isPublic = true))
-        persist(ShareInfo.create(reader, "비공개 일정", null, null, isPublic = false))
+        persistShareWithCalendar(reader, "공개 일정")
+        persistShareWithCalendar(reader, "비공개 일정", isPublic = false)
 
         getShareList(reader, keyword = "  ", tag = "  ").andExpect {
             status { isOk() }

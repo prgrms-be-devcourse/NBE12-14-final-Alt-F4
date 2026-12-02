@@ -181,6 +181,10 @@ class ShareService(
             ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
 
         val connections = shareCalendarConnectionRepository.findAllWithCalendarByShareId(shareId)
+        if (connections.isEmpty()) {
+            throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
+        }
+
         return ShareDetailResponse.from(
             share,
             connections,
