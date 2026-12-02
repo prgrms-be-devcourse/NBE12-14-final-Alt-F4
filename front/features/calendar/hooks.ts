@@ -41,7 +41,7 @@ export function useCalendar(id: number) {
 function useCalendarMutation<TArgs, TResult>(
   mutationFn: (args: TArgs) => Promise<TResult>,
   // rooms: 조율방 공유 일정·빈 시간 (캘린더 이름·삭제·구독 해지, 내 공유 목록의 카테고리)
-  options: { events?: boolean; detail?: boolean; rooms?: boolean } = {},
+  options: { events?: boolean; detail?: boolean; rooms?: boolean; shares?: boolean } = {},
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -51,6 +51,7 @@ function useCalendarMutation<TArgs, TResult>(
       if (options.detail) await queryClient.invalidateQueries({ queryKey: ["calendar", "detail"] });
       if (options.events) await queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
       if (options.rooms) await invalidateRoomShares(queryClient);
+      if (options.shares) await queryClient.invalidateQueries({ queryKey: ["share"] });
     },
   });
 }
@@ -62,8 +63,9 @@ export const useDeleteGroup = () => useCalendarMutation(deleteGroup);
 export const useCreateCalendar = () => useCalendarMutation(createCalendar);
 export const useUpdateCalendar = () => useCalendarMutation(updateCalendar, { detail: true, rooms: true });
 export const useMoveCalendarGroup = () => useCalendarMutation(moveCalendarGroup, { detail: true });
-export const useDeleteCalendar = () => useCalendarMutation(deleteCalendar, { events: true, rooms: true });
-export const useLeaveCalendar = () => useCalendarMutation(leaveCalendar, { events: true, rooms: true });
+export const useDeleteCalendar = () => useCalendarMutation(deleteCalendar, { events: true, rooms: true, shares: true });
+// 마지막 이용자가 구독을 취소하면 원본 캘린더도 삭제될 수 있다
+export const useLeaveCalendar = () => useCalendarMutation(leaveCalendar, { events: true, rooms: true, shares: true });
 
 // 내 화면 설정(캘린더 표시·카테고리 숨기기·알림)을 바꾸는 요청의 키 앞부분
 // 앞부분이 같아서 isMutating({ mutationKey: displayMutationKey })가 세 종류를 함께 센다 (실시간 동기화도 이 값으로 기다린다)
