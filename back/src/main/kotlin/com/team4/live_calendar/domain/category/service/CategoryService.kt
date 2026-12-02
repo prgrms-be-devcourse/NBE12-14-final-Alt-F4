@@ -59,7 +59,7 @@ class CategoryService(
 
     // 이 카테고리를 단 일정은 남기고 카테고리만 비운다 ("카테고리 없음"). 사람별 설정은 지운다
     // 엔티티를 하나씩 불러 바꾸지 않고 카테고리 ID로 한 번에 처리해서, 일정·설정이 많아도 쿼리 수가 같다
-    // 확인과 삭제 사이에 다른 요청이 이 카테고리로 일정을 저장하면 FK 때문에 실패한다 (드물어서 막지 않음)
+    // 확인과 삭제 사이에 다른 요청이 이 카테고리로 일정을 저장하면 FK에 걸린 쪽이 409 CONCURRENT_UPDATE_CONFLICT를 받는다 (다시 보내면 정상 처리)
     @Transactional
     fun delete(userId: Long, categoryId: Long) {
         val category = findEditableCategory(userId, categoryId)
