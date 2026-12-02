@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Compass, LogIn, Share2, Users } from "lucide-react";
+import { CalendarDays, Compass, LogIn, Share2, Shield, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ComponentType } from "react";
@@ -46,7 +46,7 @@ export function AppRail() {
       >
         <CalendarDays className="h-5 w-5" aria-hidden />
       </Link>
-      {menus.map(({ href, label, icon: Icon }) => {
+      {(me.data?.isAdmin ? [...menus, { href: "/admin", label: "관리", icon: Shield }] : menus).map(({ href, label, icon: Icon }) => {
         const active = pathname.startsWith(href);
         return (
           <Link

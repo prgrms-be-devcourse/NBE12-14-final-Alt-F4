@@ -83,9 +83,9 @@ class ExploreHomeService(
     )
 
     private fun requireAdmin(userId: Long) {
-        val configuredEmail = adminProperties.email.trim().lowercase()
         val userEmail = userRepository.findByIdAndDeletedAtIsNull(userId)?.email?.trim()?.lowercase()
-        if (configuredEmail.isEmpty() || userEmail == null || userEmail != configuredEmail) {
+        val configuredEmail = adminProperties.email.trim().lowercase()
+        if (userEmail == null || configuredEmail.isEmpty() || userEmail != configuredEmail) {
             throw BusinessException(ErrorCode.FORBIDDEN)
         }
     }

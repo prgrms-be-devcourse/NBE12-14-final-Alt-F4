@@ -39,6 +39,9 @@ export type ExploreHomeCategory = {
   shareIds: string[];
 };
 export type ExploreHome = { categories: ExploreHomeCategory[] };
+export type ExploreHomeUpdateRequest = {
+  categories: Array<Omit<ExploreHomeCategory, "id"> & { id: number | null }>;
+};
 
 // GET /api/v1/shares/mine: 내가 만든 공유 페이지 목록
 export type MyShare = ShareSummary & {

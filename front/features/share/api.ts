@@ -9,6 +9,7 @@ import type {
   ShareSummary,
   ShareUpdateRequest,
   ExploreHome,
+  ExploreHomeUpdateRequest,
   SubscribeFromShareRequest,
   SubscribeFromShareResponse,
 } from "./types";
@@ -42,6 +43,10 @@ export function fetchPublicShares(keyword: string, page: number) {
 
 export function fetchExploreHome() {
   return api<ExploreHome>("/api/v1/explore-home");
+}
+
+export function updateExploreHome(body: ExploreHomeUpdateRequest) {
+  return api<ExploreHome>("/api/v1/admin/explore-home", { method: "PUT", body });
 }
 
 export function fetchMyShares(keyword: string) {
