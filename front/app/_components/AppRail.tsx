@@ -38,6 +38,8 @@ export function AppRail() {
 
   const nickname = me.data?.nickname || "";
   const tag = me.data?.tag || "";
+  const canManage = status === "authenticated" && me.isSuccess && me.data.isAdmin === true;
+  const visibleMenus = canManage ? [...menus, { href: "/admin", label: "관리", icon: Shield }] : menus;
   return (
     <nav aria-label="앱 메뉴" className="flex w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-white py-4">
       <Link
@@ -47,7 +49,7 @@ export function AppRail() {
       >
         <CalendarDays className="h-5 w-5" aria-hidden />
       </Link>
-      {(me.data?.isAdmin ? [...menus, { href: "/admin", label: "관리", icon: Shield }] : menus).map(({ href, label, icon: Icon }) => {
+      {visibleMenus.map(({ href, label, icon: Icon }) => {
         const active = pathname.startsWith(href);
         return (
           <Link
