@@ -119,6 +119,10 @@ jobs:
         if: ${{ steps.filter.outputs.front == 'true' }}
         run: npm run lint
 
+      - name: Test session refresh races
+        if: ${{ steps.filter.outputs.front == 'true' }}
+        run: npm run test:session
+
       - name: Build frontend
         if: ${{ steps.filter.outputs.front == 'true' }}
         run: npm run build
