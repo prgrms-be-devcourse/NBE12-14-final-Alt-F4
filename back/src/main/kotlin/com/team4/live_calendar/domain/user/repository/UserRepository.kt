@@ -5,6 +5,7 @@ import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
+import java.time.Instant
 
 interface UserRepository : JpaRepository<User, Long> {
     fun existsByEmail(email: String): Boolean
@@ -17,4 +18,7 @@ interface UserRepository : JpaRepository<User, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id and u.deletedAt is null")
     fun findActiveForUpdate(id: Long): User?
+
+    // 서버가 다시 켜질 때 남은 Access Token을 거절할 최근 탈퇴 회원 (WithdrawnUserTokens)
+    fun findAllByDeletedAtAfter(since: Instant): List<User>
 }
