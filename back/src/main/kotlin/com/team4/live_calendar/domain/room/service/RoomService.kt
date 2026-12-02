@@ -17,7 +17,6 @@ import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.websocket.DisplayChangedEvent
 import org.springframework.context.ApplicationEventPublisher
-import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.DateTimeException
@@ -43,7 +42,8 @@ class RoomService(
     // 방과 공통 캘린더를 만들고 방장을 첫 참여자로 넣는다
     @Transactional
     fun create(userId: Long, request: RoomCreateRequest): RoomDetailResponse {
-        val owner = userRepository.findByIdOrNull(userId)
+        // 탈퇴 뒤 남은 Access Token(최대 30분)으로 만든 방은 탈퇴 정리가 끝난 뒤라 아무도 지울 수 없다
+        val owner = userRepository.findByIdAndDeletedAtIsNull(userId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val group = roomMembership.myGroup(userId, request.groupId)
         val timezone = validTimezone(request.timezone)

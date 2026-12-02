@@ -77,6 +77,8 @@ class RoomInvitationService(
         if (invitation == null || invitation.invitee.id != userId) {
             throw BusinessException(ErrorCode.INVITATION_NOT_FOUND)
         }
+        // 탈퇴해도 받은 초대는 남는다. 남은 Access Token으로 수락하면 나갈 수 없는 참여자가 남는다
+        if (invitation.invitee.deletedAt != null) throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val room = roomLocks.lockActive(requireNotNull(invitation.room.id))
             ?: throw BusinessException(ErrorCode.INVITATION_NOT_FOUND)
         val roomCode = publicIds.room.encode(requireNotNull(room.id))

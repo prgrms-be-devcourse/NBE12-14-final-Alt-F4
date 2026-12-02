@@ -13,7 +13,6 @@ import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.security.OpaqueToken
-import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -69,7 +68,8 @@ class RoomInviteLinkService(
             ?: throw BusinessException(ErrorCode.INVITE_LINK_NOT_FOUND)
         val room = roomLocks.lockActive(requireNotNull(link.room.id))
             ?: throw BusinessException(ErrorCode.INVITE_LINK_NOT_FOUND)
-        val user = userRepository.findByIdOrNull(userId)
+        // 탈퇴한 회원이 남은 Access Token으로 들어오면 나갈 수 없는 참여자가 남는다
+        val user = userRepository.findByIdAndDeletedAtIsNull(userId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val group = roomMembership.myGroup(userId, request.groupId)
         roomMembership.join(room, user, group)
