@@ -52,7 +52,7 @@ class RoomMembership(
         roomInvitationRepository.closePending(requireNotNull(room.id), requireNotNull(user.id), now)
         showRoomCalendar(room, user, group)
         // 다시 참여: 이 방 확정 일정을 다른 방에 공유해 뒀으면 그 공유가 다시 보인다
-        sharedEventRoomSignals.userCalendarChanged(requireNotNull(user.id), requireNotNull(room.calendar.id))
+        sharedEventRoomSignals.userCalendarChanged(requireNotNull(user.id), room.calendarId())
         roomSignals.publish(room, RoomSignalType.MEMBERS_CHANGED)
         return member
     }
@@ -61,26 +61,26 @@ class RoomMembership(
     fun leave(member: RoomMember) {
         member.leave(Instant.now())
         roomSharedEventRepository.deleteAllByMemberId(requireNotNull(member.id))
-        hideRoomCalendar(requireNotNull(member.user.id), requireNotNull(member.room.calendar.id))
+        hideRoomCalendar(requireNotNull(member.user.id), member.room.calendarId())
         // 이 방 확정 일정을 다른 방에 공유해 뒀으면 그 공유가 가려진다 (이 방에는 공통 캘린더 일정을 공유할 수 없다)
-        sharedEventRoomSignals.userCalendarChanged(requireNotNull(member.user.id), requireNotNull(member.room.calendar.id))
+        sharedEventRoomSignals.userCalendarChanged(requireNotNull(member.user.id), member.room.calendarId())
         // 나간 사람의 공유 일정도 같이 빠진다. 화면은 참여자 목록과 공유 일정을 다시 부른다
         roomSignals.publish(member.room, RoomSignalType.MEMBERS_CHANGED)
     }
 
     // 방 삭제: 모든 참여자(방장 포함)의 달력에서 공통 캘린더를 뺀다
-    fun hideRoomCalendarForAll(room: SchedulingRoom) {
+    fun clearForRoomDeletion(room: SchedulingRoom) {
         // 잠금 읽기: 방 줄 잠금을 기다리는 동안 커밋된 수락의 이용 관계까지 본다 (일반 조회는 옛 스냅샷이라 놓칠 수 있다)
-        subscribeRepository.findAllByCalendarIdForUpdate(requireNotNull(room.calendar.id)).forEach(::removeSubscribe)
-        // 이 방 확정 일정을 다른 방에 공유한 것이 모두 가려진다
-        sharedEventRoomSignals.calendarChanged(requireNotNull(room.calendar.id))
+        subscribeRepository.findAllByCalendarIdForUpdate(room.calendarId()).forEach(::removeSubscribe)
+        roomSharedEventRepository.deleteAllInRoom(requireNotNull(room.id))
+        // 다른 방의 공유 관계와 신호는 뒤이어 캘린더를 지우는 CalendarService가 처리한다.
     }
 
     // 확정 일정이 내 달력에 뜨도록 공통 캘린더를 내가 고른 그룹에 넣는다
     // 표시용 관계라 방장도 VIEWER: EDITOR면 /api/v1/events로 조율 범위 검사를 건너뛰고,
     // SUBSCRIBER면 구독 취소 API로 이 관계만 지워진다. 방 권한은 RoomAccess가 따로 판단한다
     private fun showRoomCalendar(room: SchedulingRoom, user: User, group: CalendarGroup) {
-        val calendar = room.calendar
+        val calendar = room.requireCalendar()
         if (subscribeRepository.findByUserIdAndCalendarId(
                 requireNotNull(user.id),
                 requireNotNull(calendar.id)
@@ -92,7 +92,7 @@ class RoomMembership(
     // showRoomCalendar의 반대. 구독 취소(SubscribeService.cancel)와 같은 순서지만, 그쪽은 SUBSCRIBER만 찾아서
     // VIEWER인 이 관계는 여기서 지운다
     private fun hideRoomCalendar(userId: Long, calendarId: Long) {
-        subscribeRepository.findByUserIdAndCalendarId(userId, calendarId)?.let(::removeSubscribe)
+        subscribeRepository.findForUpdate(userId, calendarId)?.let(::removeSubscribe)
     }
 
     private fun removeSubscribe(subscribe: Subscribe) {

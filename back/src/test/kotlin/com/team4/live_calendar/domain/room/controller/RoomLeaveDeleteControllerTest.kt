@@ -48,6 +48,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 @SpringBootTest
@@ -333,6 +335,56 @@ class RoomLeaveDeleteControllerTest(
             status { isForbidden() }
             jsonPath("$.code") { value("NOT_ROOM_OWNER") }
         }
+    }
+
+    @Test
+    fun `방 삭제는 캘린더와 확정 일정을 지우고 방과 채팅은 보존한다`() {
+        val id = confirm(guest)
+        guestShares()
+        val member = requireNotNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        persist(RoomMessage.create(member, "남겨 둘 대화", "archive-test"))
+        em.flush()
+        roomService.delete(requireNotNull(owner.id), room.id)
+        em.flush()
+        em.clear()
+        val archived = roomEntity()
+        assertNotNull(archived.deletedAt)
+        assertNull(archived.calendar)
+        assertNull(em.find(Calendar::class.java, room.calendarId))
+        assertFalse(eventRepository.existsById(id))
+        assertEquals(1, roomMessageRepository.findRecent(requireNotNull(archived.id), null, org.springframework.data.domain.PageRequest.of(0, 50)).size)
+        assertNotNull(em.find(Calendar::class.java, guestCalendar.id))
+        assertEquals(1, eventRepository.findSingleOverlapping(listOf(requireNotNull(guestCalendar.id)),
+            OffsetDateTime.parse("2026-11-24T00:00:00Z").toInstant(), OffsetDateTime.parse("2026-11-29T00:00:00Z").toInstant()).size)
+    }
+
+    @Test
+    fun `확정 일정 취소는 휴지통에 남기지 않고 영구 삭제한다`() {
+        val id = confirm(guest)
+        roomEventService.cancel(requireNotNull(guest.id), room.id, id)
+        em.flush()
+        em.clear()
+        assertFalse(eventRepository.existsById(id))
+        assertNotNull(em.find(Calendar::class.java, room.calendarId))
+    }
+
+    @Test
+    fun `방장은 삭제 응답 유실 뒤 다시 삭제해도 성공하고 신호는 한 번이다`() {
+        events.clear()
+        repeat(2) {
+            mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(owner)) }
+                .andExpect { status { isNoContent() } }
+        }
+        assertEquals(1, events.stream(CalendarChangedEvent::class.java).count().toInt())
+        mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(guest)) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `나가기 응답이 유실돼 다시 나가도 성공하고 공유는 남지 않는다`() {
+        guestShares()
+        repeat(2) { leave(guest).andExpect { status { isNoContent() } } }
+        assertNull(subscribeRepository.findByUserIdAndCalendarId(requireNotNull(guest.id), room.calendarId))
     }
 
 }

@@ -20,6 +20,14 @@ interface EventRepository : JpaRepository<Event, Long> {
     @Query("select e.calendar.id from Event e where e.id = :id")
     fun findCalendarIdById(id: Long): Long?
 
+    // 조율방 공유: 캘린더 잠금 뒤 최신 활성 일정들을 읽고 FK INSERT가 끝날 때까지 지킨다.
+    @Query("select distinct e.calendar.id from Event e where e.id in :ids")
+    fun findCalendarIdsByIds(ids: Collection<Long>): List<Long>
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select e from Event e where e.id in :ids and e.deletedAt is null order by e.id")
+    fun findActiveForShare(ids: Collection<Long>): List<Event>
+
     // 휴지통 복원·영구 삭제: 만료 전(deletedAt >= cutoff) 휴지통 일정만 잠가 읽는다
     // is not null은 읽기 쉽게 둔 중복이다 (SQL에서 NULL >= ?는 거짓)
     @Lock(LockModeType.PESSIMISTIC_WRITE)

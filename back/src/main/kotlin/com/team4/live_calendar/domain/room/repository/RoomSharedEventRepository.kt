@@ -10,12 +10,20 @@ import org.springframework.data.jpa.repository.Query
 
 interface RoomSharedEventRepository : JpaRepository<RoomSharedEvent, Long> {
 
+    // 파생 삭제의 선행 SELECT도 최신 잠금 읽기로 수행한다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun deleteAllByEventId(eventId: Long)
 
     fun findAllByMemberId(memberId: Long): List<RoomSharedEvent>
 
     // 나간 참여자의 공유 일정 정리 (다시 참여해도 이전 공유는 돌아오지 않는다)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun deleteAllByMemberId(memberId: Long)
+
+    // 방 삭제 시 개인 원본 일정은 유지하고 이 방에 올린 공유 관계만 정리한다.
+    @Modifying
+    @Query("delete from RoomSharedEvent s where s.member.room.id = :roomId")
+    fun deleteAllInRoom(roomId: Long): Int
 
     // 현재 참여자가 공유한 것만 (나간 회원 것은 나가기에서 지우지만 한 번 더 거른다)
     // 공유한 사람이 지금도 그 캘린더를 이용 중인 것만 (구독 해지·다른 방 나가기로 못 보게 된 캘린더의 일정은 뺀다)

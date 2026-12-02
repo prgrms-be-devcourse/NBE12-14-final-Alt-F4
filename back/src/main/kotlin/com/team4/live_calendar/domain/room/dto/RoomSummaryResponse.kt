@@ -30,7 +30,7 @@ data class RoomSummaryResponse(
                 dailyStartTime = room.dailyStartTime,
                 dailyEndTime = room.dailyEndTime,
                 timezone = room.timezone,
-                calendarId = requireNotNull(room.calendar.id),
+                calendarId = room.calendarId(),
                 isOwner = room.isOwner(userId),
             )
     }
