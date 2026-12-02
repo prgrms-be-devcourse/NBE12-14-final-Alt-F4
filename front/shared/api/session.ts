@@ -10,17 +10,24 @@ export type SessionStatus = "unknown" | "authenticated" | "anonymous" | "unreach
 let accessToken: string | null = null;
 let status: SessionStatus = "unknown";
 let signedOutByUser = false;
+// 연결 장애·재시도 동안 기존 화면을 보존할 수 있는지. API 인증 여부는 status와 토큰으로 판단한다.
+let hasSessionContext = false;
 // 로그인·로그아웃·다른 탭의 로그인 전환보다 먼저 시작한 갱신 결과는 반영하지 않는다.
 let generation = 0;
+let snapshot: Readonly<{ status: SessionStatus; generation: number; hasSessionContext: boolean }> = { status, generation, hasSessionContext };
 const listeners = new Set<() => void>();
 
 function emit() {
+  snapshot = { status, generation, hasSessionContext };
   listeners.forEach((listener) => listener());
 }
 
 export const session = {
   getAccessToken: () => accessToken,
   getStatus: () => status,
+  // unknown → unknown인 계정 전환도 구독자가 알 수 있도록 세대를 포함한다.
+  getSnapshot: () => snapshot,
+  hasSessionContext: () => hasSessionContext,
   // 사용자가 로그아웃했는지 (세션 만료와 구분: 로그아웃이면 로그인 뒤 돌아갈 주소를 남기지 않는다)
   wasSignedOutByUser: () => signedOutByUser,
   subscribe(listener: () => void) {
@@ -31,6 +38,7 @@ export const session = {
   },
   signIn(token: string) {
     generation++;
+    hasSessionContext = true;
     accessToken = token;
     status = "authenticated";
     signedOutByUser = false;
@@ -38,6 +46,7 @@ export const session = {
   },
   signOut(byUser = false) {
     generation++;
+    hasSessionContext = false;
     accessToken = null;
     status = "anonymous";
     signedOutByUser = byUser;
@@ -46,6 +55,7 @@ export const session = {
   // 다른 탭에서 (다른 계정일 수도 있게) 로그인했다: 토큰을 버리고 쿠키로 다시 복구한다
   reset() {
     generation++;
+    hasSessionContext = false;
     accessToken = null;
     status = "unknown";
     emit();
