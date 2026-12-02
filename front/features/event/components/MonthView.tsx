@@ -2,7 +2,8 @@
 
 import { addDays, format, isSameDay, isSameMonth } from "date-fns";
 import { ko } from "date-fns/locale";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { colorOf, inkOf, tintOf } from "@/features/calendar/color";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
@@ -14,7 +15,17 @@ import { useEventsInRange } from "../hooks";
 import type { EventItem } from "../types";
 import { DayEventsDialog } from "./DayEventsDialog";
 
-const MAX_PER_DAY = 3;
+// 한 칸에 들어가는 줄 수는 칸 높이로 계산한다 (화면이 낮으면 줄이고 높으면 늘린다)
+// 아래 값은 칸·칩의 클래스와 맞춘다: 위 여백 pt-1.5(6) + 날짜 h-[26px] + 아래 여백 pb-1(4) + 아래 테두리(1)
+const CELL_CHROME = 37;
+// 한 줄 = 칩 h-[22px] + 간격 gap-[3px]. "+N개 더"(leading-5, 20px)도 한 줄에 들어간다
+const LINE_HEIGHT = 25;
+// 재기 전의 기본값 (4개까지는 모두, 넘치면 칩 3개 + "+N개 더")
+const DEFAULT_LINES = 4;
+
+function linesThatFit(cellHeight: number): number {
+  return Math.max(1, Math.floor((cellHeight - CELL_CHROME) / LINE_HEIGHT));
+}
 
 type Props = {
   date: Date;
@@ -34,7 +45,7 @@ function weekdayColor(day: Date): string | null {
   return null;
 }
 
-// 월간 보기: 6주 격자에 그날 걸치는 일정을 보여 준다 (하루 최대 3개, 나머지는 +N개 → 그날 목록 창)
+// 월간 보기: 6주 격자에 그날 걸치는 일정을 보여 준다 (칸에 들어가는 만큼, 넘치면 마지막 줄을 +N개로 → 그날 목록 창)
 export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onDayClick, onEventClick }: Props) {
   // 같은 달이면 격자를 다시 만들지 않는다 (아래 날짜별 일정 계산이 매번 다시 돌지 않게)
   const year = date.getFullYear();
@@ -42,6 +53,21 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
   const { days, from, to } = useMemo(() => monthGrid(new Date(year, month, 1)), [year, month]);
   const events = useEventsInRange(from, to);
   const [moreDay, setMoreDay] = useState<Date | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [lines, setLines] = useState(DEFAULT_LINES);
+
+  // 6주 칸은 높이가 모두 같아서 첫 칸만 잰다. ResizeObserver 콜백은 화면에 그리기 전에 불리지만,
+  // 그 안의 setState는 보통 그린 뒤에 반영되므로 flushSync로 바로 반영한다 (기본값 화면이 한 번 보이는 깜빡임 방지)
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const observer = new ResizeObserver(() => {
+      const cell = grid.firstElementChild;
+      if (cell instanceof HTMLElement) flushSync(() => setLines(linesThatFit(cell.getBoundingClientRect().height)));
+    });
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, []);
 
   // 날짜별 일정을 한 번에 만든다 (칸마다 전체 일정을 다시 거르지 않게)
   // 사이드바에서 끈 캘린더는 화면에서만 뺀다 (다시 켜도 새로 조회하지 않는다)
@@ -78,10 +104,13 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
           </div>
         ))}
       </div>
-      {/* 6주를 칸 높이에 맞춰 나눈다 (줄 수가 늘어도 아래 주가 잘리지 않게, 넘치는 칩은 칸 안에서 숨긴다) */}
-      <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 border-t border-line px-2 pb-2">
+      {/* 6주를 칸 높이에 맞춰 나눈다 (줄 수가 늘어도 아래 주가 잘리지 않게, 칸에 들어가는 줄 수만큼만 그린다) */}
+      <div ref={gridRef} className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 border-t border-line px-2 pb-2">
         {days.map((day) => {
           const dayEvents = byDay.get(day.toDateString()) ?? [];
+          // 다 들어가면 모두, 넘치면 마지막 줄을 "+N개 더"에 양보한다
+          const shown = dayEvents.length <= lines ? dayEvents : dayEvents.slice(0, lines - 1);
+          const hiddenCount = dayEvents.length - shown.length;
           const inMonth = isSameMonth(day, date);
           const isToday = isSameDay(day, today);
           return (
@@ -107,7 +136,7 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
               >
                 {format(day, "d")}
               </button>
-              {dayEvents.slice(0, MAX_PER_DAY).map(({ event, first, last }) => (
+              {shown.map(({ event, first, last }) => (
                 <EventChip
                   key={occurrenceKey(event)}
                   event={event}
@@ -119,7 +148,7 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
                   onClick={() => onEventClick(event)}
                 />
               ))}
-              {dayEvents.length > MAX_PER_DAY && (
+              {hiddenCount > 0 && (
                 <button
                   type="button"
                   onClick={(clickEvent) => {
@@ -128,7 +157,7 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
                   }}
                   className="mx-1 self-start rounded-md px-1.5 text-xs font-semibold leading-5 text-zinc-600 hover:bg-zinc-100"
                 >
-                  +{dayEvents.length - MAX_PER_DAY}개 더
+                  +{hiddenCount}개 더
                 </button>
               )}
             </div>
