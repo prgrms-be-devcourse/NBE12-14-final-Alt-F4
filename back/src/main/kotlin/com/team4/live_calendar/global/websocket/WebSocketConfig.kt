@@ -17,6 +17,7 @@ import org.springframework.web.socket.config.annotation.WebSocketTransportRegist
 @EnableWebSocketMessageBroker
 class WebSocketConfig(
     private val stompAuthChannelInterceptor: StompAuthChannelInterceptor,
+    private val stompOutboundAccessInterceptor: StompOutboundAccessInterceptor,
     private val corsProperties: CorsProperties,
     // 하트비트 시계: Spring WebSocket이 이미 만들어 둔 스케줄러를 받아 쓴다 (@Lazy로 순환 참조를 피한다)
     @Lazy @Qualifier("messageBrokerTaskScheduler") private val messageBrokerTaskScheduler: TaskScheduler,
@@ -39,6 +40,10 @@ class WebSocketConfig(
     // 클라이언트에서 들어오는 메시지 통로에 검문소를 단다
     override fun configureClientInboundChannel(registration: ChannelRegistration) {
         registration.interceptors(stompAuthChannelInterceptor)
+    }
+
+    override fun configureClientOutboundChannel(registration: ChannelRegistration) {
+        registration.interceptors(stompOutboundAccessInterceptor)
     }
 
     // 브라우저는 CONNECT·SUBSCRIBE만 보내므로 8KB면 충분하다 (기본값 64KB, 채팅이 생기면 조정)

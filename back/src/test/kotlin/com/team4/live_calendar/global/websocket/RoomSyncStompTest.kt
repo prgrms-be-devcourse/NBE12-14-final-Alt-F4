@@ -249,6 +249,127 @@ class RoomSyncStompTest : StompTestSupport() {
         assertNoRealSignal(received)
     }
 
+    @Test
+    fun `나간 회원의 모든 기존 연결은 이후 채팅을 받지 않는다`() {
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val firstSession = connect(tokenOf(guest))
+        val first = firstSession.subscribeTo(destination)
+        val second = connect(tokenOf(guest)).subscribeTo(destination)
+        val ownerMessages = connect(tokenOf(owner)).subscribeTo(destination)
+        assertReceives(destination, first)
+        assertReceives(destination, second)
+        assertReceives(destination, ownerMessages)
+
+        roomService.leave(requireNotNull(guest.id), room.id)
+        awaitSignal(ownerMessages, RoomSignalType.MEMBERS_CHANGED)
+        assertThrows<BusinessException> { roomMessageService.findRecent(requireNotNull(guest.id), room.id, null) }
+        assertThrows<BusinessException> {
+            roomMessageService.send(requireNotNull(guest.id), room.id, RoomMessageRequest("차단", "guest-left"))
+        }
+        val rejected = firstSession.subscribeTo(destination)
+        val display = firstSession.subscribeTo(DISPLAY)
+        assertReceivesDisplay(guest, display)
+
+        roomMessageService.send(requireNotNull(owner.id), room.id, RoomMessageRequest("나간 뒤 메시지", "after-leave"))
+        val signal = awaitSignal(ownerMessages, RoomSignalType.CHAT_MESSAGE)
+        assertEquals("나간 뒤 메시지", (signal["message"] as Map<*, *>)["content"])
+        assertNothingReceived(rejected)
+        assertNoRealSignal(first)
+        assertNoRealSignal(second)
+    }
+
+    @Test
+    fun `한 방에서 나가도 같은 연결의 다른 방 채팅은 받는다`() {
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val leftRoom = createRoom(owner)
+        val activeRoom = createRoom(owner)
+        joinRoom(leftRoom, guest)
+        joinRoom(activeRoom, guest)
+        val session = connect(tokenOf(guest))
+        val leftTopic = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${leftRoom.id}"
+        val activeTopic = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${activeRoom.id}"
+        val leftMessages = session.subscribeTo(leftTopic)
+        val activeMessages = session.subscribeTo(activeTopic)
+        assertReceives(leftTopic, leftMessages)
+        assertReceives(activeTopic, activeMessages)
+
+        roomService.leave(requireNotNull(guest.id), leftRoom.id)
+        roomMessageService.send(requireNotNull(owner.id), leftRoom.id, RoomMessageRequest("나간 방", "left-room"))
+        roomMessageService.send(requireNotNull(owner.id), activeRoom.id, RoomMessageRequest("참여 중인 방", "active-room"))
+
+        val signal = awaitSignal(activeMessages, RoomSignalType.CHAT_MESSAGE)
+        assertEquals(activeRoom.id, signal["roomId"])
+        assertNoRealSignal(leftMessages)
+    }
+
+    @Test
+    fun `나가기가 롤백되면 기존 연결로 채팅을 계속 받는다`() {
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        assertReceives(destination, received)
+
+        transactionTemplate.executeWithoutResult { status ->
+            roomService.leave(requireNotNull(guest.id), room.id)
+            status.setRollbackOnly()
+        }
+        roomMessageService.send(requireNotNull(owner.id), room.id, RoomMessageRequest("유지된 참여", "rollback-leave"))
+
+        awaitSignal(received, RoomSignalType.CHAT_MESSAGE)
+        assertNoRealSignal(received)
+    }
+
+    @Test
+    fun `나간 회원은 방 삭제 신호도 받지 않는다`() {
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        val ownerMessages = connect(tokenOf(owner)).subscribeTo(destination)
+        assertReceives(destination, received)
+        assertReceives(destination, ownerMessages)
+
+        roomService.leave(requireNotNull(guest.id), room.id)
+        awaitSignal(ownerMessages, RoomSignalType.MEMBERS_CHANGED)
+        roomService.delete(requireNotNull(owner.id), room.id)
+
+        awaitSignal(ownerMessages, RoomSignalType.ROOM_DELETED)
+        assertNoRealSignal(received)
+    }
+
+    @Test
+    fun `정상적으로 재참여하면 기존 연결로 다시 채팅을 받는다`() {
+        val owner = newRoomUser()
+        val guest = newRoomUser()
+        val room = createRoom(owner)
+        joinRoom(room, guest)
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val received = connect(tokenOf(guest)).subscribeTo(destination)
+        val ownerMessages = connect(tokenOf(owner)).subscribeTo(destination)
+        assertReceives(destination, received)
+        assertReceives(destination, ownerMessages)
+
+        roomService.leave(requireNotNull(guest.id), room.id)
+        awaitSignal(ownerMessages, RoomSignalType.MEMBERS_CHANGED)
+        assertNoRealSignal(received)
+        joinRoom(room, guest)
+        awaitSignal(received, RoomSignalType.MEMBERS_CHANGED)
+        roomMessageService.send(requireNotNull(owner.id), room.id, RoomMessageRequest("재참여 후", "after-rejoin"))
+
+        awaitSignal(received, RoomSignalType.CHAT_MESSAGE)
+        assertNoRealSignal(received)
+    }
+
     private fun kst(dateTime: String) = OffsetDateTime.parse("${dateTime}:00+09:00")
 
     private fun eventRequest(calendarId: Long, rrule: String? = null) = EventCreateRequest(
