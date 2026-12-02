@@ -7,6 +7,7 @@ import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.security.JwtProperties
 import com.team4.live_calendar.global.security.OpaqueToken
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
@@ -54,6 +55,10 @@ class RefreshTokenService(
             usedAt == null -> token.markUsed(now)
             now.isAfter(usedAt.plus(REUSE_GRACE)) -> {
                 refreshTokenRepository.deleteAllByFamilyId(token.familyId)
+                logger.warn(
+                    "Refresh token reuse outside grace period; revoking token family (secondsSinceFirstUse={})",
+                    Duration.between(usedAt, now).seconds,
+                )
                 throw BusinessException(ErrorCode.INVALID_REFRESH_TOKEN)
             }
             // 유예 시간 안: 앞서 준 새 토큰은 폐기하지 않는다. 여러 탭이 동시에 재발급한 경우 다른 탭의 토큰을 죽이지 않게
@@ -69,6 +74,7 @@ class RefreshTokenService(
     }
 
     companion object {
+        private val logger = LoggerFactory.getLogger(RefreshTokenService::class.java)
         // 새 토큰 응답이 유실된 재시도는 덮고, 탈취된 토큰이 통할 수 있는 창은 짧게
         val REUSE_GRACE: Duration = Duration.ofSeconds(30)
     }
