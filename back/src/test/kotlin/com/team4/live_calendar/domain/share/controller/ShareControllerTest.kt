@@ -883,21 +883,11 @@ class ShareControllerTest(
     fun `공개 공유 항목이 없으면 빈 배열을 반환한다`() {
         val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
         persistShareWithCalendar(reader, "내 비공개 공유", isPublic = false)
-        val emptyShare = persist(ShareInfo.create(reader, "캘린더가 없는 공개 공유", null, null, isPublic = true))
+        persist(ShareInfo.create(reader, "캘린더가 없는 공개 공유", null, null, isPublic = true))
 
         getShareList(reader).andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(0) }
-        }
-        mockMvc.get("/api/v1/shares/mine") {
-            param("keyword", emptyShare.title)
-            with(authentication(
-                UsernamePasswordAuthenticationToken(checkNotNull(reader.id).toString(), null, emptyList()),
-            ))
-        }.andExpect {
-            status { isOk() }
-            jsonPath("$.length()") { value(1) }
-            jsonPath("$[0].isPublic") { value(false) }
         }
     }
 

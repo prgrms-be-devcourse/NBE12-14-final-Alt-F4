@@ -28,7 +28,7 @@ data class MyShareResponse(
                 title = share.title,
                 content = share.content,
                 imageUrl = imageUrl,
-                isPublic = share.isPublic && connections.isNotEmpty(),
+                isPublic = share.isPublic,
                 calendars = connections.map { connection ->
                     SharedCalendar(
                         calendarId = requireNotNull(connection.calendar.id),
