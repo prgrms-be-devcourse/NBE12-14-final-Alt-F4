@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { eventQueryKeys } from "@/features/event/hooks";
+import { invalidateRoomShares } from "@/features/room/invalidate";
 import { hasCode } from "@/shared/api/errors";
 import { calendarQueryKeys } from "./hooks";
 import {
@@ -29,6 +30,8 @@ export function useRespondToCalendarMemberInvitation() {
         refresh.push(
           queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups }),
           queryClient.invalidateQueries({ queryKey: eventQueryKeys.all }),
+          // 예전에 조율방에 공유한 캘린더면 가려졌던 공유가 다시 보인다
+          invalidateRoomShares(queryClient),
         );
       }
       await Promise.all(refresh);

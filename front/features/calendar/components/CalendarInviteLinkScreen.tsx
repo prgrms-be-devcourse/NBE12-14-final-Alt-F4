@@ -7,6 +7,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
 import { nextQuery, useSessionStatus } from "@/features/auth/hooks";
 import { eventQueryKeys } from "@/features/event/hooks";
+import { invalidateRoomShares } from "@/features/room/invalidate";
 import { errorMessage, fieldError, hasCode } from "@/shared/api/errors";
 import { Button, buttonClass } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
@@ -112,6 +113,8 @@ function CalendarInviteLinkAcceptForm({ token }: { token: string }) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups }),
         queryClient.invalidateQueries({ queryKey: eventQueryKeys.all }),
+        // 예전에 조율방에 공유한 캘린더면 가려졌던 공유가 다시 보인다
+        invalidateRoomShares(queryClient),
         queryClient.invalidateQueries({ queryKey: calendarInviteLinkPreviewKey(token), refetchType: "none" }),
       ]);
     },

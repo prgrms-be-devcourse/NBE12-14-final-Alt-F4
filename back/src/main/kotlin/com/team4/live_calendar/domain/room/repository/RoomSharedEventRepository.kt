@@ -1,6 +1,7 @@
 package com.team4.live_calendar.domain.room.repository
 
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
+import com.team4.live_calendar.domain.room.entity.SchedulingRoom
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -42,4 +43,44 @@ interface RoomSharedEventRepository : JpaRepository<RoomSharedEvent, Long> {
     @Modifying
     @Query("delete from RoomSharedEvent r where r.event.id in (select e.id from Event e where e.calendar.id = :calendarId)")
     fun deleteAllInCalendar(calendarId: Long): Int
+
+    // 방 공유 일정 신호(SharedEventRoomSignals)를 보낼 방: 나간 참여자·삭제된 방만 뺀다
+    // 일정 휴지통·이용 관계는 보지 않는다 (휴지통 이동 직후·복원 직전·이용 관계 삭제 직후에도 찾아야 한다)
+
+    // 이 일정을 공유한 방
+    @Query(
+        """
+        select distinct m.room from RoomSharedEvent s
+        join s.member m
+        where s.event.id = :eventId
+          and m.leftAt is null
+          and m.room.deletedAt is null
+        """,
+    )
+    fun findRoomsSharingEvent(eventId: Long): List<SchedulingRoom>
+
+    // 이 캘린더 일정을 공유한 방
+    @Query(
+        """
+        select distinct m.room from RoomSharedEvent s
+        join s.member m
+        where s.event.calendar.id = :calendarId
+          and m.leftAt is null
+          and m.room.deletedAt is null
+        """,
+    )
+    fun findRoomsSharingCalendar(calendarId: Long): List<SchedulingRoom>
+
+    // 이 사람이 이 캘린더 일정을 공유한 방
+    @Query(
+        """
+        select distinct m.room from RoomSharedEvent s
+        join s.member m
+        where m.user.id = :userId
+          and s.event.calendar.id = :calendarId
+          and m.leftAt is null
+          and m.room.deletedAt is null
+        """,
+    )
+    fun findRoomsSharingUserCalendar(userId: Long, calendarId: Long): List<SchedulingRoom>
 }

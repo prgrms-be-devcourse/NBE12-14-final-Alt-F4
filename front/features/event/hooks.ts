@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "@/shared/api/errors";
 import { browserTimeZone } from "@/shared/lib/date";
+import { invalidateRoomShares } from "@/features/room/invalidate";
 import {
   createEvent,
   deleteEvent,
@@ -43,9 +44,10 @@ export function useEvent(id: number, enabled: boolean) {
 }
 
 // 일정이 바뀌면 보이는 기간의 목록을 모두 다시 조회한다 (반복·이후 수정은 여러 날이 바뀐다)
+// 조율방에 공유한 일정일 수 있어 방의 공유 일정·빈 시간도 다시 받는다
 function useInvalidateEvents() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+  return () => Promise.all([queryClient.invalidateQueries({ queryKey: eventQueryKeys.all }), invalidateRoomShares(queryClient)]);
 }
 
 export function useCreateEvent() {

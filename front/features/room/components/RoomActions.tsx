@@ -10,6 +10,7 @@ import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { deleteRoom, leaveRoom } from "../api";
 import { roomQueryKeys } from "../hooks";
+import { invalidateRoomShares } from "../invalidate";
 import type { RoomDetail } from "../types";
 
 export function RoomActions({ room, onLeaving }: { room: RoomDetail; onLeaving: (value: boolean) => void }) {
@@ -27,6 +28,8 @@ export function RoomActions({ room, onLeaving }: { room: RoomDetail; onLeaving: 
       for (const queryKey of [roomQueryKeys.list, calendarQueryKeys.groups, eventQueryKeys.all]) {
         void client.invalidateQueries({ queryKey });
       }
+      // 이 방 확정 일정을 다른 방에 공유해 뒀으면 그 방에서 빠진다
+      void invalidateRoomShares(client);
     },
   });
   return <>

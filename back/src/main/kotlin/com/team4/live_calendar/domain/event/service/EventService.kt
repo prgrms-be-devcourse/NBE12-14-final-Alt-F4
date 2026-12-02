@@ -26,6 +26,7 @@ import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.event.repository.ExpiredOccurrence
 import com.team4.live_calendar.domain.notification.service.EventHistoryService
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
+import com.team4.live_calendar.domain.room.realtime.SharedEventRoomSignals
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
@@ -52,6 +53,7 @@ class EventService(
     private val categoryOptionRepository: CategoryOptionRepository,
     private val eventExceptionRepository: EventExceptionRepository,
     private val roomSharedEventRepository: RoomSharedEventRepository,
+    private val sharedEventRoomSignals: SharedEventRoomSignals,
     private val eventHistoryService: EventHistoryService,
     // 바뀐 사실만 이벤트로 알리고, 커밋 뒤 SyncSignalListener가 STOMP 신호로 보낸다
     private val eventPublisher: ApplicationEventPublisher,
@@ -795,16 +797,19 @@ class EventService(
     }
 
     // 일정이 바뀌었다고 알린다. period가 null이면 전체 기간 (반복 일정)
+    // 이 일정을 공유한 조율방에도 알린다 (방 찾기는 일반 조회라 일정 줄 잠금 뒤여야 한다)
     private fun publishEventsChanged(event: Event, period: Pair<Instant, Instant>?) {
+        val eventId = requireNotNull(event.id)
         eventPublisher.publishEvent(
             CalendarChangedEvent(
                 type = SyncType.EVENTS_CHANGED,
                 calendarId = event.calendar.idOrThrow(),
-                eventId = requireNotNull(event.id),
+                eventId = eventId,
                 from = period?.first,
                 to = period?.second,
             ),
         )
+        sharedEventRoomSignals.eventChanged(eventId)
     }
 
     // 신호에 담을 기간. 종일 일정은 보는 사람 시간대의 날짜로 비교되어(ViewRange) UTC 기간과 하루까지 어긋나므로 앞뒤 하루씩 넓힌다

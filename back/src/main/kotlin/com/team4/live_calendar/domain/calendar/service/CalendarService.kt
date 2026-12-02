@@ -20,6 +20,7 @@ import com.team4.live_calendar.domain.event.repository.EventExceptionRepository
 import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.notification.repository.NotificationRepository
+import com.team4.live_calendar.domain.room.realtime.SharedEventRoomSignals
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.domain.room.repository.SchedulingRoomRepository
 import com.team4.live_calendar.domain.share.repository.ShareCalendarConnectionRepository
@@ -52,6 +53,7 @@ class CalendarService(
     private val eventExceptionRepository: EventExceptionRepository,
     private val eventOptionRepository: EventOptionRepository,
     private val roomSharedEventRepository: RoomSharedEventRepository,
+    private val sharedEventRoomSignals: SharedEventRoomSignals,
     private val eventRepository: EventRepository,
     private val categoryOptionRepository: CategoryOptionRepository,
     private val eventCategoryRepository: EventCategoryRepository,
@@ -98,6 +100,8 @@ class CalendarService(
         val subscribe = checkOwner(findMySubscribe(userId, calendar))
         eventPublisher.publishEvent(CalendarChangedEvent(SyncType.CALENDAR_UPDATED, calendarId))
         val timezone = givenTimezone(request.timezone) ?: calendar.timezone
+        // 조율방 공유 일정은 "캘린더 이름도 보이기"일 때 이름이 보인다
+        if (request.name.trim() != calendar.name) sharedEventRoomSignals.calendarChanged(calendarId)
         calendar.update(request.name, request.description, request.color, timezone)
         return CalendarResponse.from(subscribe)
     }
@@ -164,6 +168,8 @@ class CalendarService(
         // 일정 수정이 일정 줄을 먼저 잠그므로, 삭제도 첫 삭제 전에 일정 줄을 같은 순서(id 순)로 잠가 데드락을 막는다
         // 권한 확인 뒤에 잠가 권한 없는 요청이 남의 일정 줄을 잠그지 못하게 한다
         eventRepository.lockAllInCalendar(calendarId)
+        // 공유 줄을 지우기 전에 방을 찾는다 (일반 조회라 잠금 뒤)
+        sharedEventRoomSignals.calendarChanged(calendarId)
         // 409로 막힌 삭제는 알리지 않는다. 지운 뒤에도 브로커 구독은 남아 있어 구독자가 받는다
         eventPublisher.publishEvent(CalendarChangedEvent(SyncType.CALENDAR_DELETED, calendarId))
         notificationRepository.clearCalendar(calendarId)
