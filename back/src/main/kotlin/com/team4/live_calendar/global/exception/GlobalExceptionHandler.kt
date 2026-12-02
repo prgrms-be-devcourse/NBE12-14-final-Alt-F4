@@ -2,6 +2,7 @@ package com.team4.live_calendar.global.exception
 
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.data.core.PropertyReferenceException
 import org.springframework.http.HttpHeaders
@@ -88,6 +89,15 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
             .firstOrNull { it.errorCode == 1451 || it.errorCode == 1452 }
             ?: return handleUnexpected(e)
         log.warn("Foreign key conflict ({}): {}", foreignKeyError.errorCode, foreignKeyError.message, e)
+        return toResponse(ErrorCode.CONCURRENT_UPDATE_CONFLICT)
+    }
+
+    // 고치려고 읽은 줄을 그사이 다른 요청이 지우고 커밋하면, 커밋할 때 UPDATE가 0줄이라 이 예외가 난다 (카테고리·캘린더·그룹 수정 대 삭제)
+    // 500 대신 409로 다시 시도하게 한다. 다시 보내면 원래 규칙대로 404 (CATEGORY_NOT_FOUND 등)
+    // JPA @Version을 쓰는 엔티티는 없다 (일정 version은 서비스가 직접 비교해 EVENT_VERSION_CONFLICT). 진짜 버그도 409로 보이므로 스택 트레이스를 warn으로 남긴다
+    @ExceptionHandler(OptimisticLockingFailureException::class)
+    fun handleOptimisticLockingFailure(e: OptimisticLockingFailureException): ResponseEntity<ProblemDetail> {
+        log.warn("Row changed or deleted by another request: {}", e.message, e)
         return toResponse(ErrorCode.CONCURRENT_UPDATE_CONFLICT)
     }
 
