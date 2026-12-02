@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.event.recurrence
 
+import com.team4.live_calendar.domain.event.EventTimeBounds
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import net.fortuna.ical4j.model.Recur
@@ -24,7 +25,7 @@ object RecurrenceRule {
     private const val MAX_LENGTH = 255
     private const val MAX_COUNT = 1000
 
-    // COUNT·UNTIL이 있는 규칙의 마지막 회차를 찾을 때 계산할 최대 기간
+    // COUNT가 있는 규칙의 마지막 회차를 찾을 때 계산할 최대 기간 (UNTIL 규칙은 UNTIL에서 거꾸로 찾아 쓰지 않는다)
     private const val SEARCH_YEARS = 200L
 
     private val ALLOWED_FREQUENCIES = setOf(Frequency.DAILY, Frequency.WEEKLY, Frequency.MONTHLY, Frequency.YEARLY)
@@ -37,13 +38,25 @@ object RecurrenceRule {
     private val ALL_DAY_UNTIL = Regex("""\d{8}""")
     private val TIMED_UNTIL_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
 
+    // 종일 UNTIL 읽기. ical4j처럼 없는 날짜(20260230)를 그달 마지막 날로 읽는다 (BASIC_ISO_DATE는 엄격해서 예외가 난다)
+    private val ALL_DAY_UNTIL_FORMAT = DateTimeFormatter.ofPattern("uuuuMMdd")
+
     // 시간 일정: startAt·endAt은 UTC 순간, timezone은 요청에 들어온 시간대 (없으면 null)
     // 종일 일정: startAt·endAt은 UTC 자정, timezone은 쓰지 않음 (날짜로 계산)
-    fun resolve(raw: String, isAllDay: Boolean, startAt: Instant, endAt: Instant, timezone: String?): Result {
+    // skipUntilBounds: 저장된 규칙을 그대로 다시 보낸 수정이면 true. 범위가 생기기 전에 저장된 UNTIL(9999년 등)도 다른 칸을 고칠 수 있게 한다
+    fun resolve(
+        raw: String,
+        isAllDay: Boolean,
+        startAt: Instant,
+        endAt: Instant,
+        timezone: String?,
+        skipUntilBounds: Boolean = false,
+    ): Result {
         val rule = clean(raw)
         if (rule.length > MAX_LENGTH) invalid("반복 규칙은 ${MAX_LENGTH}자 이하여야 합니다.")
         val parts = partsOf(rule)
         checkUntilFormat(parts["UNTIL"], isAllDay)
+        if (!skipUntilBounds) checkUntilBounds(parts["UNTIL"], isAllDay)
 
         return if (isAllDay) {
             val seed = startAt.atOffset(ZoneOffset.UTC).toLocalDate()
@@ -51,7 +64,9 @@ object RecurrenceRule {
             val recur = parse<LocalDate>(rule)
             checkRule(recur, parts)
             checkSeed(recur, seed)
-            val last = lastStart(recur, parts, seed, seed.plusYears(SEARCH_YEARS))
+            // 범위 밖 UNTIL(skipUntilBounds로 들어온 옛 규칙)은 예전처럼 끝 없는 반복으로 둔다 (거꾸로 찾으면 결과가 DB 날짜 범위를 넘는다)
+            val until = parts["UNTIL"]?.let { LocalDate.parse(it, ALL_DAY_UNTIL_FORMAT) }?.takeIf { EventTimeBounds.contains(it) }
+            val last = lastStart(recur, parts, seed, seed.plusYears(SEARCH_YEARS), until)
             Result(recur.toString(), last?.plusDays(days)?.atStartOfDay(ZoneOffset.UTC)?.toInstant())
         } else {
             val zone = regionZone(timezone)
@@ -59,7 +74,11 @@ object RecurrenceRule {
             val recur = parse<ZonedDateTime>(rule)
             checkRule(recur, parts)
             checkSeed(recur, seed)
-            val last = lastStart(recur, parts, seed, seed.plusYears(SEARCH_YEARS))
+            val until = parts["UNTIL"]
+                ?.let { Instant.from(TIMED_UNTIL_FORMAT.parse(it)) }
+                ?.takeIf { EventTimeBounds.contains(it) }
+                ?.atZone(zone)
+            val last = lastStart(recur, parts, seed, seed.plusYears(SEARCH_YEARS), until)
             Result(recur.toString(), last?.toInstant()?.plus(Duration.between(startAt, endAt)))
         }
     }
@@ -94,6 +113,22 @@ object RecurrenceRule {
         if (!isAllDay && !TIMED_UNTIL.matches(until)) {
             invalid("시간 일정의 UNTIL은 UTC 날짜시각(yyyyMMddTHHmmssZ)이어야 합니다.")
         }
+    }
+
+    // UNTIL도 일정과 같은 연도 범위 (종일은 날짜, 시간은 UTC 순간). 형식 검사 뒤에 부른다
+    // 날짜로 읽을 수 없는 값(20261340 등)은 ical4j 파싱에서 400이 나도록 그대로 둔다
+    private fun checkUntilBounds(until: String?, isAllDay: Boolean) {
+        if (until == null) return
+        val inBounds = try {
+            if (isAllDay) {
+                EventTimeBounds.contains(LocalDate.parse(until, ALL_DAY_UNTIL_FORMAT))
+            } else {
+                EventTimeBounds.contains(Instant.from(TIMED_UNTIL_FORMAT.parse(until)))
+            }
+        } catch (e: DateTimeException) {
+            return
+        }
+        if (!inBounds) invalid(EventTimeBounds.UNTIL_MESSAGE)
     }
 
     // 파싱 중 나는 예외는 종류가 여러 가지라 모두 400으로 바꾼다
@@ -147,11 +182,27 @@ object RecurrenceRule {
     }
 
     // COUNT·UNTIL이 있으면 마지막 회차의 시작, 무한 반복이면 null
-    // 계산 기간(200년) 뒤에도 회차가 남아 있으면 끝이 없는 것처럼 null로 둔다
-    private fun <T : Temporal> lastStart(recur: Recur<T>, parts: Map<String, String>, seed: T, searchEnd: T): T? {
-        if ("COUNT" !in parts && "UNTIL" !in parts) return null
+    // UNTIL: UNTIL에서 거꾸로 찾는다 (lastBefore). until은 UNTIL 값 (종일은 날짜, 시간은 일정 시간대의 시각)
+    // COUNT: 시작부터 펼친다. 계산 기간(200년) 뒤에도 회차가 남아 있으면 끝이 없는 것처럼 null로 둔다
+    private fun <T : Temporal> lastStart(recur: Recur<T>, parts: Map<String, String>, seed: T, searchEnd: T, until: T?): T? {
+        if (until != null) return lastBefore(recur, seed, until)
+        if ("COUNT" !in parts) return null
         if (recur.getNextDate(seed, searchEnd) != null) return null
         return recur.getDates(seed, seed, searchEnd).lastOrNull()
+    }
+
+    // UNTIL 앞 1년, 2년, 4년… 창을 넓혀 창 안의 마지막 회차를 찾는다 (시작부터 UNTIL까지 모두 펼치면 100년 넘는 규칙이 100ms 넘게 걸린다)
+    // 창이 시작에 닿으면 멈춘다. 시작은 첫 회차라(checkSeed) 그때는 반드시 찾는다. ical4j getDates는 창의 양 끝을 포함한다
+    private fun <T : Temporal> lastBefore(recur: Recur<T>, seed: T, until: T): T? {
+        var years = 1L
+        while (true) {
+            @Suppress("UNCHECKED_CAST")
+            val windowStart = until.minus(years, ChronoUnit.YEARS) as T
+            val reachedSeed = ChronoUnit.DAYS.between(seed, windowStart) <= 0
+            val last = recur.getDates(seed, if (reachedSeed) seed else windowStart, until).lastOrNull()
+            if (last != null || reachedSeed) return last
+            years *= 2
+        }
     }
 
     private fun invalid(message: String): Nothing =

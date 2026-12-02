@@ -747,4 +747,207 @@ class EventControllerTest(
         mockMvc.delete("/api/v1/events/${created.id}/hidden").andExpect { status { isUnauthorized() } }
         mockMvc.get("/api/v1/events/hidden").andExpect { status { isUnauthorized() } }
     }
+
+    // ===== 입력 검증 =====
+
+    private fun postEvent(body: String) =
+        mockMvc.post("/api/v1/events") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
+            with(loginAs(owner))
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+
+    private fun descriptionJson(description: String) = """
+        {"calendarId": ${calendar.id}, "title": "팀 회의", "description": "$description",
+         "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T15:00:00+09:00"}
+    """
+
+    @Test
+    fun `일정 설명은 5,000자까지 만들 수 있고 5,001자면 400 INVALID_INPUT`() {
+        // when & then: 영문·한글 5,000자는 만들어진다 (한글 5,000자는 TEXT 64KB 안)
+        postEvent(descriptionJson("a".repeat(5000))).andExpect { status { isCreated() } }
+        postEvent(descriptionJson("가".repeat(5000))).andExpect { status { isCreated() } }
+        postEvent(descriptionJson("가".repeat(5001))).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_INPUT") }
+            jsonPath("$.errors[0].field") { value("description") }
+        }
+    }
+
+    @Test
+    fun `일정 수정에서 설명이 5,001자면 400 INVALID_INPUT이고 5,000자는 200`() {
+        // given
+        val created = createEvent()
+        fun patch(description: String, version: Long) = mockMvc.patch("/api/v1/events/${created.id}") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
+            with(loginAs(owner))
+            contentType = MediaType.APPLICATION_JSON
+            content = """
+                {"title": "팀 회의", "description": "$description",
+                 "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T15:00:00+09:00", "version": $version}
+            """
+        }
+
+        // when & then
+        patch("가".repeat(5001), 0).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_INPUT") }
+        }
+        patch("가".repeat(5000), 0).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `시간 일정의 끝이 시작과 같으면 400 INVALID_EVENT_TIME`() {
+        // when
+        val result = postEvent(
+            """
+            {"calendarId": ${calendar.id}, "title": "팀 회의",
+             "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T14:00:00+09:00"}
+            """,
+        )
+
+        // then
+        result.andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_EVENT_TIME") }
+            jsonPath("$.detail") { value("종료 일시는 시작 일시보다 뒤여야 합니다.") }
+        }
+    }
+
+    @Test
+    fun `종일 일정은 시작과 끝 날짜가 같아도 만들 수 있다`() {
+        // when
+        val result = postEvent(
+            """
+            {"calendarId": ${calendar.id}, "title": "워크숍", "isAllDay": true,
+             "startDate": "2026-11-18", "endDate": "2026-11-18"}
+            """,
+        )
+
+        // then
+        result.andExpect {
+            status { isCreated() }
+            jsonPath("$.startAt") { value("2026-11-18T00:00:00Z") }
+            jsonPath("$.endAt") { value("2026-11-19T00:00:00Z") }
+        }
+    }
+
+    // ===== 연도 범위 (1900~2200년) =====
+
+    private fun allDayJson(date: String) = """
+        {"calendarId": ${calendar.id}, "title": "종일", "isAllDay": true, "startDate": "$date", "endDate": "$date"}
+    """
+
+    private fun timedJson(start: String, end: String, rrule: String? = null) = """
+        {"calendarId": ${calendar.id}, "title": "회의", "startAt": "$start", "endAt": "$end",
+         "timezone": "Asia/Seoul"${rrule?.let { ", \"rrule\": \"$it\"" } ?: ""}}
+    """
+
+    @Test
+    fun `종일 일정은 2200년 12월 31일까지 만들 수 있고 2201년 1월 1일은 400 INVALID_EVENT_TIME`() {
+        // when & then
+        postEvent(allDayJson("2200-12-31")).andExpect {
+            status { isCreated() }
+            jsonPath("$.endAt") { value("2201-01-01T00:00:00Z") }
+        }
+        postEvent(allDayJson("2201-01-01")).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_EVENT_TIME") }
+            jsonPath("$.detail") { value("1900년부터 2200년까지의 일정만 만들 수 있습니다.") }
+        }
+        postEvent(allDayJson("1899-12-31")).andExpect { status { isBadRequest() } }
+        postEvent(allDayJson("9999-12-31")).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_EVENT_TIME") }
+        }
+    }
+
+    @Test
+    fun `한국 1900년 1월 1일 0시 시간 일정은 UTC로 1899년이어도 만들 수 있고 9999년은 400 INVALID_EVENT_TIME`() {
+        // when & then
+        postEvent(timedJson("1900-01-01T00:00:00+09:00", "1900-01-01T01:00:00+09:00")).andExpect {
+            status { isCreated() }
+            jsonPath("$.startAt") { value("1899-12-31T15:00:00Z") }
+        }
+        listOf(
+            "9999-12-31T10:00:00+09:00" to "9999-12-31T11:00:00+09:00",
+            "2026-11-18T10:00:00+09:00" to "9999-12-31T11:00:00+09:00",
+            "+10000-01-01T10:00:00+09:00" to "+10000-01-01T11:00:00+09:00",
+        ).forEach { (start, end) ->
+            postEvent(timedJson(start, end)).andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_EVENT_TIME") }
+            }
+        }
+    }
+
+    @Test
+    fun `반복 UNTIL은 2200년 12월 31일까지 쓸 수 있고 넘으면 400 INVALID_RECURRENCE`() {
+        // given
+        fun allDayRepeat(until: String) = """
+            {"calendarId": ${calendar.id}, "title": "매년", "isAllDay": true, "startDate": "2026-11-18", "endDate": "2026-11-18",
+             "rrule": "FREQ=YEARLY;UNTIL=$until"}
+        """
+
+        // when & then
+        postEvent(allDayRepeat("22001231")).andExpect { status { isCreated() } }
+        listOf("22010101", "99991231").forEach { until ->
+            postEvent(allDayRepeat(until)).andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_RECURRENCE") }
+            }
+        }
+        postEvent(timedJson("2026-11-18T10:00:00+09:00", "2026-11-18T11:00:00+09:00", "FREQ=YEARLY;UNTIL=99991231T235959Z")).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_RECURRENCE") }
+        }
+    }
+
+    @Test
+    fun `없는 날짜의 종일 UNTIL은 ical4j처럼 그달 마지막 날로 읽고 9999년이면 400 INVALID_RECURRENCE`() {
+        // given
+        fun allDayRepeat(until: String) = """
+            {"calendarId": ${calendar.id}, "title": "매일", "isAllDay": true, "startDate": "2026-02-01", "endDate": "2026-02-01",
+             "rrule": "FREQ=DAILY;UNTIL=$until"}
+        """
+
+        // when & then: 2026-02-30 → 2026-02-28 (500이 아님)
+        postEvent(allDayRepeat("20260230")).andExpect { status { isCreated() } }
+        postEvent(allDayRepeat("99990230")).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_RECURRENCE") }
+            jsonPath("$.detail") { value("반복 종료일은 1900년부터 2200년까지만 쓸 수 있습니다.") }
+        }
+    }
+
+    @Test
+    fun `기간 조회는 2200년 12월 월 보기 범위까지 200이고 9999년은 400 INVALID_DATE_RANGE`() {
+        // when & then: 2200년 12월 월 보기(42칸)의 마지막 화면
+        mockMvc.get("/api/v1/events") {
+            with(loginAs(owner))
+            param("from", "2200-11-30T00:00:00+09:00")
+            param("to", "2201-01-11T00:00:00+09:00")
+            param("timezone", "Asia/Seoul")
+        }.andExpect { status { isOk() } }
+        mockMvc.get("/api/v1/events") {
+            with(loginAs(owner))
+            param("from", "2200-12-01T00:00:00Z")
+            param("to", "2201-01-13T00:00:00Z")
+        }.andExpect { status { isOk() } }
+        listOf(
+            "9999-12-01T00:00:00Z" to "9999-12-31T00:00:00Z",
+            "1899-11-01T00:00:00Z" to "1899-11-30T00:00:00Z",
+            "2201-01-20T00:00:00Z" to "2201-02-02T00:00:00Z",
+        ).forEach { (from, to) ->
+            mockMvc.get("/api/v1/events") {
+                with(loginAs(owner))
+                param("from", from)
+                param("to", to)
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_DATE_RANGE") }
+            }
+        }
+    }
 }

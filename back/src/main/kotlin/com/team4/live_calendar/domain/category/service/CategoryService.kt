@@ -44,7 +44,7 @@ class CategoryService(
             ?: throw BusinessException(ErrorCode.CALENDAR_NOT_FOUND)
         checkEditable(userId, requireNotNull(calendar.id))
         publishCategoriesChanged(requireNotNull(calendar.id))
-        val category = eventCategoryRepository.save(EventCategory.create(calendar, request.name, request.color))
+        val category = eventCategoryRepository.save(EventCategory.create(calendar, request.name, request.color?.lowercase()))
         return CategoryResponse.from(category)
     }
 
@@ -53,7 +53,7 @@ class CategoryService(
     fun update(userId: Long, categoryId: Long, request: CategoryUpdateRequest): CategoryResponse {
         val category = findEditableCategory(userId, categoryId)
         publishCategoriesChanged(requireNotNull(category.calendar.id))
-        category.update(request.name, request.color)
+        category.update(request.name, request.color?.lowercase())
         return CategoryResponse.from(category)
     }
 

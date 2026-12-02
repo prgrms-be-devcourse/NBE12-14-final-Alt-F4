@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { cn } from "@/shared/lib/cn";
+import { MAX_EVENT_DATE } from "@/shared/lib/date";
 import { Button } from "@/shared/ui/Button";
 import { Dropdown } from "@/shared/ui/Dropdown";
 import { fieldBaseClass } from "@/shared/ui/fields";
@@ -171,7 +172,7 @@ export function CustomRepeatDialog({ initial, startDate, onDone, onClose }: Prop
               type="date"
               aria-label="종료 날짜"
               min={startDate}
-              max="9999-12-31"
+              max={MAX_EVENT_DATE}
               value={untilDate}
               disabled={rule.end.type !== "UNTIL"}
               onChange={(event) => {

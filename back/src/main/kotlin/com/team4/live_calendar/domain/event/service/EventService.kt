@@ -8,6 +8,7 @@ import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.category.entity.EventCategory
 import com.team4.live_calendar.domain.category.repository.CategoryOptionRepository
 import com.team4.live_calendar.domain.category.repository.EventCategoryRepository
+import com.team4.live_calendar.domain.event.EventTimeBounds
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
@@ -24,6 +25,7 @@ import com.team4.live_calendar.domain.event.repository.EventExceptionRepository
 import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.event.repository.ExpiredOccurrence
+import com.team4.live_calendar.domain.notification.entity.EventHistoryActionType
 import com.team4.live_calendar.domain.notification.service.EventHistoryService
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
 import com.team4.live_calendar.domain.room.realtime.SharedEventRoomSignals
@@ -177,6 +179,9 @@ class EventService(
         if (!fromInstant.isBefore(toInstant) || Duration.between(fromInstant, toInstant) > MAX_RANGE) {
             throw BusinessException(ErrorCode.INVALID_DATE_RANGE)
         }
+        if (!EventTimeBounds.containsView(fromInstant) || !EventTimeBounds.containsView(toInstant)) {
+            throw BusinessException(ErrorCode.INVALID_DATE_RANGE, EventTimeBounds.VIEW_MESSAGE)
+        }
         return ViewRange(fromInstant, toInstant, ZoneId.of(validTimezone(viewTimezone)))
     }
 
@@ -282,7 +287,11 @@ class EventService(
         // 반복 계산에는 쓰지 않는다 (시간 일정을 처음 반복으로 바꿀 때는 timezone 필요)
         val timezone = givenTimezone(request.timezone)
             ?: event.timezone.takeIf { event.rrule != null && !event.isAllDay }
-        val recurrence = resolveRecurrence(request.rrule, request.isAllDay, startAt, endAt, timezone)
+        // 저장된 규칙을 그대로 보내면 UNTIL 연도 범위는 보지 않는다 (범위가 생기기 전 규칙도 다른 칸을 고칠 수 있게)
+        val recurrence = resolveRecurrence(
+            request.rrule, request.isAllDay, startAt, endAt, timezone,
+            skipUntilBounds = request.rrule != null && request.rrule == event.rrule,
+        )
         // 반복 없던 일정: 바꾸기 전과 후를 합친 기간을 알린다 (반복으로 바뀌면 전체)
         if (!wasRecurring) {
             val period = if (recurrence != null) {
@@ -372,7 +381,13 @@ class EventService(
                         event.markChanged()
                         endRecurrenceBefore(event, recurrenceId, truncated)
                         val savedEvent = eventRepository.saveAndFlush(event)
-                        eventHistoryService.recordUpdated(savedEvent, userId, beforeData, recurrenceId)
+                        // 사용자에게는 그 회차부터 지운 것이라 삭제 이력(일정 삭제 알림)으로 남긴다
+                        eventHistoryService.save(
+                            savedEvent, userId, EventHistoryActionType.DELETE,
+                            recurrenceId = recurrenceId,
+                            beforeData = beforeData,
+                            afterData = eventHistoryService.captureSnapshot(savedEvent),
+                        )
                         return
                     }
                 }
@@ -425,6 +440,7 @@ class EventService(
 
     // 회차 복원: 바꿔 둔 내용이 있으면 MODIFIED로, 없으면 예외 줄을 지워 원래 회차로 돌린다. 시리즈 version +1
     private fun restoreOccurrence(userId: Long, eventId: Long, occurrenceStart: OffsetDateTime): EventResponse {
+        checkOccurrenceInBounds(occurrenceStart)
         val event = findEventForUpdate(eventId)
         checkEditableOrNotFound(userId, event.calendar, ErrorCode.EVENT_NOT_FOUND)
         val exception = findTrashedOccurrence(event, occurrenceStart)
@@ -444,6 +460,7 @@ class EventService(
     @Transactional
     fun deletePermanently(userId: Long, eventId: Long, occurrenceStart: OffsetDateTime? = null) {
         if (occurrenceStart != null) {
+            checkOccurrenceInBounds(occurrenceStart)
             val event = findEventForUpdate(eventId)
             checkEditableOrNotFound(userId, event.calendar, ErrorCode.EVENT_NOT_FOUND)
             val exception = findTrashedOccurrence(event, occurrenceStart)
@@ -459,6 +476,18 @@ class EventService(
         checkEditableOrNotFound(userId, event.calendar, ErrorCode.EVENT_NOT_FOUND)
         publishEventsChanged(event, if (event.rrule != null) null else changedPeriod(event.startAt, event.endAt, event.isAllDay))
         deleteWithChildren(event)
+    }
+
+    // 범위(1900~2200년) 밖 회차는 있을 수 없어 DB를 읽기 전에 없는 회차와 같은 404로 답한다 (먼 연도 값이 쿼리에서 500이 되지 않게)
+    // 종일 회차는 날짜로 본다 (UTC 범위는 하루 여유가 있어 2201-01-01 종일 회차도 통과한다). 휴지통은 일정을 읽기 전이라 UTC 범위만 본다
+    private fun checkOccurrenceInBounds(occurrenceStart: OffsetDateTime, isAllDay: Boolean = false) {
+        val instant = occurrenceStart.toInstant()
+        val inBounds = if (isAllDay) {
+            EventTimeBounds.contains(instant.atOffset(ZoneOffset.UTC).toLocalDate())
+        } else {
+            EventTimeBounds.contains(instant)
+        }
+        if (!inBounds) throw BusinessException(ErrorCode.OCCURRENCE_NOT_FOUND)
     }
 
     // 만료 전 휴지통 회차 (시리즈 줄을 잠근 뒤 부른다). 아니면 404
@@ -560,6 +589,7 @@ class EventService(
             event.calendar, userId, request.categoryId, request.title, request.description, request.location,
             request.isAllDay, request.startAt, request.endAt, request.startDate, request.endDate,
             timezone, request.rrule,
+            skipUntilBounds = request.rrule != null && request.rrule == event.rrule,
         )
         val truncated = truncatedRecurrence(event, recurrenceId)
         checkStartsAfter(event, truncated, recurrenceId, newEvent, request.startAt, timezone)
@@ -569,9 +599,8 @@ class EventService(
         val savedNewEvent = eventRepository.saveAndFlush(newEvent)
         copyHiddenAndShares(event, savedNewEvent)
 
-        eventHistoryService.recordUpdated(savedOriginal, userId, beforeData, recurrenceId)
-
-        eventHistoryService.recordCreated(savedNewEvent, userId)
+        // 사용자에게는 일정 하나를 고친 것이라 원래 일정의 수정 이력 하나만 남긴다 (새 일정의 생성 이력·알림은 없다). 제목은 새 제목
+        eventHistoryService.recordUpdated(savedOriginal, userId, beforeData, recurrenceId, eventTitle = savedNewEvent.title)
 
         return EventResponse.from(savedNewEvent)
     }
@@ -602,7 +631,7 @@ class EventService(
     ) {
         // 기준은 앞 반복의 마지막 회차가 끝나는 시각. 단, 고른 회차의 원래 시작보다 늦지는 않게 한다
         // (일정 길이가 회차 간격보다 긴 반복은 앞 회차가 고른 회차 뒤에 끝난다. 고른 회차 시각부터 시작하면 원래 반복과 같은 모양이라 허용)
-        // 마지막 회차를 못 찾으면(반복 시작에서 200년 넘게 뒤의 회차) 수정 전처럼 검사하지 않는다
+        // 자른 규칙은 늘 UNTIL 규칙이라 마지막 회차를 UNTIL에서 거꾸로 찾는다 (못 찾으면 수정 전처럼 검사하지 않는다)
         val originalEnd = truncated.recurUntil?.let { minOf(it, recurrenceId) } ?: return
         val (limit, newStart) = when {
             original.isAllDay && !newEvent.isAllDay -> {
@@ -637,18 +666,22 @@ class EventService(
     private fun deleteOccurrence(userId: Long, event: Event, occurrenceStart: OffsetDateTime?) {
         val (recurrenceId, exception) = findOccurrence(event, occurrenceStart)
         val beforeData = eventHistoryService.captureOccurrenceSnapshot(event, recurrenceId, exception)
+        // 알림 제목은 지운 회차의 제목 (이 일정만 고친 회차면 고친 제목)
+        val title = exception?.title ?: event.title
         event.markChanged()
         val trashed = exception ?: EventException.create(event, recurrenceId, EventExceptionType.DELETED)
         trashed.moveToTrash(userId, Instant.now())
         eventExceptionRepository.saveAndFlush(trashed)
 
-        eventHistoryService.recordOccurrenceDeleted(event, userId, recurrenceId, beforeData)
+        eventHistoryService.recordOccurrenceDeleted(event, userId, recurrenceId, beforeData, eventTitle = title)
     }
 
-    // 이 일정만 수정·삭제할 회차와 그 회차의 예외. 실제 회차가 아니거나 이미 지운 회차면 404
+    // 이 일정만(이 일정과 이후도) 수정·삭제할 회차와 그 회차의 예외. 실제 회차가 아니거나 이미 지운 회차면 404
+    // 범위(1900~2200년) 밖 회차도 404 (휴지통과 같음). 그런 회차를 휴지통에 넣으면 꺼낼 수 없게 되므로 막는다
     private fun findOccurrence(event: Event, occurrenceStart: OffsetDateTime?): Pair<Instant, EventException?> {
         val recurrenceId = occurrenceStart?.toInstant()
             ?: throw BusinessException(ErrorCode.INVALID_INPUT, "이 일정만 수정·삭제하려면 occurrenceStart가 필요합니다.")
+        checkOccurrenceInBounds(occurrenceStart, event.isAllDay)
         if (!RecurrenceExpander.isOccurrence(event, recurrenceId)) {
             throw BusinessException(ErrorCode.OCCURRENCE_NOT_FOUND)
         }
@@ -682,9 +715,10 @@ class EventService(
         endDate: LocalDate?,
         timezone: String?,
         rrule: String?,
+        skipUntilBounds: Boolean = false,
     ): Event {
         val period = toPeriod(isAllDay, startAt, endAt, startDate, endDate)
-        val recurrence = resolveRecurrence(rrule, isAllDay, period.first, period.second, timezone)
+        val recurrence = resolveRecurrence(rrule, isAllDay, period.first, period.second, timezone, skipUntilBounds)
         val event = Event.create(
             calendar = calendar,
             category = findCategoryIn(calendar, categoryId),
@@ -789,6 +823,10 @@ class EventService(
             if (endDate.isBefore(startDate)) {
                 throw BusinessException(ErrorCode.INVALID_EVENT_TIME)
             }
+            // 종일은 날짜로 비교한다 (아래 UTC 범위는 하루 여유가 있어 2201-01-01 종일도 통과한다)
+            if (!EventTimeBounds.contains(startDate) || !EventTimeBounds.contains(endDate)) {
+                throw BusinessException(ErrorCode.INVALID_EVENT_TIME, EventTimeBounds.EVENT_MESSAGE)
+            }
             startDate.atStartOfDay(ZoneOffset.UTC).toInstant() to
                 endDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
         } else {
@@ -797,8 +835,12 @@ class EventService(
             }
             startAt.toInstant() to endAt.toInstant()
         }
-        if (period.second.isBefore(period.first)) {
-            throw BusinessException(ErrorCode.INVALID_EVENT_TIME)
+        // 끝은 시작보다 뒤여야 한다 (종일은 끝에 하루를 더해 같은 날짜도 통과). 이미 저장된 길이 0 일정은 그대로 둔다
+        if (!period.second.isAfter(period.first)) {
+            throw BusinessException(ErrorCode.INVALID_EVENT_TIME, "종료 일시는 시작 일시보다 뒤여야 합니다.")
+        }
+        if (!EventTimeBounds.contains(period.first) || !EventTimeBounds.contains(period.second)) {
+            throw BusinessException(ErrorCode.INVALID_EVENT_TIME, EventTimeBounds.EVENT_MESSAGE)
         }
         return period
     }
@@ -814,8 +856,9 @@ class EventService(
         startAt: Instant,
         endAt: Instant,
         timezone: String?,
+        skipUntilBounds: Boolean = false,
     ): RecurrenceRule.Result? =
-        if (rrule.isNullOrBlank()) null else RecurrenceRule.resolve(rrule, isAllDay, startAt, endAt, timezone)
+        if (rrule.isNullOrBlank()) null else RecurrenceRule.resolve(rrule, isAllDay, startAt, endAt, timezone, skipUntilBounds)
 
     private fun validTimezone(timezone: String?): String {
         if (timezone.isNullOrBlank()) return Event.DEFAULT_TIMEZONE

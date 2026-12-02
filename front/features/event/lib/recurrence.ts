@@ -1,5 +1,6 @@
 import { TZDate } from "@date-fns/tz";
 import { addMonths, format, parse } from "date-fns";
+import { inEventDateRange } from "@/shared/lib/date";
 
 // 반복 규칙(RRULE)을 화면에서 다루는 모양과 그 변환
 // - 요일·몇 번째·날짜는 폼의 시작 날짜 문자열(일정 시간대의 벽시계 날짜)로 계산한다.
@@ -272,6 +273,7 @@ export function repeatProblem(repeat: Repeat, startDate: string): string | null 
   if (rule.unit === "MONTH" && rule.monthly === "LAST" && !isLastOf(startDate)) return "이 날짜에는 이 반복을 쓸 수 없어요.";
   if (rule.unit === "WEEK" && !rule.weekdays.includes(weekdayOf(startDate))) return "시작 날짜의 요일이 반복 요일에 있어야 해요.";
   if (rule.end.type === "UNTIL" && rule.end.date < startDate) return "종료 날짜는 시작 날짜와 같거나 뒤여야 해요.";
+  if (rule.end.type === "UNTIL" && !inEventDateRange(rule.end.date)) return "반복 종료 날짜는 2200년 12월 31일까지만 쓸 수 있어요.";
   if (rule.end.type === "COUNT" && !(rule.end.count >= 1 && rule.end.count <= MAX_COUNT)) return `반복 횟수는 1~${MAX_COUNT} 사이여야 해요.`;
   return null;
 }

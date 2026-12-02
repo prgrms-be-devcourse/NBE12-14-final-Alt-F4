@@ -1,13 +1,13 @@
 "use client";
 
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
-import { addDays, format, isSameDay, startOfDay } from "date-fns";
+import { addDays, format, isSameDay, min, parse, startOfDay } from "date-fns";
 import { ko } from "date-fns/locale";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { colorOf } from "@/features/calendar/color";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
-import { browserTimeZone } from "@/shared/lib/date";
+import { browserTimeZone, MAX_EVENT_DATE } from "@/shared/lib/date";
 import { Button } from "@/shared/ui/Button";
 import { Spinner } from "@/shared/ui/Spinner";
 import { fetchEvents } from "../api";
@@ -33,16 +33,18 @@ type Row = { event: EventItem; time: string; part: string };
 // 백엔드는 기간과 겹치는 일정을 모두 줘서, 경계를 걸친 일정이 두 페이지에 다 온다 → occurrenceKey로 중복을 뺀다
 export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onEventClick }: Props) {
   const from = startOfDay(start);
+  // 2200-12-31까지만 받는다 (그 뒤는 백엔드가 400). 마지막 페이지는 이 날짜에서 끊는다
+  const end = addDays(parse(MAX_EVENT_DATE, "yyyy-MM-dd", from), 1);
   const query = useInfiniteQuery({
     queryKey: [...eventQueryKeys.all, "agenda", from.toISOString()],
     initialPageParam: from.toISOString(),
     queryFn: async ({ pageParam }) => {
       const pageFrom = new Date(pageParam);
-      const pageTo = addDays(pageFrom, AGENDA_PAGE_DAYS);
+      const pageTo = min([addDays(pageFrom, AGENDA_PAGE_DAYS), end]);
       const events = await fetchEvents({ from: pageFrom.toISOString(), to: pageTo.toISOString(), timezone: browserTimeZone() });
       return { events, to: pageTo.toISOString() };
     },
-    getNextPageParam: (last) => last.to,
+    getNextPageParam: (last) => (new Date(last.to) < end ? last.to : undefined),
     placeholderData: keepPreviousData,
   });
 
@@ -221,9 +223,11 @@ export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onE
         ) : (
           <>
             {groups.size > 0 && <p>{lastLoadedText}까지 불러왔어요</p>}
-            <Button variant="secondary" onClick={() => void query.fetchNextPage({ cancelRefetch: false })} disabled={query.isFetching}>
-              더 보기
-            </Button>
+            {hasNextPage && (
+              <Button variant="secondary" onClick={() => void query.fetchNextPage({ cancelRefetch: false })} disabled={query.isFetching}>
+                더 보기
+              </Button>
+            )}
           </>
         )}
       </div>
