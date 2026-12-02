@@ -77,7 +77,8 @@ class CalendarGroupService(
     }
 
     // 캘린더(이용 관계)가 든 그룹은 지울 수 없다. 빈 그룹은 마지막 하나여도 지울 수 있다
-    // 확인과 삭제 사이에 다른 요청이 이 그룹에 캘린더를 넣으면 FK 때문에 삭제가 실패한다 (드물어서 막지 않음)
+    // 확인과 삭제 사이에 다른 요청이 이 그룹에 캘린더를 넣으면 FK에 걸린 쪽이 409 CONCURRENT_UPDATE_CONFLICT를 받는다
+    // (다시 보내면 원래 규칙대로: 삭제는 409 GROUP_NOT_EMPTY, 캘린더 넣기는 404 GROUP_NOT_FOUND)
     @Transactional
     fun delete(userId: Long, groupId: Long) {
         val group = findMyGroup(userId, groupId)
