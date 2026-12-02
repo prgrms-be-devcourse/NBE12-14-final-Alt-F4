@@ -12,6 +12,8 @@ spring:
         format_sql: true
 
 app:
+  admin:
+    email: admin@mail.com
   cors:
     allowed-origins:
       - http://localhost:3000
