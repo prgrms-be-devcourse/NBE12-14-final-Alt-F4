@@ -8,6 +8,7 @@ import type {
   SharePage,
   ShareSummary,
   ShareUpdateRequest,
+  ExploreHome,
   SubscribeFromShareRequest,
   SubscribeFromShareResponse,
 } from "./types";
@@ -37,6 +38,10 @@ export function deleteShare(shareId: string) {
 
 export function fetchPublicShares(keyword: string, page: number) {
   return api<SharePage>("/api/v1/shares", { query: { keyword: keyword || undefined, page, size: 12 } });
+}
+
+export function fetchExploreHome() {
+  return api<ExploreHome>("/api/v1/explore-home");
 }
 
 export function fetchMyShares(keyword: string) {

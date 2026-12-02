@@ -32,6 +32,14 @@ export type SharePage = {
   last: boolean;
 };
 
+export type ExploreHomeCategory = {
+  id: number;
+  displayOrder: number;
+  categoryName: string;
+  shareIds: string[];
+};
+export type ExploreHome = { categories: ExploreHomeCategory[] };
+
 // GET /api/v1/shares/mine: 내가 만든 공유 페이지 목록
 export type MyShare = ShareSummary & {
   isPublic: boolean;

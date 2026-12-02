@@ -10,6 +10,7 @@ import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
 import { Spinner } from "@/shared/ui/Spinner";
+import { ExploreHome } from "./ExploreHome";
 import { usePublicShares } from "../hooks";
 
 // /explore: 공개 캘린더 목록과 검색 (로그인하지 않아도 보인다)
@@ -19,7 +20,7 @@ export function ExploreScreen() {
   const router = useRouter();
   const pathname = usePathname();
   const keyword = (useSearchParams().get("q") ?? "").trim();
-  const shares = usePublicShares(keyword);
+  const shares = usePublicShares(keyword, Boolean(keyword));
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export function ExploreScreen() {
         </Button>
       </form>
 
-      {shares.isPending ? (
+      {keyword ? shares.isPending ? (
         <Spinner />
       ) : shares.isError ? (
         <div role="alert" className="flex items-center gap-3">
@@ -110,7 +111,7 @@ export function ExploreScreen() {
             </div>
           )}
         </>
-      )}
+      ) : <ExploreHome />}
     </main>
   );
 }

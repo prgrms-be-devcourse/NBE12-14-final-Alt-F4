@@ -3,24 +3,30 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { calendarQueryKeys } from "@/features/calendar/hooks";
 import { eventQueryKeys } from "@/features/event/hooks";
-import { fetchMyShares, fetchPublicShares, fetchShare, fetchSharePreview, subscribeFromShare } from "./api";
+import { fetchExploreHome, fetchMyShares, fetchPublicShares, fetchShare, fetchSharePreview, subscribeFromShare } from "./api";
 
 // 공개 조회는 토큰 없이도 된다. 만료된 토큰의 갱신이 실패하면 Providers가 캐시를 비워 조회가 조용히 취소되므로,
 // 이 훅을 쓰는 화면은 useSessionStatus()를 읽어 로그인 상태가 바뀌면 다시 그린다 (다시 그릴 때 토큰 없이 다시 조회한다)
 export const shareQueryKeys = {
   list: (keyword: string) => ["share", "list", keyword] as const,
+  exploreHome: () => ["share", "explore-home"] as const,
   mine: (keyword: string) => ["share", "mine", keyword] as const,
   detail: (shareId: string) => ["share", "detail", shareId] as const,
   preview: (shareId: string, calendarId: number, from: string, to: string) => ["share", "preview", shareId, calendarId, from, to] as const,
 };
 
-export function usePublicShares(keyword: string) {
+export function usePublicShares(keyword: string, enabled = true) {
   return useInfiniteQuery({
     queryKey: shareQueryKeys.list(keyword),
     initialPageParam: 0,
     queryFn: ({ pageParam }) => fetchPublicShares(keyword, pageParam),
     getNextPageParam: (lastPage) => lastPage.last ? undefined : lastPage.number + 1,
+    enabled,
   });
+}
+
+export function useExploreHome(enabled = true) {
+  return useQuery({ queryKey: shareQueryKeys.exploreHome(), queryFn: fetchExploreHome, enabled });
 }
 
 export function useMyShares(keyword: string) {

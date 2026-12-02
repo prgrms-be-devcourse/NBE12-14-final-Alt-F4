@@ -17,17 +17,15 @@ import org.springframework.transaction.annotation.Transactional
 
 @Service
 @Transactional(readOnly = true)
-class ExploreHomeAdminService(
+class ExploreHomeService(
     private val categoryRepository: ExploreHomeCategoryRepository,
     private val shareInfoRepository: ShareInfoRepository,
     private val userRepository: UserRepository,
     private val adminProperties: AdminProperties,
     private val publicIds: PublicIds,
 ) {
-    fun get(userId: Long): ExploreHomeResponse {
-        requireAdmin(userId)
-        return toResponse(categoryRepository.findAllByOrderByDisplayOrderAscIdAsc())
-    }
+    fun get(): ExploreHomeResponse =
+        toResponse(categoryRepository.findAllByOrderByDisplayOrderAscIdAsc())
 
     @Transactional
     fun update(userId: Long, request: ExploreHomeUpdateRequest): ExploreHomeResponse {
@@ -58,7 +56,7 @@ class ExploreHomeAdminService(
             }
         }
         categoryRepository.saveAll(updated)
-        return toResponse(categoryRepository.findAllByOrderByDisplayOrderAscIdAsc())
+        return get()
     }
 
     private fun decodeCategory(request: ExploreHomeCategoryRequest): DecodedCategory {

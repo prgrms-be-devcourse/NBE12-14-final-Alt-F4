@@ -56,6 +56,8 @@ class SecurityConfig(
                 authorize(HttpMethod.GET, "/api/v1/shares", permitAll)
                 authorize(HttpMethod.GET, "/api/v1/shares/*", permitAll)
                 authorize(HttpMethod.GET, "/api/v1/shares/*/calendars/*", permitAll)
+                authorize(HttpMethod.GET, "/api/v1/explore-home", permitAll)
+                authorize(HttpMethod.GET, "/api/v1/admin/explore-home", permitAll)
 
                 authorize(anyRequest, authenticated)
             }
