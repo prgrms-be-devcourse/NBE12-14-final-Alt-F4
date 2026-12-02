@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.test.assertEquals
 import com.team4.live_calendar.global.idempotency.IdempotencyService
 import java.util.UUID
 
@@ -86,7 +87,7 @@ class CalendarControllerTest(
             jsonPath("$.id") { exists() }
             jsonPath("$.name") { value("야구") }
             jsonPath("$.description") { value("KBO") }
-            jsonPath("$.color") { value("#FF0000") }
+            jsonPath("$.color") { value("#ff0000") }
             jsonPath("$.timezone") { value("Asia/Seoul") }
             jsonPath("$.role") { value("OWNER") }
             jsonPath("$.groupId") { value(group.id!!) }
@@ -94,7 +95,7 @@ class CalendarControllerTest(
     }
 
     @Test
-    fun `생성에서 이름이 비었거나 공백뿐이거나 101자이거나 색상이 31자면 400 INVALID_INPUT`() {
+    fun `생성에서 이름이 비었거나 공백뿐이거나 101자이거나 색상이 #RRGGBB 형식이 아니면 400 INVALID_INPUT`() {
         listOf(json(""), json("   "), json("가".repeat(101)), json("야구", color = "#".repeat(31))).forEach { body ->
             // when
             val result = mockMvc.post("/api/v1/calendars") {
@@ -211,7 +212,7 @@ class CalendarControllerTest(
     }
 
     @Test
-    fun `수정에서 이름이 비었거나 공백뿐이거나 101자이거나 색상이 31자면 400 INVALID_INPUT`() {
+    fun `수정에서 이름이 비었거나 공백뿐이거나 101자이거나 색상이 #RRGGBB 형식이 아니면 400 INVALID_INPUT`() {
         // given
         val calendar = myCalendar()
 
@@ -365,8 +366,8 @@ class CalendarControllerTest(
         result.andExpect { status { isNoContent() } }
         mockMvc.get("/api/v1/groups") { with(loginAs(me)) }.andExpect {
             jsonPath("$[0].calendars[0].isVisible") { value(false) }
-            jsonPath("$[0].calendars[0].myColor") { value("#00FF00") }
-            jsonPath("$[0].calendars[0].color") { value("#00FF00") }
+            jsonPath("$[0].calendars[0].myColor") { value("#00ff00") }
+            jsonPath("$[0].calendars[0].color") { value("#00ff00") }
         }
     }
 
@@ -451,5 +452,106 @@ class CalendarControllerTest(
             status { isUnauthorized() }
             jsonPath("$.code") { value("UNAUTHORIZED") }
         }
+    }
+
+    // ===== 입력 검증 (설명 길이, 색 형식) =====
+
+    private fun postCalendar(body: String) =
+        mockMvc.post("/api/v1/calendars") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
+            with(loginAs(me))
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+
+    private fun patchCalendar(calendar: Calendar, body: String) =
+        mockMvc.patch("/api/v1/calendars/${calendar.id}") {
+            with(loginAs(me))
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+
+    private fun patchDisplay(calendar: Calendar, body: String) =
+        mockMvc.patch("/api/v1/calendars/${calendar.id}/display") {
+            with(loginAs(me))
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+
+    private val badColors = listOf("abc", "red", "", "#12345", "#1234567", "javascript:alert(1)")
+
+    @Test
+    fun `캘린더 설명은 5,000자까지이고 5,001자면 생성·수정 모두 400 INVALID_INPUT`() {
+        // given
+        val calendar = myCalendar()
+
+        // when & then
+        postCalendar("""{"name": "야구", "description": "${"가".repeat(5000)}"}""").andExpect { status { isCreated() } }
+        postCalendar("""{"name": "야구", "description": "${"가".repeat(5001)}"}""").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_INPUT") }
+            jsonPath("$.errors[0].field") { value("description") }
+        }
+        patchCalendar(calendar, """{"name": "야구", "description": "${"가".repeat(5000)}"}""").andExpect { status { isOk() } }
+        patchCalendar(calendar, """{"name": "야구", "description": "${"가".repeat(5001)}"}""").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_INPUT") }
+        }
+    }
+
+    @Test
+    fun `캘린더 색은 #RRGGBB만 받고 소문자로 저장한다`() {
+        // given
+        val calendar = myCalendar()
+
+        // when & then: 생성·수정·표시 색 모두 대문자를 소문자로
+        postCalendar(json("야구", color = "#3B82F6")).andExpect {
+            status { isCreated() }
+            jsonPath("$.color") { value("#3b82f6") }
+        }
+        patchCalendar(calendar, json("야구", color = "#3B82F6")).andExpect {
+            status { isOk() }
+            jsonPath("$.color") { value("#3b82f6") }
+        }
+        patchDisplay(calendar, """{"isVisible": true, "color": "#ABCDEF"}""").andExpect { status { isNoContent() } }
+        em.flush()
+        em.clear()
+        assertEquals("#3b82f6", em.find(Calendar::class.java, calendar.id).color)
+        val subscribe = em.createQuery("select s from Subscribe s where s.calendar.id = :id", Subscribe::class.java)
+            .setParameter("id", calendar.id).singleResult
+        assertEquals("#abcdef", subscribe.color)
+    }
+
+    @Test
+    fun `캘린더 색이 #RRGGBB가 아니면 생성·수정·표시 색 모두 400 INVALID_INPUT`() {
+        // given
+        val calendar = myCalendar()
+
+        badColors.forEach { color ->
+            // when & then
+            postCalendar(json("야구", color = color)).andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_INPUT") }
+                jsonPath("$.errors[0].field") { value("color") }
+            }
+            patchCalendar(calendar, json("야구", color = color)).andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_INPUT") }
+            }
+            patchDisplay(calendar, """{"isVisible": true, "color": "$color"}""").andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_INPUT") }
+            }
+        }
+    }
+
+    @Test
+    fun `캘린더 색을 보내지 않으면 지금처럼 비워 둔다`() {
+        // when & then
+        postCalendar(json("야구")).andExpect {
+            status { isCreated() }
+            jsonPath("$.color") { doesNotExist() }
+        }
+        patchDisplay(myCalendar(), """{"isVisible": true}""").andExpect { status { isNoContent() } }
     }
 }

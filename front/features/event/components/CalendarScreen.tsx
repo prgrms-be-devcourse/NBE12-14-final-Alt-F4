@@ -8,7 +8,7 @@ import { CalendarSidebar } from "@/features/calendar/components/CalendarSidebar"
 import { CreateCalendarDialog } from "@/features/calendar/components/CreateCalendarDialog";
 import { GroupNameDialog } from "@/features/calendar/components/GroupNameDialog";
 import { useChangeCalendarDisplay, useGroups } from "@/features/calendar/hooks";
-import { formatDateParam, parseDateParam } from "@/shared/lib/date";
+import { clampEventDate, formatDateParam, parseDateParam } from "@/shared/lib/date";
 import { MenuButton } from "@/shared/ui/MenuButton";
 import { stepDate, toView, weekDays } from "../lib/viewRange";
 import { setShortcutsEnabled, useShortcutsEnabled } from "../shortcutsSetting";
@@ -51,8 +51,9 @@ export function CalendarScreen() {
   // "만들기 → 일정"과 C: 주소의 날짜(지금 고른 날짜). 연도 보기만 오늘
   const createDay = view === "year" ? today : date;
 
+  // 범위 밖 날짜(2200년 12월 화면의 2201년 1월 칸 등)는 끝 날짜로 옮긴다 (그대로 두면 주소를 읽을 때 오늘로 돌아간다)
   function navigate(nextView: CalendarView, nextDate: Date) {
-    router.push(`/calendar?view=${nextView}&date=${formatDateParam(nextDate)}`);
+    router.push(`/calendar?view=${nextView}&date=${formatDateParam(clampEventDate(nextDate))}`);
   }
 
   function openCreateEvent() {

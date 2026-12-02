@@ -197,7 +197,7 @@ class CalendarServiceTest(
         // then
         assertEquals("야구", result.name)
         assertEquals("KBO", result.description)
-        assertEquals("#00FF00", result.color)
+        assertEquals("#00ff00", result.color)
         val calendars = calendarGroupService.findMyGroups(me.id!!).single().calendars
         assertEquals(listOf(result.id), calendars.map { it.id })
         assertEquals("OWNER", calendars.single().role)

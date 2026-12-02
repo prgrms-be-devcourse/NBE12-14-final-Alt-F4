@@ -75,7 +75,8 @@ class CalendarService(
         val group = request.groupId?.let { findMyGroup(userId, it) }
             ?: calendarGroupService.findOrCreateDefaultGroup(userId)
         val calendar = calendarRepository.save(
-            Calendar.create(request.name, request.description, request.color, timezone),
+            // 색은 소문자로 저장한다 (프론트 색 고르기가 소문자로 비교)
+            Calendar.create(request.name, request.description, request.color?.lowercase(), timezone),
         )
         val owner = Subscribe.create(
             user = userRepository.getReferenceById(userId),
@@ -104,7 +105,7 @@ class CalendarService(
         val timezone = givenTimezone(request.timezone) ?: calendar.timezone
         // 조율방 공유 일정은 "캘린더 이름도 보이기"일 때 이름이 보인다
         if (request.name.trim() != calendar.name) sharedEventRoomSignals.calendarChanged(calendarId)
-        calendar.update(request.name, request.description, request.color, timezone)
+        calendar.update(request.name, request.description, request.color?.lowercase(), timezone)
         return CalendarResponse.from(subscribe)
     }
 
@@ -123,7 +124,7 @@ class CalendarService(
     fun changeDisplay(userId: Long, calendarId: Long, request: CalendarDisplayRequest) {
         val subscribe = findMySubscribeForUpdate(userId, calendarId)
         eventPublisher.publishEvent(DisplayChangedEvent(userId))
-        subscribe.changeDisplay(requireNotNull(request.isVisible), request.color)
+        subscribe.changeDisplay(requireNotNull(request.isVisible), request.color?.lowercase())
     }
 
     // OWNER만. 캘린더와 연결 데이터를 FK 순서대로 모두 지운다 (다른 사람의 이용 관계·구독 포함)
@@ -158,7 +159,7 @@ class CalendarService(
 
     // 마지막 이용 관계가 빠진 캘린더를 지운다 (lockForLeave로 잠그고 관계를 지운 뒤 부른다)
     // 이용하는 사람이 없으면 OWNER 확인을 할 사람도 없어서 권한 확인 없이 지운다. 남겨 두면 아무도 지울 수 없는 캘린더가 된다
-    // 조율방이 쓰는 캘린더는 이용 관계가 없어도 방이 가리키므로 남긴다 (방 삭제 뒤의 공통 캘린더)
+    // 방이 아직 참조하는 캘린더는 유지한다. 방 삭제 경로는 연결을 해제한 뒤 여기를 부른다.
     @Transactional
     fun deleteIfUnused(calendarId: Long) {
         if (subscribeRepository.findAllByCalendarIdForUpdate(calendarId).isNotEmpty()) return

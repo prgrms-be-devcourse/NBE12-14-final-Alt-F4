@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { IconButton } from "@/shared/ui/IconButton";
 import { cn } from "@/shared/lib/cn";
-import { formatDateParam } from "@/shared/lib/date";
+import { clampEventDate, formatDateParam, MAX_EVENT_DATE, MIN_EVENT_DATE } from "@/shared/lib/date";
 import { monthGrid, WEEKDAYS } from "../lib/monthGrid";
 import type { CalendarView } from "../types";
 
@@ -30,6 +30,10 @@ type Props = {
 export function MiniMonth({ month, today, selected, weekBand, showNav = true, title, onMonthChange, onPick, focusDay, onFocusDay }: Props) {
   const { days } = monthGrid(month);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
+  // 1900년 1월 ~ 2200년 12월 밖으로는 넘기지 않는다 (백엔드가 그 밖의 일정 조회를 400으로 막는다)
+  const monthKey = format(month, "yyyy-MM");
+  const atFirstMonth = monthKey <= MIN_EVENT_DATE.slice(0, 7);
+  const atLastMonth = monthKey >= MAX_EVENT_DATE.slice(0, 7);
   const tabbable =
     (focusDay && isSameMonth(focusDay, month) && focusDay) || (selected && isSameMonth(selected, month) && selected) || startOfMonth(month);
 
@@ -52,7 +56,7 @@ export function MiniMonth({ month, today, selected, weekBand, showNav = true, ti
     const move = moves[event.key];
     if (!move) return;
     event.preventDefault();
-    onFocusDay?.(move());
+    onFocusDay?.(clampEventDate(move()));
   }
 
   const weeks = Array.from({ length: 6 }, (_, row) => days.slice(row * 7, row * 7 + 7));
@@ -62,10 +66,10 @@ export function MiniMonth({ month, today, selected, weekBand, showNav = true, ti
         <span className="text-[13px] font-semibold text-foreground">{title ?? format(month, "yyyy년 M월")}</span>
         {showNav && (
           <span className="flex">
-            <IconButton label="이전 달" size="sm" onClick={() => onMonthChange?.(addMonths(month, -1))}>
+            <IconButton label="이전 달" size="sm" disabled={atFirstMonth} onClick={() => onMonthChange?.(addMonths(month, -1))}>
               <ChevronLeft className="h-4 w-4" aria-hidden />
             </IconButton>
-            <IconButton label="다음 달" size="sm" onClick={() => onMonthChange?.(addMonths(month, 1))}>
+            <IconButton label="다음 달" size="sm" disabled={atLastMonth} onClick={() => onMonthChange?.(addMonths(month, 1))}>
               <ChevronRight className="h-4 w-4" aria-hidden />
             </IconButton>
           </span>

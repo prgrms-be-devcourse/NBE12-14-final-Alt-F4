@@ -423,4 +423,16 @@ class RoomEventControllerTest(
         }
     }
 
+    @Test
+    fun `24시간 방은 자정을 넘는 일정을 확정하고 수정할 수 있다`() {
+        room = createRoom("24시간", dailyStart = "00:00", dailyEnd = "00:00")
+        postEvent(room.id, owner, json("밤 약속", "2026-11-25T23:00:00+09:00", "2026-11-26T01:00:00+09:00"))
+            .andExpect { status { isCreated() } }
+        val event = confirm(owner, "2026-11-25T10:00:00+09:00", "2026-11-25T11:00:00+09:00")
+        patchEvent(event.id, owner, json("수정", "2026-11-26T23:00:00+09:00", "2026-11-27T01:00:00+09:00", event.version))
+            .andExpect { status { isOk() } }
+        postEvent(room.id, owner, json("범위 밖", "2026-11-28T23:00:00+09:00", "2026-11-29T01:00:00+09:00"))
+            .andExpect { status { isBadRequest() }; jsonPath("$.code") { value("OUT_OF_ROOM_RANGE") } }
+    }
+
 }

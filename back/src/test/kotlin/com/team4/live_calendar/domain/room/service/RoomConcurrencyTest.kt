@@ -44,6 +44,8 @@ class RoomConcurrencyTest(
     @Autowired private val roomInvitationService: RoomInvitationService,
     @Autowired private val roomEventService: RoomEventService,
     @Autowired private val roomMessageService: RoomMessageService,
+    @Autowired private val roomSharedEventService: RoomSharedEventService,
+    @Autowired private val eventService: com.team4.live_calendar.domain.event.service.EventService,
     @Autowired private val idempotencyService: IdempotencyService,
     @Autowired private val userRepository: UserRepository,
     @Autowired private val calendarGroupRepository: CalendarGroupRepository,
@@ -295,6 +297,128 @@ class RoomConcurrencyTest(
         assertEquals(ErrorCode.OUT_OF_ROOM_RANGE, failed.errorCode())
         assertEquals("저녁 약속", fixed.title)
         assertEquals(1, count("select count(*) from idempotency_keys where user_id = ?", owner.id))
+    }
+
+    @Test
+    fun `방 삭제와 확정이 겹쳐도 캘린더와 일정이 남지 않는다`() {
+        repeat(ROUNDS) {
+            val owner = newUser()
+            val room = newRoom(owner)
+            val results = runTogether(
+                { roomService.delete(requireNotNull(owner.id), room.id) },
+                { roomEventService.confirm(requireNotNull(owner.id), room.id, RoomEventRequest(
+                    "확정", OffsetDateTime.parse("2026-11-25T14:00:00+09:00"), OffsetDateTime.parse("2026-11-25T15:00:00+09:00"),
+                )) },
+            )
+            assertEquals(null, results[0])
+            assertTrue(results[1] == null || results[1].errorCode() == ErrorCode.ROOM_NOT_FOUND, "$results")
+            assertEquals(0, count("select count(*) from calendars where id=?", room.calendarId))
+            assertEquals(0, count("select count(*) from events where calendar_id=?", room.calendarId))
+        }
+    }
+
+    @Test
+    fun `방 삭제와 확정 취소가 겹쳐도 500이나 남은 일정이 없다`() {
+        repeat(ROUNDS) {
+            val owner = newUser()
+            val room = newRoom(owner)
+            val event = roomEventService.confirm(requireNotNull(owner.id), room.id, RoomEventRequest(
+                "취소", OffsetDateTime.parse("2026-11-25T14:00:00+09:00"), OffsetDateTime.parse("2026-11-25T15:00:00+09:00"),
+            ))
+            val results = runTogether(
+                { roomService.delete(requireNotNull(owner.id), room.id) },
+                { roomEventService.cancel(requireNotNull(owner.id), room.id, event.id) },
+            )
+            assertEquals(null, results[0])
+            assertTrue(results[1] == null || results[1].errorCode() == ErrorCode.ROOM_NOT_FOUND, "$results")
+            assertEquals(0, count("select count(*) from events where calendar_id=?", room.calendarId))
+        }
+    }
+
+    @Test
+    fun `방 삭제와 나가기가 겹쳐도 이용 관계가 남지 않는다`() {
+        repeat(ROUNDS) {
+            val owner = newUser()
+            val guest = newUser()
+            val room = newRoom(owner)
+            val token = roomInviteLinkService.issue(requireNotNull(owner.id), room.id).token
+            roomInviteLinkService.accept(requireNotNull(guest.id), token, RoomJoinRequest(requireNotNull(groupOf(guest).id)))
+            val results = runTogether(
+                { roomService.delete(requireNotNull(owner.id), room.id) },
+                { roomService.leave(requireNotNull(guest.id), room.id) },
+            )
+            assertEquals(null, results[0])
+            assertTrue(results[1] == null || results[1].errorCode() == ErrorCode.ROOM_NOT_FOUND, "$results")
+            assertEquals(0, count("select count(*) from subscribes where calendar_id=?", room.calendarId))
+        }
+    }
+
+    @Test
+    fun `방 삭제와 확정 수정이 겹쳐도 일정이 되살아나지 않는다`() {
+        repeat(ROUNDS) {
+            val owner = newUser()
+            val room = newRoom(owner)
+            val start = OffsetDateTime.parse("2026-11-25T14:00:00+09:00")
+            val end = OffsetDateTime.parse("2026-11-25T15:00:00+09:00")
+            val event = roomEventService.confirm(requireNotNull(owner.id), room.id, RoomEventRequest("확정", start, end))
+            val results = runTogether(
+                { roomService.delete(requireNotNull(owner.id), room.id) },
+                { roomEventService.update(requireNotNull(owner.id), room.id, event.id,
+                    com.team4.live_calendar.domain.room.dto.RoomEventUpdateRequest("수정", start, end, event.version)) },
+            )
+            assertEquals(null, results[0])
+            assertTrue(results[1] == null || results[1].errorCode() == ErrorCode.ROOM_NOT_FOUND, "$results")
+            assertEquals(0, count("select count(*) from events where calendar_id=?", room.calendarId))
+        }
+    }
+
+    @Test
+    fun `방을 동시에 두 번 삭제해도 둘 다 성공한다`() {
+        val owner = newUser()
+        val room = newRoom(owner)
+        assertEquals(listOf(null, null), runTogether(
+            { roomService.delete(requireNotNull(owner.id), room.id) },
+            { roomService.delete(requireNotNull(owner.id), room.id) },
+        ))
+        assertEquals(0, count("select count(*) from calendars where id=?", room.calendarId))
+    }
+
+    @Test
+    fun `확정 취소와 다른 방 공유가 겹쳐도 FK 오류와 공유 잔여가 없다`() {
+        repeat(ROUNDS) {
+            val owner = newUser()
+            val source = newRoom(owner)
+            val target = newRoom(owner)
+            val event = roomEventService.confirm(requireNotNull(owner.id), source.id, RoomEventRequest(
+                "원본", OffsetDateTime.parse("2026-11-25T14:00:00+09:00"), OffsetDateTime.parse("2026-11-25T15:00:00+09:00"),
+            ))
+            val results = runTogether(
+                { roomEventService.cancel(requireNotNull(owner.id), source.id, event.id) },
+                { roomSharedEventService.share(requireNotNull(owner.id), target.id,
+                    com.team4.live_calendar.domain.room.dto.SharedEventCreateRequest(listOf(event.id))) },
+            )
+            assertEquals(null, results[0])
+            assertTrue(results[1] == null || results[1].errorCode() == ErrorCode.EVENT_NOT_FOUND, "$results")
+            assertEquals(0, count("select count(*) from room_shared_events where event_id=?", event.id))
+        }
+    }
+
+    @Test
+    fun `확정 취소와 숨기기가 겹쳐도 FK 오류나 숨김 잔여가 없다`() {
+        repeat(ROUNDS) {
+            val owner = newUser()
+            val room = newRoom(owner)
+            val event = roomEventService.confirm(requireNotNull(owner.id), room.id, RoomEventRequest(
+                "원본", OffsetDateTime.parse("2026-11-25T14:00:00+09:00"), OffsetDateTime.parse("2026-11-25T15:00:00+09:00"),
+            ))
+            val results = runTogether(
+                { roomEventService.cancel(requireNotNull(owner.id), room.id, event.id) },
+                { eventService.hide(requireNotNull(owner.id), event.id) },
+            )
+            assertEquals(null, results[0])
+            assertTrue(results[1] == null || results[1].errorCode() == ErrorCode.EVENT_NOT_FOUND, "$results")
+            assertEquals(0, count("select count(*) from event_options where event_id=?", event.id))
+        }
     }
 
     companion object {

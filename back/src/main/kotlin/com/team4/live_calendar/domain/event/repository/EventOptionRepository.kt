@@ -14,6 +14,8 @@ interface EventOptionRepository : JpaRepository<EventOption, Long> {
     @Query("select o.event.id from EventOption o where o.subscribe.id in :subscribeIds and o.isVisible = false")
     fun findHiddenEventIds(subscribeIds: Collection<Long>): List<Long>
 
+    // 파생 삭제의 선행 SELECT도 잠금 읽기로 해서 대기 중 커밋된 참조 줄을 놓치지 않는다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun deleteAllByEventId(eventId: Long)
 
     fun findBySubscribeIdAndEventId(subscribeId: Long, eventId: Long): EventOption?

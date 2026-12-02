@@ -92,12 +92,12 @@ class CategoryControllerTest(
             jsonPath("$.id") { exists() }
             jsonPath("$.calendarId") { value(calendar.id!!) }
             jsonPath("$.name") { value("멘토링") }
-            jsonPath("$.color") { value("#4285F4") }
+            jsonPath("$.color") { value("#4285f4") }
         }
     }
 
     @Test
-    fun `생성에서 이름이 비었거나 공백뿐이거나 101자이거나 색이 31자면 400 INVALID_INPUT`() {
+    fun `생성에서 이름이 비었거나 공백뿐이거나 101자이거나 색이 #RRGGBB 형식이 아니면 400 INVALID_INPUT`() {
         // given
         val calendar = myCalendar()
 
@@ -215,12 +215,12 @@ class CategoryControllerTest(
             jsonPath("$.id") { value(category.id!!) }
             jsonPath("$.calendarId") { value(category.calendar.id!!) }
             jsonPath("$.name") { value("1:1 멘토링") }
-            jsonPath("$.color") { value("#34A853") }
+            jsonPath("$.color") { value("#34a853") }
         }
     }
 
     @Test
-    fun `수정에서 이름이 비었거나 공백뿐이거나 101자이거나 색이 31자면 400 INVALID_INPUT`() {
+    fun `수정에서 이름이 비었거나 공백뿐이거나 101자이거나 색이 #RRGGBB 형식이 아니면 400 INVALID_INPUT`() {
         // given
         val category = myCategory()
 
@@ -402,5 +402,45 @@ class CategoryControllerTest(
             jsonPath("$.code") { value("UNAUTHORIZED") }
         }
         mockMvc.delete("/api/v1/categories/${category.id}/hidden").andExpect { status { isUnauthorized() } }
+    }
+
+    // ===== 색 형식 =====
+
+    @Test
+    fun `카테고리 색은 #RRGGBB만 받고 소문자로 저장하며 아니면 생성·수정 모두 400 INVALID_INPUT`() {
+        // given
+        val calendar = myCalendar()
+        val category = myCategory()
+
+        // when & then
+        mockMvc.post("/api/v1/categories") {
+            header(IdempotencyService.HEADER, UUID.randomUUID().toString())
+            with(loginAs(me))
+            contentType = MediaType.APPLICATION_JSON
+            content = createJson(calendar.id, color = "#3B82F6")
+        }.andExpect {
+            status { isCreated() }
+            jsonPath("$.color") { value("#3b82f6") }
+        }
+        listOf("abc", "red", "", "#12345", "javascript:alert(1)").forEach { color ->
+            mockMvc.post("/api/v1/categories") {
+                header(IdempotencyService.HEADER, UUID.randomUUID().toString())
+                with(loginAs(me))
+                contentType = MediaType.APPLICATION_JSON
+                content = createJson(calendar.id, color = color)
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_INPUT") }
+                jsonPath("$.errors[0].field") { value("color") }
+            }
+            mockMvc.patch("/api/v1/categories/${category.id}") {
+                with(loginAs(me))
+                contentType = MediaType.APPLICATION_JSON
+                content = updateJson("멘토링", color)
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_INPUT") }
+            }
+        }
     }
 }

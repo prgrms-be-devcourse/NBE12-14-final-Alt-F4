@@ -272,8 +272,17 @@ class SharedEventRoomSignalsTest(
 
         // when·then: 취소
         events.clear()
+        eventService.hide(requireNotNull(guest.id), eventId)
+        events.clear()
         roomEventService.cancel(requireNotNull(owner.id), roomA.id, updated.id)
         assertSignals(mapOf(roomB to 1L, roomC to 0L))
+        em.flush()
+        em.clear()
+        assertEquals(null, em.find(Event::class.java, eventId))
+        assertEquals(0L, em.createQuery("select count(s) from RoomSharedEvent s where s.event.id = :id", Long::class.javaObjectType).setParameter("id", eventId).singleResult.toLong())
+        assertEquals(0L, em.createQuery("select count(o) from EventOption o where o.event.id = :id", Long::class.javaObjectType).setParameter("id", eventId).singleResult.toLong())
+        assertEquals(1L, em.createQuery("select count(h) from EventHistory h where h.eventId = :id and h.actionType = :action", Long::class.javaObjectType)
+            .setParameter("id", eventId).setParameter("action", com.team4.live_calendar.domain.notification.entity.EventHistoryActionType.DELETE).singleResult.toLong())
     }
 
     @Test
@@ -342,7 +351,7 @@ class SharedEventRoomSignalsTest(
         share(roomB, confirmInA())
         val stranger = persist(User.signUp("stranger@mail.com", "{bcrypt}hash", "남"))
         val strangerGroup = persist(CalendarGroup.create(stranger, "그룹", null))
-        persist(Subscribe.create(stranger, strangerGroup, roomEntity(roomA).calendar, CalendarRole.OWNER, null))
+        persist(Subscribe.create(stranger, strangerGroup, roomEntity(roomA).requireCalendar(), CalendarRole.OWNER, null))
         events.clear()
 
         // when

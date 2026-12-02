@@ -17,6 +17,7 @@ class EventCreateRequest(
     @field:Size(max = 200)
     val title: String,
 
+    @field:Size(max = 5000)
     val description: String?,
 
     @field:Size(max = 255)

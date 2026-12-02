@@ -33,6 +33,7 @@ class EventHistoryService(
         recurrenceId: Instant? = null,
         beforeData: Map<String, Any?>? = null,
         afterData: Map<String, Any?>? = null,
+        eventTitle: String = event.title,
     ): EventHistory {
         val history = eventHistoryRepository.save(
             EventHistory.create(
@@ -42,7 +43,7 @@ class EventHistoryService(
                 targetType = targetType,
                 recurrenceId = recurrenceId,
                 actionType = actionType,
-                eventTitle = event.title,
+                eventTitle = eventTitle,
                 beforeData = beforeData,
                 afterData = afterData,
             )
@@ -77,6 +78,7 @@ class EventHistoryService(
         actorId: Long,
         beforeData: Map<String, Any?>,
         recurrenceId: Instant? = null,
+        eventTitle: String = event.title,
     ): EventHistory =
         save(
             event = event,
@@ -85,6 +87,7 @@ class EventHistoryService(
             recurrenceId = recurrenceId,
             beforeData = beforeData,
             afterData = snapshot(event),
+            eventTitle = eventTitle,
         )
 
     /**
@@ -122,6 +125,7 @@ class EventHistoryService(
             recurrenceId = recurrenceId,
             beforeData = beforeData,
             afterData = snapshotOccurrence(exception),
+            eventTitle = exception.title ?: event.title,
         )
 
     /**
@@ -133,6 +137,7 @@ class EventHistoryService(
         actorId: Long,
         recurrenceId: Instant,
         beforeData: Map<String, Any?>,
+        eventTitle: String = event.title,
     ): EventHistory =
         save(
             event = event,
@@ -144,6 +149,7 @@ class EventHistoryService(
             afterData = mapOf(
                 "type" to "DELETED",
             ),
+            eventTitle = eventTitle,
         )
 
     /**
