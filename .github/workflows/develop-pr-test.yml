@@ -119,7 +119,7 @@ jobs:
         if: ${{ steps.filter.outputs.front == 'true' }}
         run: npm run lint
 
-      - name: Test session refresh races
+      - name: Test session refresh and recovery
         if: ${{ steps.filter.outputs.front == 'true' }}
         run: npm run test:session
 

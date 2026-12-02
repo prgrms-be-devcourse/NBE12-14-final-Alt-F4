@@ -164,6 +164,31 @@ class AuthControllerRefreshTest(
     }
 
     @Test
+    fun `로그아웃 응답이 유실돼 같은 쿠키로 다시 요청해도 성공하고 쿠키를 만료시킨다`() {
+        val cookie = loginAndGetRefreshCookie()
+        mockMvc.post("/api/v1/auth/logout") { cookie(cookie) }
+            .andExpect { status { isNoContent() } }
+
+        val retried = mockMvc.post("/api/v1/auth/logout") { cookie(cookie) }
+            .andExpect { status { isNoContent() } }
+            .andReturn().response
+
+        val expired = assertNotNull(retried.getCookie(cookieName))
+        assertEquals(0, expired.maxAge)
+        assertEquals("/api/v1/auth", expired.path)
+        refresh(cookie).andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `Refresh 쿠키가 이미 없어도 로그아웃은 성공하고 만료 쿠키를 보낸다`() {
+        val response = mockMvc.post("/api/v1/auth/logout")
+            .andExpect { status { isNoContent() } }
+            .andReturn().response
+
+        assertEquals(0, assertNotNull(response.getCookie(cookieName)).maxAge)
+    }
+
+    @Test
     fun `존재하지 않는 Refresh Token이면 401 INVALID_REFRESH_TOKEN`() {
         // when
         val result = refresh(Cookie(cookieName, "unknown-token"))
