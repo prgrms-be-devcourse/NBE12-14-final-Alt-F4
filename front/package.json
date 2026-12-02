@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test:errors": "node --test shared/api/errors.test.mjs",
     "lint": "eslint",
     "test:session": "node --test shared/api/session.test.mjs"
   },

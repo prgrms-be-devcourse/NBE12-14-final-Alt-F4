@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useRoomIdByCalendarId } from "@/features/room/hooks";
 import { canEditEvents } from "@/features/calendar/permissions";
 import type { CalendarSummary } from "@/features/calendar/types";
-import { errorMessage } from "@/shared/api/errors";
+import { errorMessage, saveErrorMessage } from "@/shared/api/errors";
 import { browserTimeZone, sameTimeZone } from "@/shared/lib/date";
 import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
@@ -272,7 +272,7 @@ function EditEventForm({
           }
           confirmLabel="저장"
           pending={pending}
-          error={error ? errorMessage(error) : null}
+          error={error ? saveErrorMessage(error) : null}
           onConfirm={() => onSave(confirmBody, opened.version)}
           onClose={() => {
             onResetError();

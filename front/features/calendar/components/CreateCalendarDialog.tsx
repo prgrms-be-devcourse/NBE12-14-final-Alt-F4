@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { errorMessage, fieldError, hasCode } from "@/shared/api/errors";
+import { fieldError, hasCode, saveErrorMessage } from "@/shared/api/errors";
 import { browserTimeZone } from "@/shared/lib/date";
 import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
@@ -69,7 +69,7 @@ export function CreateCalendarDialog({ groups, initialGroupId, onClose }: Props)
   }
 
   const nameServerError = fieldError(mutation.error, "name");
-  const commonError = mutation.isError && !nameServerError ? errorMessage(mutation.error) : null;
+  const commonError = mutation.isError && !nameServerError ? saveErrorMessage(mutation.error) : null;
 
   return (
     <Modal title="새 캘린더" onClose={onClose} busy={mutation.isPending}>
