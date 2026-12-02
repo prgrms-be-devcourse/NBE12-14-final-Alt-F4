@@ -14,14 +14,11 @@ export function signup(request: SignupRequest): Promise<{ userId: number }> {
   return api("/api/v1/auth/signup", { method: "POST", body: request });
 }
 
-// 서버가 Refresh 쿠키를 지운다. 서버 호출이 실패해도 이 브라우저에서는 로그아웃한다
+// 서버가 Refresh 쿠키 폐기를 확인한 뒤 화면에서도 로그아웃한다. 실패하면 호출한 화면에서 재시도한다.
 export async function logout(): Promise<void> {
-  try {
-    await api<void>("/api/v1/auth/logout", { method: "POST" });
-  } finally {
-    session.signOut(true);
-    announceToOtherTabs("logout");
-  }
+  await api<void>("/api/v1/auth/logout", { method: "POST" });
+  session.signOut(true);
+  announceToOtherTabs("logout");
 }
 
 export function fetchMe(): Promise<Me> {
