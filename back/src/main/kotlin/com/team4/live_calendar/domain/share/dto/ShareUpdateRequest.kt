@@ -8,7 +8,7 @@ data class ShareUpdateRequest(
     @field:Size(max = 255)
     val title: String,
     val content: String? = null,
-    val isPublic: Boolean? = null,
+    val isPublic: Boolean,
     @field:Size(min = 1)
     val calendarIds: List<Long>? = null,
     val tags: List<String>? = null,

@@ -113,10 +113,10 @@ class ShareService(
         // 캘린더 삭제와 같은 순서로 캘린더를 먼저 잠그고 공유 페이지를 잠근다
         val calendarsExist = calendarIds?.sorted()?.all { calendarRepository.lockForShare(it) != null } ?: true
         val share = findOwnedShareForUpdate(userId, shareId)
-        if (request.isPublic == true && calendarIds == null && !shareCalendarConnectionRepository.existsByShareId(shareId)) {
+        if (request.isPublic && calendarIds == null && !shareCalendarConnectionRepository.existsByShareId(shareId)) {
             throw BusinessException(ErrorCode.INVALID_INPUT)
         }
-        share.update(request.title, request.content, request.isPublic ?: share.isPublic)
+        share.update(request.title, request.content, request.isPublic)
         if (calendarIds != null) {
             if (calendarIds.isEmpty()) throw BusinessException(ErrorCode.INVALID_INPUT)
             if (!calendarsExist) throw BusinessException(ErrorCode.FORBIDDEN)
