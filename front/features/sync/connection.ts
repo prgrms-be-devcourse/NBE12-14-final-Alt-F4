@@ -164,6 +164,12 @@ export function startRealtimeSync(queryClient: QueryClient): () => void {
   // 숨김·내 색·그룹·새 캘린더: 목록·캘린더 상세(설정 화면의 그룹)·일정을 다시 불러온다 (구독은 목록이 바뀌면 아래에서 맞춘다)
   function handleDisplaySignal() {
     pending.groups = pending.calendarDetail = pending.allEvents = true;
+    // 다른 탭에서 방을 나가면 이 탭도 접근 권한을 다시 확인한다.
+    // 나간 방의 브로커 신호는 서버가 차단하므로 개인 표시 신호로 조회한다.
+    void queryClient.invalidateQueries({ queryKey: ["room", "list"] });
+    for (const roomId of roomWatchers.keys()) {
+      void queryClient.invalidateQueries({ queryKey: ["room", "detail", roomId] });
+    }
     schedule();
   }
 
