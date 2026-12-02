@@ -109,7 +109,7 @@ class CalendarService(
     // 내 이용 관계의 그룹만 바꾼다. 원본·역할·다른 사람의 배치는 그대로
     @Transactional
     fun moveGroup(userId: Long, calendarId: Long, request: CalendarGroupMoveRequest): CalendarResponse {
-        val subscribe = findMySubscribe(userId, findCalendar(calendarId))
+        val subscribe = findMySubscribeForUpdate(userId, calendarId)
         eventPublisher.publishEvent(DisplayChangedEvent(userId))
         subscribe.moveTo(findMyGroup(userId, requireNotNull(request.groupId)))
         return CalendarResponse.from(subscribe)
@@ -119,7 +119,7 @@ class CalendarService(
     // 역할과 상관없이 이용 관계가 있으면 바꿀 수 있다. 원본과 다른 사람의 화면은 그대로
     @Transactional
     fun changeDisplay(userId: Long, calendarId: Long, request: CalendarDisplayRequest) {
-        val subscribe = findMySubscribe(userId, findCalendar(calendarId))
+        val subscribe = findMySubscribeForUpdate(userId, calendarId)
         eventPublisher.publishEvent(DisplayChangedEvent(userId))
         subscribe.changeDisplay(requireNotNull(request.isVisible), request.color)
     }
@@ -127,7 +127,7 @@ class CalendarService(
     // OWNER만. 캘린더와 연결 데이터를 FK 순서대로 모두 지운다 (다른 사람의 이용 관계·구독 포함)
     // 조율방이 공통 캘린더로 쓰면 409로 막고 아무것도 지우지 않는다. 알림은 남기고 캘린더 칸만 비운다
     // 엔티티를 하나씩 불러 지우지 않고 캘린더 ID로 한 번에 지워서, 일정이 많아도 쿼리 수가 같다
-    // 일정 수정과 겹치면 일정 줄 잠금으로 차례로 처리한다. 확인과 삭제 사이에 다른 요청이 조율방이나 새 일정을 만들면
+    // 일정 수정·숨기기와 겹치면 캘린더 줄 잠금으로 차례로 처리한다. 확인과 삭제 사이에 다른 요청이 조율방이나 새 일정을 만들면
     // FK 때문에 실패할 수 있다 (드물어서 막지 않음)
     @Transactional
     fun delete(userId: Long, calendarId: Long) {
@@ -165,7 +165,8 @@ class CalendarService(
     }
 
     private fun deleteWithData(calendarId: Long) {
-        // 일정 수정이 일정 줄을 먼저 잠그므로, 삭제도 첫 삭제 전에 일정 줄을 같은 순서(id 순)로 잠가 데드락을 막는다
+        // 첫 삭제 전에 일정 줄을 id 순으로 잠근다 (캘린더 줄 X 뒤. 일정 수정·숨기기도 캘린더 줄 S → 일정 줄 순서라 데드락이 없다.
+        // 휴지통 이동·복원·자동 정리는 캘린더 줄을 잠그지 않고 일정 줄만 잠가 이 잠금에서 차례를 기다린다)
         // 권한 확인 뒤에 잠가 권한 없는 요청이 남의 일정 줄을 잠그지 못하게 한다
         eventRepository.lockAllInCalendar(calendarId)
         // 공유 줄을 지우기 전에 방을 찾는다 (일반 조회라 잠금 뒤)
@@ -196,6 +197,15 @@ class CalendarService(
     private fun findMySubscribe(userId: Long, calendar: Calendar): Subscribe =
         subscribeRepository.findByUserIdAndCalendarId(userId, requireNotNull(calendar.id))
             ?: throw BusinessException(ErrorCode.FORBIDDEN)
+
+    // 내 화면 설정(표시·그룹)을 바꿀 이용 관계를 잠가 읽는다. 저장 때 모든 칸을 UPDATE해서, 잠그지 않고 읽으면
+    // 동시에 바꾼 다른 칸(알림 켜기·끄기 등)을 옛 값으로 되돌린다. 알림 변경(SubscribeService)과 같은 줄 잠금으로 차례로 처리한다
+    // 트랜잭션의 첫 조회여야 한다 (앞 요청이 커밋한 값을 읽도록). 없으면 캘린더가 없을 때 404, 이용 관계가 없을 때 403 (findMySubscribe와 같음)
+    private fun findMySubscribeForUpdate(userId: Long, calendarId: Long): Subscribe =
+        subscribeRepository.findForUpdate(userId, calendarId) ?: run {
+            findCalendar(calendarId)
+            throw BusinessException(ErrorCode.FORBIDDEN)
+        }
 
     // 캘린더 자체를 바꾸거나 지우는 건 OWNER만 (EDITOR는 일정만 편집)
     private fun checkOwner(subscribe: Subscribe): Subscribe {

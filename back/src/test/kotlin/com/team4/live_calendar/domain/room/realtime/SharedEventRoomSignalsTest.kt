@@ -146,6 +146,9 @@ class SharedEventRoomSignalsTest(
 
     private fun kst(dateTime: String) = OffsetDateTime.parse("${dateTime}:00+09:00")
 
+    // 삭제에 보낼 지금 version (삭제는 version이 필수)
+    private fun versionOf(eventId: Long): Long = em.find(Event::class.java, eventId).version
+
     private fun guestEvent(rrule: String? = null): Long =
         eventService.create(
             requireNotNull(guest.id),
@@ -229,7 +232,7 @@ class SharedEventRoomSignalsTest(
 
         // when·then: 휴지통 (공유 줄은 남고 조회에서만 빠진다)
         events.clear()
-        eventService.delete(requireNotNull(guest.id), eventId)
+        eventService.delete(requireNotNull(guest.id), eventId, versionOf(eventId))
         assertSignals(mapOf(roomA to 1L, roomB to 0L))
 
         // when·then: 복원
@@ -378,7 +381,7 @@ class SharedEventRoomSignalsTest(
         share(roomA, eventId)
         val trashedId = guestEvent()
         share(roomA, trashedId)
-        eventService.delete(requireNotNull(guest.id), trashedId)
+        eventService.delete(requireNotNull(guest.id), trashedId, versionOf(trashedId))
         events.clear()
 
         // when

@@ -1,6 +1,7 @@
 package com.team4.live_calendar.global.exception
 
 import org.slf4j.LoggerFactory
+import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatusCode
 import org.springframework.http.ProblemDetail
@@ -63,6 +64,14 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
         request: WebRequest,
     ): ResponseEntity<Any>? =
         handleExceptionInternal(ex, problemOf(ErrorCode.INVALID_INPUT), headers, ErrorCode.INVALID_INPUT.status, request)
+
+    // MySQL 데드락(1213)·잠금 대기 초과(1205)는 CannotAcquireLockException(이 예외의 하위)으로 온다. 500 대신 409로 다시 시도하게 한다
+    // 다른 버그를 가리지 않도록 ConcurrencyFailureException 전체가 아니라 비관적 잠금 실패만 잡는다
+    @ExceptionHandler(PessimisticLockingFailureException::class)
+    fun handlePessimisticLockingFailure(e: PessimisticLockingFailureException): ResponseEntity<ProblemDetail> {
+        log.warn("Lock conflict ({}): {}", e.javaClass.simpleName, e.message)
+        return toResponse(ErrorCode.CONCURRENT_UPDATE_CONFLICT)
+    }
 
     @ExceptionHandler(Exception::class)
     fun handleUnexpected(e: Exception): ResponseEntity<ProblemDetail> {

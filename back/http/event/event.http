@@ -2,7 +2,7 @@
 # ※ auth.http의 로그인 성공 요청을 먼저 실행하세요. 받은 accessToken을 Authorization 헤더로 보냅니다.
 # ※ 쿼리 파라미터의 시간에 +가 들어가면 공백으로 바뀌므로 UTC(Z)로 보내거나 %2B로 인코딩하세요.
 # ※ 수정은 모든 필드를 다시 보내는 방식이라, 반복 일정을 수정할 때 rrule을 빼면 반복이 해제됩니다. 기존 rrule을 같이 보내세요. timezone은 빼면 기존 값을 쓰지만, 일반·종일 일정을 처음 시간 반복으로 바꿀 때는 꼭 보내야 합니다.
-# ※ 수정 본문의 version은 필수입니다. 바로 앞 조회·수정 응답의 version을 그대로 보내세요 (예시는 0). 수정과 이 일정만·이후 삭제마다 1씩 오르고, 다르면 409 EVENT_VERSION_CONFLICT입니다.
+# ※ 수정 본문의 version은 필수입니다. 바로 앞 조회·수정 응답의 version을 그대로 보내세요 (예시는 0). 수정과 이 일정만·이후 삭제마다 1씩 오르고, 다르면 409 EVENT_VERSION_CONFLICT입니다. 삭제도 같은 version을 쿼리(version=)로 보내야 합니다.
 
 ### 시간 일정 생성 (201)
 POST {{baseUrl}}/api/v1/events
@@ -161,11 +161,13 @@ Content-Type: application/json
 }
 
 ### 반복 일정의 이 일정만 삭제 (204) - 11/18(수) 회차만 삭제 (한국 10시 = UTC 01시)
-DELETE {{baseUrl}}/api/v1/events/1?scope=THIS&occurrenceStart=2026-11-18T01:00:00Z
+# version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
+DELETE {{baseUrl}}/api/v1/events/1?version=0&scope=THIS&occurrenceStart=2026-11-18T01:00:00Z
 Authorization: Bearer {{accessToken}}
 
 ### 반복 일정을 scope 없이 삭제 (400 RECURRENCE_SCOPE_REQUIRED)
-DELETE {{baseUrl}}/api/v1/events/1
+# version 검사가 scope 검사보다 먼저라, 바로 위 이 일정만 삭제로 오른 지금 version을 보내야 400이 나옵니다 (옛 값이면 409)
+DELETE {{baseUrl}}/api/v1/events/1?version=0
 Authorization: Bearer {{accessToken}}
 
 ### 반복 일정의 이 일정과 이후 수정 (200) - 12/28(월) 회차부터 오후 3시로 (회차: 11/16, 11/18, 11/30, 12/2, 12/14, 12/16, 12/28, 12/30)
@@ -212,7 +214,7 @@ Content-Type: application/json
 
 ### 반복 일정의 이 일정과 이후 삭제 (204) - 12/14(월) 회차부터 반복 그만하기. 지난 회차는 그대로 남습니다
 # 위의 이후 수정이 12/28 전에 반복을 끝냈으므로, 그보다 앞인 12/14를 고릅니다 (한국 10시 = UTC 01시)
-DELETE {{baseUrl}}/api/v1/events/1?scope=THIS_AND_FOLLOWING&occurrenceStart=2026-12-14T01:00:00Z
+DELETE {{baseUrl}}/api/v1/events/1?version=0&scope=THIS_AND_FOLLOWING&occurrenceStart=2026-12-14T01:00:00Z
 Authorization: Bearer {{accessToken}}
 
 ### 반복 일정 전체 수정 (200) - 월·수 → 화·목으로 옮김. 시작일도 첫 회차(화요일)로 같이 옮겨야 합니다
@@ -260,5 +262,6 @@ DELETE {{baseUrl}}/api/v1/events/1/hidden
 Authorization: Bearer {{accessToken}}
 
 ### 삭제 (204) - 반복 일정은 scope=ALL이면 지난 회차까지 모두 삭제. 반복 없는 일정은 scope를 무시합니다
-DELETE {{baseUrl}}/api/v1/events/1?scope=ALL
+# version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다. 없으면 400 INVALID_INPUT, 다르면 409 EVENT_VERSION_CONFLICT
+DELETE {{baseUrl}}/api/v1/events/1?version=0&scope=ALL
 Authorization: Bearer {{accessToken}}

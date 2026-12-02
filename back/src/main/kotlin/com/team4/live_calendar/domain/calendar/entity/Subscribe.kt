@@ -95,7 +95,7 @@ class Subscribe protected constructor(
     }
 
     // 내 화면 표시 여부와 내 색 (color가 null이면 원본 색으로 보인다)
-    // 저장 때 모든 칸을 UPDATE하므로, 같은 사람이 그룹 옮기기와 거의 동시에 보내면 한쪽 값이 되돌아갈 수 있다 (드물어서 허용)
+    // 저장 때 모든 칸을 UPDATE한다. 표시·그룹·알림 변경은 모두 이 줄을 잠가 읽어 차례로 처리하므로 서로의 값을 되돌리지 않는다
     fun changeDisplay(isVisible: Boolean, color: String?) {
         this.isVisible = isVisible
         this.color = color

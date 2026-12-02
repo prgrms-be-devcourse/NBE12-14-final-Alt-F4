@@ -48,6 +48,9 @@ class EventRecurrenceFollowingServiceTest(
     @Autowired private val em: EntityManager,
 ) {
 
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
+
     private lateinit var owner: User
     private lateinit var viewer: User
     private lateinit var calendar: Calendar
@@ -138,10 +141,10 @@ class EventRecurrenceFollowingServiceTest(
         eventService.update(userId, event.id, request, RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
 
     private fun deleteFollowing(event: EventResponse, occurrence: OffsetDateTime?, userId: Long = owner.id!!) =
-        eventService.delete(userId, event.id, RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
+        eventService.delete(userId, event.id, versionOf(event.id), RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
 
     private fun deleteThis(event: EventResponse, occurrence: OffsetDateTime) =
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, occurrence)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, occurrence)
 
     // 한국 날짜 [from, to) 조회
     private fun findKst(fromDate: String, toDate: String, userId: Long = owner.id!!) =

@@ -2,7 +2,9 @@ package com.team4.live_calendar.domain.event.repository
 
 import com.team4.live_calendar.domain.event.entity.Event
 import com.team4.live_calendar.domain.event.entity.EventOption
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 
@@ -35,6 +37,12 @@ interface EventOptionRepository : JpaRepository<EventOption, Long> {
     // 이 일정을 숨긴 설정 (이 일정과 이후 수정에서 새 일정으로 복사)
     @Query("select o from EventOption o where o.event.id = :eventId and o.isVisible = false")
     fun findHiddenByEventId(eventId: Long): List<EventOption>
+
+    // "이후" 수정의 복사용: 잠금 조회(for share)라 트랜잭션의 읽기 기준과 상관없이 최신 커밋 값을 읽는다
+    // 수정은 캘린더 줄을 잠그기 전 일반 조회로 읽기 기준이 정해져서, 일반 조회면 기다리는 사이 생기거나 지워진 숨김을 놓친다
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select o from EventOption o where o.event.id = :eventId and o.isVisible = false")
+    fun findHiddenByEventIdForShare(eventId: Long): List<EventOption>
 
     fun deleteAllBySubscribeId(subscribeIds: Long)
 

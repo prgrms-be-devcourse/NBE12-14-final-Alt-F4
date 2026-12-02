@@ -15,6 +15,11 @@ interface EventRepository : JpaRepository<Event, Long> {
     @Query("select e from Event e where e.id = :id and e.deletedAt is null")
     fun findForUpdate(id: Long): Event?
 
+    // 캘린더 줄을 먼저 잠그려고 일정의 캘린더 id만 읽는다 (잠그지 않는 일반 조회. 엔티티가 아니라 1차 캐시에 일정이 남지 않는다)
+    // 일정 id로 캘린더만 잠그는 조인 잠금(for share of 캘린더)은 일정 쪽을 일반 조회로 읽어 read view를 만들어서 쓰지 않는다
+    @Query("select e.calendar.id from Event e where e.id = :id")
+    fun findCalendarIdById(id: Long): Long?
+
     // 휴지통 복원·영구 삭제: 만료 전(deletedAt >= cutoff) 휴지통 일정만 잠가 읽는다
     // is not null은 읽기 쉽게 둔 중복이다 (SQL에서 NULL >= ?는 거짓)
     @Lock(LockModeType.PESSIMISTIC_WRITE)
