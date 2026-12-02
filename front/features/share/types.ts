@@ -23,6 +23,14 @@ export type ShareUpdateRequest = {
 
 // GET /api/v1/shares?keyword=: 공개 공유 목록 (제목·설명에서 찾는다)
 export type ShareSummary = { shareId: string; title: string; content: string | null; imageUrl: string | null };
+export type SharePage = {
+  content: ShareSummary[];
+  totalPages: number;
+  totalElements: number;
+  number: number;
+  first: boolean;
+  last: boolean;
+};
 
 // GET /api/v1/shares/mine: 내가 만든 공유 페이지 목록
 export type MyShare = ShareSummary & {

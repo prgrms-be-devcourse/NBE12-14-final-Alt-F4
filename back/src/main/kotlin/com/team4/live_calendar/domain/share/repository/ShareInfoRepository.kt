@@ -1,6 +1,8 @@
 package com.team4.live_calendar.domain.share.repository
 
 import com.team4.live_calendar.domain.share.entity.ShareInfo
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -53,5 +55,6 @@ interface ShareInfoRepository : JpaRepository<ShareInfo, Long> {
     fun searchPublicShares(
         @Param("keyword") keyword: String?,
         @Param("tag") tag: String?,
-    ): List<ShareInfo>
+        pageable: Pageable,
+    ): Page<ShareInfo>
 }

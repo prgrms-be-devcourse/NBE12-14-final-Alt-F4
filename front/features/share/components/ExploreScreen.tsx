@@ -3,7 +3,7 @@
 import { ImagePlus, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import type { FormEvent } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
 import { useSessionStatus } from "@/features/auth/hooks";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
@@ -20,6 +20,17 @@ export function ExploreScreen() {
   const pathname = usePathname();
   const keyword = (useSearchParams().get("q") ?? "").trim();
   const shares = usePublicShares(keyword);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || !shares.hasNextPage || shares.isFetchingNextPage) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void shares.fetchNextPage();
+    }, { rootMargin: "240px" });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [shares.fetchNextPage, shares.hasNextPage, shares.isFetchingNextPage]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,26 +73,26 @@ export function ExploreScreen() {
             다시 시도
           </Button>
         </div>
-      ) : shares.data.length === 0 ? (
+      ) : (shares.data?.pages.flatMap((page) => page.content).length ?? 0) === 0 ? (
         <div className={cn(cardClass, "py-10 text-center text-sm text-muted")}>찾는 공개 캘린더가 없어요.</div>
       ) : (
         <>
           {keyword && (
             <p className="text-[13px] text-muted">
-              &apos;{keyword}&apos; 검색 결과 {shares.data.length}개
+              &apos;{keyword}&apos; 검색 결과 {shares.data?.pages[0]?.totalElements ?? 0}개
             </p>
           )}
-          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {shares.data.map((share) => (
+          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 min-[1400px]:grid-cols-5">
+            {shares.data?.pages.flatMap((page) => page.content).map((share) => (
               <li key={share.shareId}>
                 <Link
                   href={`/shares/${share.shareId}`}
-                  className="group flex h-full flex-col overflow-hidden rounded-card bg-white text-left shadow-card transition-shadow hover:shadow-raised focus-visible:outline-2 focus-visible:outline-brand"
+                    className="group flex h-full flex-col overflow-hidden rounded-card bg-white text-left shadow-card transition-shadow hover:shadow-raised focus-visible:outline-2 focus-visible:outline-brand"
                 >
                   <span className="relative block aspect-[16/9] w-full overflow-hidden bg-zinc-100">
                     {share.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={share.imageUrl} alt={`${share.title} 대표 이미지`} className="h-full w-full object-cover transition-transform group-hover:scale-[1.02]" />
+                      <img loading="lazy" src={share.imageUrl} alt={`${share.title} 대표 이미지`} className="h-full w-full object-cover transition-transform group-hover:scale-[1.02]" />
                     ) : (
                       <span className="flex h-full items-center justify-center text-zinc-400"><ImagePlus className="h-8 w-8" aria-hidden /></span>
                     )}
@@ -91,6 +102,13 @@ export function ExploreScreen() {
               </li>
             ))}
           </ul>
+          {shares.hasNextPage && (
+            <div ref={loadMoreRef} className="flex justify-center">
+              <Button variant="secondary" onClick={() => void shares.fetchNextPage()} disabled={shares.isFetchingNextPage}>
+                {shares.isFetchingNextPage ? "불러오는 중…" : "더 보기"}
+              </Button>
+            </div>
+          )}
         </>
       )}
     </main>

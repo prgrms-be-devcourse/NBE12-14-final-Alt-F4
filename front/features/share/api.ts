@@ -5,6 +5,7 @@ import type {
   ShareCreateResponse,
   ShareDetail,
   SharePreview,
+  SharePage,
   ShareSummary,
   ShareUpdateRequest,
   SubscribeFromShareRequest,
@@ -34,8 +35,8 @@ export function deleteShare(shareId: string) {
   return api<void>(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: "DELETE" });
 }
 
-export function fetchPublicShares(keyword: string) {
-  return api<ShareSummary[]>("/api/v1/shares", { query: { keyword: keyword || undefined } });
+export function fetchPublicShares(keyword: string, page: number) {
+  return api<SharePage>("/api/v1/shares", { query: { keyword: keyword || undefined, page, size: 12 } });
 }
 
 export function fetchMyShares(keyword: string) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { calendarQueryKeys } from "@/features/calendar/hooks";
 import { eventQueryKeys } from "@/features/event/hooks";
 import { fetchMyShares, fetchPublicShares, fetchShare, fetchSharePreview, subscribeFromShare } from "./api";
@@ -15,7 +15,12 @@ export const shareQueryKeys = {
 };
 
 export function usePublicShares(keyword: string) {
-  return useQuery({ queryKey: shareQueryKeys.list(keyword), queryFn: () => fetchPublicShares(keyword) });
+  return useInfiniteQuery({
+    queryKey: shareQueryKeys.list(keyword),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => fetchPublicShares(keyword, pageParam),
+    getNextPageParam: (lastPage) => lastPage.last ? undefined : lastPage.number + 1,
+  });
 }
 
 export function useMyShares(keyword: string) {
