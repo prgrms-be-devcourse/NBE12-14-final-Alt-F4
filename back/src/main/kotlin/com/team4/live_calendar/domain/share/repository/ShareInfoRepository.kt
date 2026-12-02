@@ -1,7 +1,10 @@
 package com.team4.live_calendar.domain.share.repository
 
 import com.team4.live_calendar.domain.share.entity.ShareInfo
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 
@@ -9,6 +12,38 @@ interface ShareInfoRepository : JpaRepository<ShareInfo, Long> {
 
     // 회원 탈퇴: 내가 만든 공유 페이지
     fun findAllByUserId(userId: Long): List<ShareInfo>
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from ShareInfo s where s.id = :shareId")
+    fun findByIdForUpdate(shareId: Long): ShareInfo?
+
+    // 같은 공유의 캘린더를 동시에 삭제해도 연결을 지우기 전에 공유 페이지에서 차례를 기다린다
+    @Query(
+        value = """
+            select s.id
+            from share_info s
+            join share_calendar_connection c on c.share_id = s.id
+            where c.calendar_id = :calendarId
+            order by s.id
+            for update of s
+        """,
+        nativeQuery = true,
+    )
+    fun lockShareIdsByCalendarId(calendarId: Long): List<Long>
+
+    @Modifying
+    @Query(
+        value = """
+            update share_info s
+            left join share_calendar_connection c on c.share_id = s.id
+            set s.is_public = false, s.updated_at = utc_timestamp(6)
+            where s.id in (:shareIds)
+              and s.is_public = true
+              and c.id is null
+        """,
+        nativeQuery = true,
+    )
+    fun unpublishEmptyShares(shareIds: List<Long>): Int
 
     @Query(
         """

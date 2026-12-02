@@ -286,7 +286,7 @@ class ShareControllerTest(
     @Test
     fun `공유 페이지 소유자는 제목 소개 공개 여부를 수정할 수 있다`() {
         val owner = persist(User.signUp("owner-update@mail.com", "{bcrypt}hash", "소유자"))
-        val share = persist(ShareInfo.create(owner, "이전 제목", null, null, isPublic = false))
+        val share = persistShareWithCalendar(owner, "이전 제목", isPublic = false)
         val shareId = checkNotNull(share.id)
 
         mockMvc.patch("/api/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
@@ -612,33 +612,47 @@ class ShareControllerTest(
     }
 
     @Test
-    fun `마지막 캘린더를 삭제한 공유는 공개 조회에서 제외하고 내 공유에 남긴다`() {
+    fun `마지막 캘린더를 삭제하면 공유가 비공개로 바뀌고 다시 공개하려면 공개 설정을 켜야 한다`() {
         val owner = persist(User.signUp("owner-empty-share@mail.com", "{bcrypt}hash", "공유자"))
         val reader = persist(User.signUp("reader-empty-share@mail.com", "{bcrypt}hash", "조회자"))
-        val calendarId = createOwnedCalendar(owner, "야구")
-        val response = postShare(owner, listOf(calendarId), tagsJson = """["야구"]""")
+        val firstCalendarId = createOwnedCalendar(owner, "야구")
+        val lastCalendarId = createOwnedCalendar(owner, "연습 일정")
+        val response = postShare(owner, listOf(firstCalendarId, lastCalendarId), tagsJson = """["야구"]""")
             .andExpect { status { isCreated() } }
             .andReturn().response
         val shareId = readInternalShareId(response.contentAsString)
         val shareCode = publicIds.share.encode(shareId)
+        val ownerLogin = authentication(
+            UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+        )
+
+        fun deleteCalendar(calendarId: Long) {
+            mockMvc.delete("/api/v1/calendars/{calendarId}", calendarId) {
+                with(ownerLogin)
+            }.andExpect { status { isNoContent() } }
+            em.flush()
+            em.clear()
+        }
+
+        deleteCalendar(firstCalendarId)
 
         getShareList(null, keyword = "동아리", tag = "야구").andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(1) }
             jsonPath("$[0].shareId") { value(shareCode) }
         }
+        getShareDetail(null, shareId).andExpect {
+            status { isOk() }
+            jsonPath("$.calendars.length()") { value(1) }
+            jsonPath("$.calendars[0].calendarId") { value(lastCalendarId) }
+        }
         getTagSuggestions(reader, "야구").andExpect {
             status { isOk() }
             jsonPath("$[0]") { value("야구") }
         }
 
-        mockMvc.delete("/api/v1/calendars/{calendarId}", calendarId) {
-            with(authentication(
-                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
-            ))
-        }.andExpect { status { isNoContent() } }
-        em.flush()
-        em.clear()
+        deleteCalendar(lastCalendarId)
+        assertEquals(false, em.find(ShareInfo::class.java, shareId).isPublic)
 
         getShareList(null).andExpect {
             status { isOk() }
@@ -661,24 +675,45 @@ class ShareControllerTest(
             jsonPath("$[0]") { value("야구") }
         }
         mockMvc.get("/api/v1/shares/mine") {
-            with(authentication(
-                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
-            ))
+            with(ownerLogin)
         }.andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(1) }
             jsonPath("$[0].shareId") { value(shareCode) }
+            jsonPath("$[0].isPublic") { value(false) }
             jsonPath("$[0].calendars.length()") { value(0) }
             jsonPath("$[0].tags[0]") { value("야구") }
         }
 
+        mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
+            with(ownerLogin)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title":"동아리 공지","isPublic":true}"""
+        }.andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("INVALID_INPUT") }
+        }
+
         val replacementCalendarId = createOwnedCalendar(owner, "새 야구 일정")
         mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
-            with(authentication(
-                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
-            ))
+            with(ownerLogin)
             contentType = MediaType.APPLICATION_JSON
-            content = """{"title":"동아리 공지","isPublic":true,"calendarIds":[$replacementCalendarId]}"""
+            content = """{"title":"동아리 공지","isPublic":false,"calendarIds":[$replacementCalendarId]}"""
+        }.andExpect { status { isNoContent() } }
+
+        getShareList(null, keyword = "동아리", tag = "야구").andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(0) }
+        }
+        getShareDetail(null, shareId).andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("SHARE_NOT_FOUND") }
+        }
+
+        mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
+            with(ownerLogin)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title":"동아리 공지","isPublic":true}"""
         }.andExpect { status { isNoContent() } }
 
         getShareList(null, keyword = "동아리", tag = "야구").andExpect {
@@ -848,11 +883,21 @@ class ShareControllerTest(
     fun `공개 공유 항목이 없으면 빈 배열을 반환한다`() {
         val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
         persistShareWithCalendar(reader, "내 비공개 공유", isPublic = false)
-        persist(ShareInfo.create(reader, "캘린더가 없는 공개 공유", null, null, isPublic = true))
+        val emptyShare = persist(ShareInfo.create(reader, "캘린더가 없는 공개 공유", null, null, isPublic = true))
 
         getShareList(reader).andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(0) }
+        }
+        mockMvc.get("/api/v1/shares/mine") {
+            param("keyword", emptyShare.title)
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(reader.id).toString(), null, emptyList()),
+            ))
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(1) }
+            jsonPath("$[0].isPublic") { value(false) }
         }
     }
 

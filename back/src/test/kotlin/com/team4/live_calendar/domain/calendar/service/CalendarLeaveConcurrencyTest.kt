@@ -7,6 +7,9 @@ import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepository
 import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
+import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
+import com.team4.live_calendar.domain.share.repository.ShareInfoRepository
+import com.team4.live_calendar.domain.share.service.ShareService
 import com.team4.live_calendar.domain.user.dto.UserWithdrawRequest
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.domain.user.repository.UserRepository
@@ -34,7 +37,10 @@ import kotlin.test.assertNotNull
 // 테스트 트랜잭션 없이 실제로 커밋한다. 두 요청을 같은 순간에 출발시키고, 타이밍에 따라 겹치므로 여러 판 반복한다
 @SpringBootTest
 class CalendarLeaveConcurrencyTest(
+    @Autowired private val calendarService: CalendarService,
     @Autowired private val subscribeService: SubscribeService,
+    @Autowired private val shareService: ShareService,
+    @Autowired private val shareInfoRepository: ShareInfoRepository,
     @Autowired private val userWithdrawalService: UserWithdrawalService,
     @Autowired private val userRepository: UserRepository,
     @Autowired private val calendarRepository: CalendarRepository,
@@ -50,6 +56,7 @@ class CalendarLeaveConcurrencyTest(
     private val users = mutableListOf<User>()
     private val groups = mutableListOf<CalendarGroup>()
     private val calendars = mutableListOf<Calendar>()
+    private val shareOwners = mutableMapOf<Long, Long>()
 
     @BeforeEach
     fun setUp() {
@@ -61,6 +68,10 @@ class CalendarLeaveConcurrencyTest(
     fun cleanUp() {
         pool.shutdownNow()
         pool.awaitTermination(10, TimeUnit.SECONDS)
+        shareOwners.forEach { (shareId, ownerId) ->
+            runCatching { shareService.delete(ownerId, shareId) }
+                .onFailure { log.warn("테스트 정리: 공유 {} 삭제 실패, 데이터가 남을 수 있다", shareId, it) }
+        }
         calendars.forEach { calendar ->
             runCatching {
                 subscribeRepository.deleteAll(subscribeRepository.findAllByCalendarId(requireNotNull(calendar.id)))
@@ -77,9 +88,8 @@ class CalendarLeaveConcurrencyTest(
         userRepository.save(User.signUp("leave-${UUID.randomUUID()}@mail.com", passwordEncoder.encode(password)!!, "회원"))
             .also { users += it }
 
-    // 주인이 이미 탈퇴해 OWNER 관계가 없는 캘린더에 이용자를 넣는다
-    private fun ownerlessCalendar(vararg members: Pair<User, CalendarRole>): Calendar {
-        val calendar = calendarRepository.save(Calendar.create("주인 없음", null, null)).also { calendars += it }
+    private fun calendarWithMembers(name: String, vararg members: Pair<User, CalendarRole>): Calendar {
+        val calendar = calendarRepository.save(Calendar.create(name, null, null)).also { calendars += it }
         members.forEach { (user, role) ->
             val group = calendarGroupRepository.save(CalendarGroup.create(user, "그룹", 0)).also { groups += it }
             subscribeRepository.save(Subscribe.create(user, group, calendar, role, null))
@@ -106,7 +116,7 @@ class CalendarLeaveConcurrencyTest(
             // given
             val first = newUser()
             val second = newUser()
-            val calendar = ownerlessCalendar(first to CalendarRole.SUBSCRIBER, second to CalendarRole.SUBSCRIBER)
+            val calendar = calendarWithMembers("주인 없음", first to CalendarRole.SUBSCRIBER, second to CalendarRole.SUBSCRIBER)
             val calendarId = requireNotNull(calendar.id)
 
             // when
@@ -127,7 +137,7 @@ class CalendarLeaveConcurrencyTest(
             // given
             val leaver = newUser(PASSWORD)
             val subscriber = newUser()
-            val calendar = ownerlessCalendar(leaver to CalendarRole.EDITOR, subscriber to CalendarRole.SUBSCRIBER)
+            val calendar = calendarWithMembers("주인 없음", leaver to CalendarRole.EDITOR, subscriber to CalendarRole.SUBSCRIBER)
             val calendarId = requireNotNull(calendar.id)
 
             // when
@@ -139,6 +149,36 @@ class CalendarLeaveConcurrencyTest(
             // then
             assertEquals(listOf(null, null), results, "${round}판: 탈퇴와 취소 모두 성공해야 한다")
             assertEquals(false, calendarRepository.existsById(calendarId), "${round}판: 고아 캘린더가 남았다")
+        }
+    }
+
+    @Test
+    fun `공개 공유의 마지막 두 캘린더를 동시에 삭제해도 공유가 비공개로 바뀐다`() {
+        repeat(ROUNDS) { round ->
+            val owner = newUser()
+            val ownerId = requireNotNull(owner.id)
+            val firstCalendar = calendarWithMembers("첫 캘린더", owner to CalendarRole.OWNER)
+            val secondCalendar = calendarWithMembers("둘째 캘린더", owner to CalendarRole.OWNER)
+            val firstCalendarId = requireNotNull(firstCalendar.id)
+            val secondCalendarId = requireNotNull(secondCalendar.id)
+            val shareId = shareService.create(
+                ownerId,
+                ShareCreateRequest(
+                    title = "공개 공유",
+                    calendarIds = listOf(firstCalendarId, secondCalendarId),
+                    isPublic = true,
+                ),
+            )
+            shareOwners[shareId] = ownerId
+
+            val results = runTogether(
+                { calendarService.delete(ownerId, firstCalendarId) },
+                { calendarService.delete(ownerId, secondCalendarId) },
+            )
+
+            assertEquals(listOf(null, null), results, "${round}판: 두 삭제 모두 성공해야 한다")
+            val share = assertNotNull(shareInfoRepository.findByIdOrNull(shareId))
+            assertEquals(false, share.isPublic, "${round}판: 공유가 비공개로 바뀌어야 한다")
         }
     }
 
