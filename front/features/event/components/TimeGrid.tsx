@@ -5,6 +5,7 @@ import { ko } from "date-fns/locale";
 import { useEffectEvent, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 import { MIN_VISIBLE_MINUTES } from "../lib/layoutDay";
+import { useSlideOnChange } from "./useSlideOnChange";
 
 export const HOUR_HEIGHT = 48; // 한 시간 높이(px)
 export const LANE_HEIGHT = 22; // 종일 줄 한 줄 높이(px)
@@ -33,19 +34,6 @@ type Props = {
   // 보이는 날이 바뀌면 날짜 열을 부드럽게 바꾼다: 앞뒤 이동은 그쪽에서 밀려 들어오고, 날 수가 바뀌면(주↔일) 흐렸다 나타난다
   slideOnChange?: boolean;
 };
-
-const SLIDE_PX = 40;
-const SLIDE_OPTIONS: KeyframeAnimationOptions = { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" };
-
-// 옮긴 만큼 반대쪽을 잘라서 원래 열 자리 밖(왼쪽 시각 줄 위)에는 그리지 않는다
-function slideFrames(direction: 1 | -1): Keyframe[] {
-  const clip = direction > 0 ? `inset(0 ${SLIDE_PX}px 0 0)` : `inset(0 0 0 ${SLIDE_PX}px)`;
-  return [
-    { opacity: 0, transform: `translateX(${direction * SLIDE_PX}px)`, clipPath: clip },
-    { opacity: 1, transform: "none", clipPath: "inset(0)" },
-  ];
-}
-const FADE_FRAMES: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }];
 
 // 주·일 시간 격자 뼈대: 날짜 머리, 종일 줄, 0~24시 시간 줄, 지금 선, 처음 스크롤 위치
 // 무엇을 그릴지(일정·공유 일정)와 조회는 쓰는 쪽이 정한다 (메인 달력 TimeGridView, 조율방 달력)
@@ -76,15 +64,8 @@ export function TimeGrid({
   const headerColumns = useRef<HTMLDivElement>(null);
   const allDayColumns = useRef<HTMLDivElement>(null);
   const timeColumns = useRef<HTMLDivElement>(null);
-  const shown = useRef({ first: firstKey, count: dayCount });
-  useLayoutEffect(() => {
-    const before = shown.current;
-    shown.current = { first: firstKey, count: dayCount };
-    if (!slideOnChange || (before.first === firstKey && before.count === dayCount)) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const frames = before.count === dayCount ? slideFrames(firstKey > before.first ? 1 : -1) : FADE_FRAMES;
-    for (const element of [headerColumns.current, allDayColumns.current, timeColumns.current]) element?.animate(frames, SLIDE_OPTIONS);
-  }, [firstKey, dayCount, slideOnChange]);
+  const slideTargets = useMemo(() => [headerColumns, allDayColumns, timeColumns], []);
+  useSlideOnChange(slideOnChange, firstKey, dayCount, slideTargets);
 
   const scrollToStart = useEffectEvent(() => {
     const container = scrollRef.current;
