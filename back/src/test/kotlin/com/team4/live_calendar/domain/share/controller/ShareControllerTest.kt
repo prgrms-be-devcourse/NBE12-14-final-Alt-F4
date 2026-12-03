@@ -638,8 +638,8 @@ class ShareControllerTest(
 
         getShareList(null, keyword = "동아리", tag = "야구").andExpect {
             status { isOk() }
-            jsonPath("$.length()") { value(1) }
-            jsonPath("$[0].shareId") { value(shareCode) }
+            jsonPath("$.content.length()") { value(1) }
+            jsonPath("$.content[0].shareId") { value(shareCode) }
         }
         getShareDetail(null, shareId).andExpect {
             status { isOk() }
@@ -656,11 +656,11 @@ class ShareControllerTest(
 
         getShareList(null).andExpect {
             status { isOk() }
-            jsonPath("$.length()") { value(0) }
+            jsonPath("$.content.length()") { value(0) }
         }
         getShareList(reader, keyword = "동아리", tag = "야구").andExpect {
             status { isOk() }
-            jsonPath("$.length()") { value(0) }
+            jsonPath("$.content.length()") { value(0) }
         }
         getShareDetail(null, shareId).andExpect {
             status { isNotFound() }
@@ -703,7 +703,7 @@ class ShareControllerTest(
 
         getShareList(null, keyword = "동아리", tag = "야구").andExpect {
             status { isOk() }
-            jsonPath("$.length()") { value(0) }
+            jsonPath("$.content.length()") { value(0) }
         }
         getShareDetail(null, shareId).andExpect {
             status { isNotFound() }
@@ -718,8 +718,8 @@ class ShareControllerTest(
 
         getShareList(null, keyword = "동아리", tag = "야구").andExpect {
             status { isOk() }
-            jsonPath("$.length()") { value(1) }
-            jsonPath("$[0].shareId") { value(shareCode) }
+            jsonPath("$.content.length()") { value(1) }
+            jsonPath("$.content[0].shareId") { value(shareCode) }
         }
         getShareDetail(null, shareId).andExpect {
             status { isOk() }
