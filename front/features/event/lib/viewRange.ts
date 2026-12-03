@@ -40,11 +40,24 @@ export function viewTitle(view: CalendarView, date: Date): string {
     case "year":
       return format(date, "yyyy");
     case "agenda":
-      return format(date, "yyyy년 M월 d일부터");
+      return yearMonth(date);
   }
 }
 
-// ‹ › 한 번의 이동. 월·일정 보기는 그달 1일로 맞춘다 (1/31 → 2/28 → 3/28로 밀리지 않게)
+export type VisibleDays = { first: Date; last: Date };
+
+// 일정 보기 제목: 화면에 보이는 첫 줄·끝 줄이 걸친 달 (예: 2027년 1월 – 2028년 4월). 보이는 줄이 없으면 시작 날짜의 달 (구글 캘린더 방식)
+export function agendaTitle(start: Date, visible: VisibleDays | null): string {
+  return visible ? spanTitle(visible.first, visible.last) : yearMonth(start);
+}
+
+// 제목이 바뀌는지 (첫 줄·끝 줄의 달이 같으면 그대로): 스크롤할 때마다 화면 전체를 다시 그리지 않게 한다
+export function sameVisibleMonths(a: VisibleDays | null, b: VisibleDays | null): boolean {
+  if (a === null || b === null) return a === b;
+  return isSameMonth(a.first, b.first) && isSameMonth(a.last, b.last);
+}
+
+// ‹ › 한 번의 이동. 월 보기는 그달 1일로 맞춘다 (1/31 → 2/28 → 3/28로 밀리지 않게). 일정 보기는 일 보기처럼 하루씩
 // 1900-01-01 ~ 2200-12-31 밖으로는 나가지 않는다 (백엔드가 그 밖의 조회를 400으로 막는다)
 export function stepDate(view: CalendarView, date: Date, amount: 1 | -1): Date {
   return clampEventDate(step(view, date, amount));
@@ -53,11 +66,11 @@ export function stepDate(view: CalendarView, date: Date, amount: 1 | -1): Date {
 function step(view: CalendarView, date: Date, amount: 1 | -1): Date {
   switch (view) {
     case "day":
+    case "agenda":
       return addDays(date, amount);
     case "week":
       return addWeeks(date, amount);
     case "month":
-    case "agenda":
       return startOfMonth(addMonths(date, amount));
     case "year":
       return addYears(date, amount);

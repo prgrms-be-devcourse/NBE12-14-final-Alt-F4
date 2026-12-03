@@ -3,14 +3,14 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { startOfDay } from "date-fns";
 import { ChevronDown, Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { CalendarSidebar } from "@/features/calendar/components/CalendarSidebar";
 import { CreateCalendarDialog } from "@/features/calendar/components/CreateCalendarDialog";
 import { GroupNameDialog } from "@/features/calendar/components/GroupNameDialog";
 import { useChangeCalendarDisplay, useGroups } from "@/features/calendar/hooks";
 import { clampEventDate, formatDateParam, parseDateParam } from "@/shared/lib/date";
 import { MenuButton } from "@/shared/ui/MenuButton";
-import { stepDate, toView, weekDays } from "../lib/viewRange";
+import { agendaTitle, sameVisibleMonths, stepDate, toView, weekDays, type VisibleDays } from "../lib/viewRange";
 import { setShortcutsEnabled, useShortcutsEnabled } from "../shortcutsSetting";
 import type { CalendarView } from "../types";
 import { CalendarToolbar } from "./CalendarToolbar";
@@ -35,7 +35,12 @@ export function CalendarScreen() {
   const [dialog, setDialog] = useState<EventDialogState | null>(null);
   const [creating, setCreating] = useState<"calendar" | "group" | null>(null);
   const shortcutsEnabled = useShortcutsEnabled();
-  // 일정 보기가 받은 범위. 제목은 받은 범위를 보인다 (지금 시작 날짜의 범위일 때만. 아니면 받기 전 제목)
+  // 일정 보기에서 화면에 보이는 첫 줄·끝 줄의 날짜. 제목을 그 달 범위로 그린다 (달이 바뀔 때만 새 값으로 바꾼다)
+  const [agendaVisible, setAgendaVisible] = useState<VisibleDays | null>(null);
+  const handleAgendaVisible = useCallback(
+    (visible: VisibleDays | null) => setAgendaVisible((previous) => (sameVisibleMonths(previous, visible) ? previous : visible)),
+    [],
+  );
 
   const groups = useGroups();
   const changeDisplay = useChangeCalendarDisplay();
@@ -113,6 +118,7 @@ export function CalendarScreen() {
           view={view}
           date={date}
           today={today}
+          title={view === "agenda" ? agendaTitle(date, agendaVisible) : undefined}
           shortcutsEnabled={shortcutsEnabled}
           onChange={navigate}
           onToggleShortcuts={() => setShortcutsEnabled(!shortcutsEnabled)}
@@ -146,6 +152,7 @@ export function CalendarScreen() {
             colorByCalendar={colorByCalendar}
             hiddenCalendarIds={hiddenCalendarIds}
             onEventClick={(event) => setDialog({ kind: "detail", event })}
+            onVisibleRange={handleAgendaVisible}
           />
         )}
         </div>

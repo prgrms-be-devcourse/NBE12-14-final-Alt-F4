@@ -19,19 +19,29 @@ type Props = {
 
 const TOGGLE_SHORTCUTS = "TOGGLE_SHORTCUTS";
 
+// ‹ › 이름: 보기마다 한 번에 옮기는 만큼 (일정 목록은 하루씩)
+const STEP_LABELS: Record<CalendarView, [previous: string, next: string]> = {
+  day: ["전일", "다음 날"],
+  week: ["지난주", "다음 주"],
+  month: ["이전 달", "다음 달"],
+  year: ["이전 연도", "다음 연도"],
+  agenda: ["전일", "다음 날"],
+};
+
 // 흰 카드 맨 위 한 줄: 오늘, ‹ ›, 제목, 보기 메뉴 (일·주·월·연도·일정 + 단축키 켜기·끄기)
 // 새 일정은 사이드바의 "＋ 만들기" 메뉴로 옮겼다
 export function CalendarToolbar({ view, date, today, title, shortcutsEnabled, onChange, onToggleShortcuts }: Props) {
   const hint = (key: string) => (shortcutsEnabled ? ` (${key})` : "");
   return (
     <div className="flex h-16 shrink-0 items-center gap-1.5 pl-5 pr-4">
-      <Button variant="secondary" size="sm" className="mr-1 h-9 px-4" title={`오늘${hint("T")}`} onClick={() => onChange(view, today)}>
+      {/* 말풍선에는 단축키를 적지 않는다 (화면 읽기 이름에만 남긴다) */}
+      <Button variant="secondary" size="sm" className="mr-1 h-9 px-4" aria-label={`오늘${hint("T")}`} onClick={() => onChange(view, today)}>
         오늘
       </Button>
-      <IconButton label={`이전 기간${hint("K")}`} onClick={() => onChange(view, stepDate(view, date, -1))}>
+      <IconButton label={`${STEP_LABELS[view][0]}${hint("K")}`} title={STEP_LABELS[view][0]} onClick={() => onChange(view, stepDate(view, date, -1))}>
         <ChevronLeft className="h-5 w-5" aria-hidden />
       </IconButton>
-      <IconButton label={`다음 기간${hint("J")}`} onClick={() => onChange(view, stepDate(view, date, 1))}>
+      <IconButton label={`${STEP_LABELS[view][1]}${hint("J")}`} title={STEP_LABELS[view][1]} onClick={() => onChange(view, stepDate(view, date, 1))}>
         <ChevronRight className="h-5 w-5" aria-hidden />
       </IconButton>
       <h1 className="ml-2 text-[22px] font-semibold tracking-[-0.01em]">{title ?? viewTitle(view, date)}</h1>
