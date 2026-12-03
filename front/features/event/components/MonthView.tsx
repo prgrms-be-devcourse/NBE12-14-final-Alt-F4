@@ -11,9 +11,10 @@ import { Button } from "@/shared/ui/Button";
 import { compareEvents, eventDays, occurrenceKey } from "../lib/eventDays";
 import { hourText } from "../lib/timeText";
 import { monthGrid, WEEKDAYS } from "../lib/monthGrid";
-import { useEventsInRange } from "../hooks";
+import { useEventsInRange, usePrefetchEventRanges } from "../hooks";
 import type { EventItem } from "../types";
 import { DayEventsDialog } from "./DayEventsDialog";
+import { useSlideOnChange } from "./useSlideOnChange";
 
 // 한 칸에 들어가는 줄 수는 칸 높이로 계산한다 (화면이 낮으면 줄이고 높으면 늘린다)
 // 아래 값은 칸·칩의 클래스와 맞춘다: 위 여백 pt-1.5(6) + 날짜 h-[26px] + 아래 여백 pb-1(4) + 아래 테두리(1)
@@ -68,6 +69,12 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
     observer.observe(grid);
     return () => observer.disconnect();
   }, []);
+
+  // 달을 넘기면 날짜 칸(위에서 높이를 재는 gridRef)이 넘긴 쪽에서 밀려 들어온다 (요일 머리는 그대로). 앞뒤 달은 미리 받아 넘기자마자 일정이 보이게 한다
+  const slideTargets = useMemo(() => [gridRef], []);
+  useSlideOnChange(true, from.getTime(), days.length, slideTargets);
+  const neighbors = useMemo(() => [monthGrid(new Date(year, month - 1, 1)), monthGrid(new Date(year, month + 1, 1))], [year, month]);
+  usePrefetchEventRanges(neighbors, events.isSuccess && !events.isPlaceholderData);
 
   // 날짜별 일정을 한 번에 만든다 (칸마다 전체 일정을 다시 거르지 않게)
   // 사이드바에서 끈 캘린더는 화면에서만 뺀다 (다시 켜도 새로 조회하지 않는다)
