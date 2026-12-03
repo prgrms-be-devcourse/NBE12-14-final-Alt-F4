@@ -96,7 +96,7 @@ export function CalendarScreen() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [sidebarOpen]);
 
-  // 사이드바의 "만들기" 버튼과 좁은 화면의 ＋ 버튼이 같이 쓴다
+  // 사이드바의 "만들기" 버튼과 좁은 화면 툴바의 ＋ 버튼이 같이 쓴다
   const createItems: MenuItem[] = [
     { label: "일정", trailing: shortcutsEnabled ? "C" : undefined, onSelect: openCreateEvent },
     { label: "캘린더", onSelect: () => setCreating("calendar") },
@@ -116,7 +116,7 @@ export function CalendarScreen() {
           </span>
         }
         ariaLabel="만들기"
-        // lg 미만에서는 서랍 대신 오른쪽 아래 ＋ 버튼으로 만든다
+        // lg 미만에서는 서랍 대신 툴바 오른쪽 끝의 ＋ 버튼으로 만든다
         className="flex h-12 items-center self-start rounded-2xl bg-white pl-3.5 pr-4 text-sm font-semibold text-foreground shadow-raised outline-none hover:bg-zinc-50 focus-visible:ring-[3px] focus-visible:ring-brand/30 max-lg:hidden"
         items={createItems}
       />
@@ -153,6 +153,7 @@ export function CalendarScreen() {
           onChange={navigate}
           onToggleShortcuts={() => setShortcutsEnabled(!shortcutsEnabled)}
           onOpenSidebar={() => setSidebarOpen(true)}
+          createItems={createItems}
         />
         {view === "month" ? (
           <MonthView
@@ -189,15 +190,6 @@ export function CalendarScreen() {
         )}
         </div>
       </main>
-      {/* 아래 탭 줄(md 미만) 위에 띄운다 */}
-      <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-30 md:bottom-6 md:right-6 lg:hidden">
-        <MenuButton
-          label={<Plus className="h-6 w-6" strokeWidth={2.4} aria-hidden />}
-          ariaLabel="만들기"
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white shadow-pop outline-none hover:bg-brand-hover focus-visible:ring-[3px] focus-visible:ring-brand/30"
-          items={createItems}
-        />
-      </div>
       {/* 목록을 다시 불러오다 실패해도 열린 창은 그대로 둔다 (isSuccess면 창이 사라져 입력이 날아간다) */}
       {dialog && groups.data !== undefined && <EventDialogs state={dialog} calendars={calendars} hiddenCalendarIds={hiddenCalendarIds} onChange={setDialog} />}
       {creating === "calendar" && groups.data && <CreateCalendarDialog groups={groups.data} initialGroupId={null} onClose={() => setCreating(null)} />}
