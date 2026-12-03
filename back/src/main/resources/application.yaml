@@ -55,7 +55,7 @@ app:
     user-alphabet: ${USER_ID_ALPHABET}
     share-alphabet: ${SHARE_ID_ALPHABET}
     min-length: 6
-    # k6 테스트 관련 api 접근권한 제어
-    test-support:
-      enabled: ${K6_TEST_SUPPORT_ENABLED:false}
-      secret: ${K6_TEST_SUPPORT_SECRET:}
+  # k6 테스트 관련 api 접근권한 제어
+  test-support:
+    enabled: ${K6_TEST_SUPPORT_ENABLED:false}
+    secret: ${K6_TEST_SUPPORT_SECRET:}
