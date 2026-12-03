@@ -18,6 +18,7 @@ import { browserTimeZone, formatDateParam, parseDateParam, sameTimeZone } from "
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { Modal } from "@/shared/ui/Modal";
+import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { useSharedEvents } from "../hooks";
 import { dailyStartWallMinute, roomPeriod } from "../period";
 import { layoutSharedDay, memberColor, UNKNOWN_MEMBER_COLOR, type DaySegment, type SharedBlock } from "../sharedLayout";
@@ -29,6 +30,10 @@ import { MySharedEventDialog, ShareManageDialog } from "./ShareManageDialog";
 import { SharePickDialog } from "./SharePickDialog";
 
 type RoomView = "week" | "day";
+const VIEW_OPTIONS = [
+  { value: "week", label: "주" },
+  { value: "day", label: "일" },
+] as const;
 
 // 하루 이상인 공유(종일 포함)는 종일 줄로
 const isLong = (item: SharedEvent) => item.isAllDay || addDays(new Date(item.startAt), 1) <= new Date(item.endAt);
@@ -188,24 +193,10 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
         <IconButton label={view === "week" ? "다음 주" : "다음 날"} size="sm" disabled={!canNext} onClick={() => go(view, stepDate(view, date, 1))}>
           <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
         </IconButton>
-        <h2 className="ml-1 whitespace-nowrap text-lg font-semibold tracking-tight">{viewTitle(view, date)}</h2>
+        {/* 제목 길이가 주·날짜마다 달라도 뒤의 주·일 버튼이 밀리지 않게 가장 긴 제목("2026년 12월 – 2027년 1월") 폭을 잡아 둔다 */}
+        <h2 className="ml-1 min-w-[11.75em] whitespace-nowrap text-lg font-semibold tracking-tight tabular-nums">{viewTitle(view, date)}</h2>
         </div>
-        <div role="group" aria-label="보기" className="flex rounded-full bg-field p-[3px]">
-          {(["week", "day"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={view === item}
-              onClick={() => go(item, date)}
-              className={cn(
-                "h-7 rounded-full px-3.5 text-[12.5px] outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30",
-                view === item ? "bg-white font-semibold shadow-card" : "font-medium text-zinc-600",
-              )}
-            >
-              {item === "week" ? "주" : "일"}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl label="보기" options={VIEW_OPTIONS} value={view} onChange={(item) => go(item, date)} />
         <span className="ml-1 text-[12.5px] text-muted">{zoneText}</span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -268,6 +259,7 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
         initialScrollMinute={Math.max(dailyStartWallMinute(room) - 30, 0)}
         onDayClick={view === "week" ? (day) => go("day", day) : undefined}
         dimDay={dimDay}
+        slideOnChange
         allDayLanes={allDay.lanes}
         allDayHasMore={allDay.hiddenPerDay.some(Boolean)}
         renderAllDayCell={(index) =>
