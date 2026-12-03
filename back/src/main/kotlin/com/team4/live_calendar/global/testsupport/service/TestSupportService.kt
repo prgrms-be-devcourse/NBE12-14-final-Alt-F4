@@ -85,7 +85,7 @@ class TestSupportService(
     private fun deleteRoom(
         roomId: Long,
         deleted: MutableMap<String, Int>,
-        deleteCalendar: Boolean = true,
+        deleteLinkedCalendar: Boolean = true,
     ) {
         val calendarId = jdbcTemplate.query(
             "SELECT calendar_id FROM scheduling_rooms WHERE id = ?",
@@ -114,7 +114,7 @@ class TestSupportService(
             ),
         )
 
-        if (deleteCalendar) {
+        if (deleteLinkedCalendar) {
             calendarId?.let { deleteCalendar(it, deleted) }
         }
     }
