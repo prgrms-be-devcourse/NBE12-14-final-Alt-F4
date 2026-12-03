@@ -98,6 +98,7 @@ export function TimeGridView({ view, days, now, colorByCalendar, hiddenCalendarI
         now={now}
         scrollKey={view}
         onDayClick={onDayClick}
+        slideOnChange
         allDayLanes={allDay.lanes}
         allDayHasMore={allDay.hiddenPerDay.some(Boolean)}
         onAllDayClick={(day) => onCreate({ day, allDay: true })}

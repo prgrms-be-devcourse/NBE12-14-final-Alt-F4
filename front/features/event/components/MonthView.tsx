@@ -2,7 +2,7 @@
 
 import { addDays, format, isSameDay, isSameMonth } from "date-fns";
 import { ko } from "date-fns/locale";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { colorOf, inkOf, tintOf } from "@/features/calendar/color";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
@@ -13,6 +13,7 @@ import { monthGrid, WEEKDAYS } from "../lib/monthGrid";
 import { useEventsInRange } from "../hooks";
 import type { EventItem } from "../types";
 import { DayEventsDialog } from "./DayEventsDialog";
+import { useSlideOnChange } from "./useSlideOnChange";
 
 const MAX_PER_DAY = 3;
 
@@ -42,6 +43,11 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
   const { days, from, to } = useMemo(() => monthGrid(new Date(year, month, 1)), [year, month]);
   const events = useEventsInRange(from, to);
   const [moreDay, setMoreDay] = useState<Date | null>(null);
+
+  // 달을 넘기면 날짜 칸이 넘긴 쪽에서 밀려 들어온다 (요일 머리는 그대로)
+  const grid = useRef<HTMLDivElement>(null);
+  const slideTargets = useMemo(() => [grid], []);
+  useSlideOnChange(true, from.getTime(), days.length, slideTargets);
 
   // 날짜별 일정을 한 번에 만든다 (칸마다 전체 일정을 다시 거르지 않게)
   // 사이드바에서 끈 캘린더는 화면에서만 뺀다 (다시 켜도 새로 조회하지 않는다)
@@ -79,7 +85,7 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
         ))}
       </div>
       {/* 6주를 칸 높이에 맞춰 나눈다 (줄 수가 늘어도 아래 주가 잘리지 않게, 넘치는 칩은 칸 안에서 숨긴다) */}
-      <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 border-t border-line px-2 pb-2">
+      <div ref={grid} className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 border-t border-line px-2 pb-2">
         {days.map((day) => {
           const dayEvents = byDay.get(day.toDateString()) ?? [];
           const inMonth = isSameMonth(day, date);
