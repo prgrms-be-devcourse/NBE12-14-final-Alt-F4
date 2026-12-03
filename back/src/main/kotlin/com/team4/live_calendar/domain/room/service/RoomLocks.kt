@@ -11,13 +11,11 @@ class RoomLocks(
     private val schedulingRoomRepository: SchedulingRoomRepository,
 ) {
 
-    fun lock(roomId: Long) {
-        schedulingRoomRepository.findForUpdate(roomId)
-    }
+    fun lock(roomId: Long): SchedulingRoom? = schedulingRoomRepository.findForUpdate(roomId)
 
     // 잠근 뒤 삭제되지 않은 방만 돌려준다. 잠금 읽기라 먼저 커밋된 삭제를 본다
-    // 이미 불러 둔 방이면 Hibernate가 옛 값을 돌려주므로, 이 방을 읽기 전에 부른다
+    // 삭제 여부는 SQL WHERE에서 검사하므로 미리 읽은 엔티티가 있어도 삭제된 방은 돌려주지 않는다
     fun lockActive(roomId: Long): SchedulingRoom? =
-        schedulingRoomRepository.findForUpdate(roomId)?.takeIf { it.deletedAt == null }
+        schedulingRoomRepository.findActiveForUpdate(roomId)
 
 }

@@ -18,6 +18,10 @@ import com.team4.live_calendar.global.security.CurrentUserId
 import io.swagger.v3.oas.annotations.security.SecurityRequirements
 import jakarta.validation.Valid
 import org.springframework.format.annotation.DateTimeFormat
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Sort
+import org.springframework.data.web.PageableDefault
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -115,14 +119,22 @@ class ShareController(
     fun findPublicShares(
         @RequestParam(required = false) keyword: String?,
         @RequestParam(required = false) tag: String?,
-    ): List<ShareSummaryResponse> =
-        shareService.findPublicShares(keyword = keyword, tag = tag)
+        @PageableDefault(size = 12, sort = ["createdAt", "id"], direction = Sort.Direction.DESC) pageable: Pageable,
+    ): Page<ShareSummaryResponse> =
+        shareService.findPublicShares(keyword = keyword, tag = tag, pageable = pageable)
 
     @GetMapping("/mine")
     fun findMyShares(
         @CurrentUserId userId: Long,
         @RequestParam(required = false) keyword: String?,
     ): List<MyShareResponse> = shareService.findMyShares(userId, keyword)
+
+    @GetMapping("/tags")
+    fun findTagSuggestions(
+        @CurrentUserId userId: Long,
+        @RequestParam(required = false) keyword: String?,
+    ): List<String> =
+        shareService.findTagSuggestions(userId, keyword)
 
     @SecurityRequirements
     @GetMapping("/{shareId}")

@@ -1,6 +1,6 @@
 import { TZDate } from "@date-fns/tz";
 import { addHours, format, isSameDay, parse, startOfHour } from "date-fns";
-import { browserTimeZone, isFixedOffset } from "@/shared/lib/date";
+import { browserTimeZone, inEventDateRange, isFixedOffset } from "@/shared/lib/date";
 import type { EventItem, EventUpdateBody } from "../types";
 import { hasUntil, moveCustomStart, parseRrule, repeatProblem, toRrule, type Repeat, type RuleContext } from "./recurrence";
 
@@ -176,7 +176,7 @@ export function scheduleChanged(values: EventFormValues, initial: EventFormValue
 
 // 반복을 다시 만들지: 반복·시작 날짜·종일·시간대를 하나도 안 바꿨으면 원래 문자열을 그대로 보낸다
 // (서버는 정리한 문자열끼리 비교해 다르면 예외 회차를 지운다)
-function repeatTouched(values: EventFormValues, initial: EventFormValues): boolean {
+export function repeatTouched(values: EventFormValues, initial: EventFormValues): boolean {
   return (
     JSON.stringify(values.repeat) !== JSON.stringify(initial.repeat) ||
     values.startDate !== initial.startDate ||
@@ -195,7 +195,14 @@ export function valuesToBody(
   const title = values.title.trim();
   if (!title) return { error: "제목을 입력해 주세요." };
 
-  const problem = repeatProblem(values.repeat, values.startDate);
+  // 백엔드는 1900~2200년 밖 일정을 400으로 막는다 (날짜 입력 min·max는 직접 입력을 막지 못한다)
+  if ([values.startDate, values.endDate].some((date) => date && !inEventDateRange(date))) {
+    return { error: "1900년부터 2200년까지의 날짜만 쓸 수 있어요." };
+  }
+
+  // 반복을 건드리지 않았으면 원래 규칙을 그대로 보내므로 검사하지 않는다 (범위가 생기기 전 UNTIL 9999년 규칙도 다른 칸을 고칠 수 있게. 서버도 같은 규칙은 연도를 보지 않는다)
+  const touched = repeatTouched(values, initial);
+  const problem = touched ? repeatProblem(values.repeat, values.startDate) : null;
   if (problem) return { error: problem };
   if (values.repeat.kind !== "NONE" && !values.isAllDay && isFixedOffset(values.timezone)) {
     return { error: "반복 일정은 지역 시간대(예: Asia/Seoul)만 쓸 수 있어요." };
@@ -211,7 +218,7 @@ export function valuesToBody(
     location: values.location.trim() || null,
     isAllDay: values.isAllDay,
     timezone: values.timezone,
-    rrule: repeatTouched(values, initial) ? toRrule(values.repeat, ruleContext(values)) : originalRrule,
+    rrule: touched ? toRrule(values.repeat, ruleContext(values)) : originalRrule,
   };
 
   if (values.isAllDay) {

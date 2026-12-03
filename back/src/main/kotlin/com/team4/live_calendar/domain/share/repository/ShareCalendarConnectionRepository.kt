@@ -8,6 +8,8 @@ import org.springframework.data.repository.query.Param
 
 interface ShareCalendarConnectionRepository : JpaRepository<ShareCalendarConnection, Long> {
 
+    fun existsByShareId(shareId: Long): Boolean
+
     @Query(
         """
     select count(distinct c.calendar.id)

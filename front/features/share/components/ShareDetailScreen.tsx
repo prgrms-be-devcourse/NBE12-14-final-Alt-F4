@@ -11,6 +11,7 @@ import { Button, buttonClass } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
 import { Spinner } from "@/shared/ui/Spinner";
 import { useShare } from "../hooks";
+import { ShareCoverImage } from "./ShareCoverImage";
 import { ShareMonthPreview } from "./ShareMonthPreview";
 import { ShareSubscribeSection } from "./ShareSubscribeSection";
 
@@ -51,6 +52,7 @@ export function ShareDetailScreen() {
         <ChevronLeft className="h-4 w-4" aria-hidden />
         둘러보기로
       </Link>
+      {share.data.imageUrl && <ShareCoverImage src={share.data.imageUrl} className="aspect-video max-h-72" />}
       <div className="flex flex-col gap-1.5">
         <h1 className="text-[22px] font-semibold sm:text-[26px]">{share.data.title}</h1>
         {share.data.content && <p className="whitespace-pre-line text-sm leading-[1.55] text-zinc-600">{share.data.content}</p>}

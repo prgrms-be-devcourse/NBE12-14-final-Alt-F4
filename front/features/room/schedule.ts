@@ -5,6 +5,7 @@ import { hasCode } from "@/shared/api/errors";
 import { IDEMPOTENCY_HEADER, useIdempotencyKey } from "@/shared/api/idempotency";
 import { roomApi } from "./api";
 import { roomQueryKeys } from "./hooks";
+import { invalidateRoomShares } from "./invalidate";
 
 export type TimeSlot = { startAt: string; endAt: string };
 type FreeTimes = { windows: TimeSlot[]; freeTimes: TimeSlot[] };
@@ -38,8 +39,11 @@ export function useChangeRoomEvent(roomId: string) {
     }),
     onSuccess: () => {
       idempotency.reset();
-      return Promise.all([roomQueryKeys.events(roomId), roomQueryKeys.freeTimes(roomId), roomQueryKeys.sharedEvents(roomId), eventQueryKeys.all]
-        .map(queryKey => client.invalidateQueries({ queryKey })));
+      // 확정 일정을 다른 방에 공유했을 수 있어 공유 일정·빈 시간은 모든 방을 다시 받는다
+      return Promise.all([
+        ...[roomQueryKeys.events(roomId), eventQueryKeys.all].map(queryKey => client.invalidateQueries({ queryKey })),
+        invalidateRoomShares(client),
+      ]);
     },
     onError: (error) => {
       if (hasCode(error, "EVENT_VERSION_CONFLICT") || hasCode(error, "EVENT_NOT_FOUND"))

@@ -79,8 +79,8 @@ class CalendarDeleteIfUnusedTest(
     }
 
     @Test
-    fun `삭제된 조율방의 공통 캘린더는 이용 관계가 없어도 지우지 않는다`() {
-        // given: 방을 삭제하면 공통 캘린더의 이용 관계가 모두 지워지지만 방이 캘린더를 가리킨다
+    fun `방 삭제 후 공통 캘린더는 정리되고 다시 정리해도 남지 않는다`() {
+        // given: 방 삭제는 공통 캘린더 연결을 해제하고 캘린더도 지운다
         val ownerGroup = CalendarGroup.create(owner, "모임", 0).also { em.persist(it) }
         val room = roomService.create(
             requireNotNull(owner.id),
@@ -101,7 +101,7 @@ class CalendarDeleteIfUnusedTest(
 
         // then
         flushAndClear()
-        assertTrue(calendarRepository.existsById(room.calendarId))
+        assertFalse(calendarRepository.existsById(room.calendarId))
     }
 
 }

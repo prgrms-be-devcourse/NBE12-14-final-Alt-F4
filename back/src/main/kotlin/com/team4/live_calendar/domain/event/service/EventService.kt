@@ -8,6 +8,7 @@ import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.category.entity.EventCategory
 import com.team4.live_calendar.domain.category.repository.CategoryOptionRepository
 import com.team4.live_calendar.domain.category.repository.EventCategoryRepository
+import com.team4.live_calendar.domain.event.EventTimeBounds
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
@@ -24,8 +25,10 @@ import com.team4.live_calendar.domain.event.repository.EventExceptionRepository
 import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.event.repository.ExpiredOccurrence
+import com.team4.live_calendar.domain.notification.entity.EventHistoryActionType
 import com.team4.live_calendar.domain.notification.service.EventHistoryService
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
+import com.team4.live_calendar.domain.room.realtime.SharedEventRoomSignals
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
@@ -52,6 +55,7 @@ class EventService(
     private val categoryOptionRepository: CategoryOptionRepository,
     private val eventExceptionRepository: EventExceptionRepository,
     private val roomSharedEventRepository: RoomSharedEventRepository,
+    private val sharedEventRoomSignals: SharedEventRoomSignals,
     private val eventHistoryService: EventHistoryService,
     // 바뀐 사실만 이벤트로 알리고, 커밋 뒤 SyncSignalListener가 STOMP 신호로 보낸다
     private val eventPublisher: ApplicationEventPublisher,
@@ -96,8 +100,10 @@ class EventService(
     // 내 이용 관계 줄을 잠가 같은 사람의 동시 요청을 차례로 처리한다
     // READ_COMMITTED: 잠금을 얻은 뒤의 조회가 앞 요청이 방금 저장한 줄을 보도록 (MySQL 기본 REPEATABLE READ면 못 봐서 중복 저장)
     // 다른 트랜잭션 안에서 부르지 않는다 (격리 수준이 무시된다)
+    // 캘린더 줄 S → 내 이용 관계 X → 숨김 줄 순서로 잠근다 (캘린더 삭제와 같은 순서, lockCalendarOf)
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun hide(userId: Long, eventId: Long) {
+        lockCalendarOf(eventId)
         val event = findEvent(eventId)
         val subscribe = subscribeRepository.findForUpdate(userId, event.calendar.idOrThrow())
             ?: throw BusinessException(ErrorCode.FORBIDDEN)
@@ -114,8 +120,10 @@ class EventService(
     // 숨긴 일정을 다시 보이게 한다: 내 줄만 지운다 (다른 사람의 숨김은 그대로). 숨긴 적 없어도 그대로
     // 벌크 delete라 잠금이 없어도 결과는 맞지만, 숨김과 같은 차례로 처리되도록 같은 모양으로 둔다
     // 다른 트랜잭션 안에서 부르지 않는다 (격리 수준이 무시된다)
+    // 잠금 순서는 숨기기와 같다 (숨김 줄 DELETE가 캘린더 삭제의 숨김 줄 삭제와 엇갈리지 않게)
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun show(userId: Long, eventId: Long) {
+        lockCalendarOf(eventId)
         val event = findEvent(eventId)
         val subscribe = subscribeRepository.findForUpdate(userId, event.calendar.idOrThrow())
             ?: throw BusinessException(ErrorCode.FORBIDDEN)
@@ -170,6 +178,9 @@ class EventService(
         val toInstant = to.toInstant()
         if (!fromInstant.isBefore(toInstant) || Duration.between(fromInstant, toInstant) > MAX_RANGE) {
             throw BusinessException(ErrorCode.INVALID_DATE_RANGE)
+        }
+        if (!EventTimeBounds.containsView(fromInstant) || !EventTimeBounds.containsView(toInstant)) {
+            throw BusinessException(ErrorCode.INVALID_DATE_RANGE, EventTimeBounds.VIEW_MESSAGE)
         }
         return ViewRange(fromInstant, toInstant, ZoneId.of(validTimezone(viewTimezone)))
     }
@@ -235,7 +246,8 @@ class EventService(
         authorize: (Event) -> Unit,
     ): EventResponse = updateInternal(userId, eventId, request, scope = null, occurrenceStart = null, authorize)
 
-    // authorize는 잠금 조회 다음에 실행된다 (잠금이 트랜잭션의 첫 조회여야 한다)
+    // authorize는 잠금 조회 다음에 실행된다
+    // 캘린더 줄 S → 일정 줄 X 순서로 잠근다 ("이후" 수정의 새 일정·숨김 줄 INSERT가 캘린더 줄 S를 걸어서, 캘린더 삭제와 순서를 맞춘다)
     private fun updateInternal(
         userId: Long,
         eventId: Long,
@@ -244,9 +256,10 @@ class EventService(
         occurrenceStart: OffsetDateTime?,
         authorize: (Event) -> Unit,
     ): EventResponse {
+        lockCalendarOf(eventId)
         val event = findEventForUpdate(eventId)
         authorize(event)
-        checkVersion(event, request)
+        checkVersion(event, requireNotNull(request.version))
         val wasRecurring = event.rrule != null
         // 반복 없는 일정은 scope 없이 아래 기존 흐름. 반복 일정은 범위를 빠짐없이 나눈다 (값이 늘면 컴파일러가 알려준다)
         if (wasRecurring) {
@@ -267,12 +280,18 @@ class EventService(
 
         // 전체 수정에서 회차 일정(시간·규칙·종일·시간대)이 바뀌면 기존 예외는 원래 회차와 맞지 않아 지운다 (종일 일정은 시간대를 보지 않는다)
         val scheduleBefore = event.schedule()
+        // 일정 칸이 그대로라 예외를 남길 때, 시리즈 글자를 따라가던 예외도 새 글자로 바꾸기 위해 옛 값을 잡아 둔다
+        val textBefore = Triple(event.title, event.description, event.location)
         val (startAt, endAt) = toPeriod(request.isAllDay, request.startAt, request.endAt, request.startDate, request.endDate)
         // 시간대를 보내지 않으면 기존 값 유지. 단, 반복 시간 일정이 아니었다면 기존 값이 기본값(UTC)일 수 있어
         // 반복 계산에는 쓰지 않는다 (시간 일정을 처음 반복으로 바꿀 때는 timezone 필요)
         val timezone = givenTimezone(request.timezone)
             ?: event.timezone.takeIf { event.rrule != null && !event.isAllDay }
-        val recurrence = resolveRecurrence(request.rrule, request.isAllDay, startAt, endAt, timezone)
+        // 저장된 규칙을 그대로 보내면 UNTIL 연도 범위는 보지 않는다 (범위가 생기기 전 규칙도 다른 칸을 고칠 수 있게)
+        val recurrence = resolveRecurrence(
+            request.rrule, request.isAllDay, startAt, endAt, timezone,
+            skipUntilBounds = request.rrule != null && request.rrule == event.rrule,
+        )
         // 반복 없던 일정: 바꾸기 전과 후를 합친 기간을 알린다 (반복으로 바뀌면 전체)
         if (!wasRecurring) {
             val period = if (recurrence != null) {
@@ -295,6 +314,8 @@ class EventService(
         event.changeRecurrence(timezone ?: event.timezone, recurrence?.rrule, recurrence?.recurUntil)
         if (wasRecurring && event.schedule() != scheduleBefore) {
             eventExceptionRepository.deleteAllByEventId(eventId)
+        } else if (wasRecurring) {
+            followSeriesText(eventId, textBefore, event)
         }
         event.markChanged()
         val savedEvent = eventRepository.saveAndFlush(event)
@@ -302,27 +323,61 @@ class EventService(
         return EventResponse.from(savedEvent)
     }
 
+    // "모든 일정"에서 글자(제목·설명·장소)만 바꿀 때: 바뀐 칸마다 그 칸이 시리즈의 옛 값과 같은 예외만 새 값으로 바꾼다
+    // ("이 일정만"은 바꾸지 않은 칸도 복사해 두므로, 시간만 옮긴 회차가 옛 글자에 묶이지 않게)
+    private fun followSeriesText(eventId: Long, before: Triple<String, String?, String?>, event: Event) {
+        val (title, description, location) = before
+        val now = Instant.now()
+        // 요청 값이 아니라 저장된 값끼리 비교한다 (제목만 trim해서 저장)
+        if (event.title != title) eventExceptionRepository.updateTitleOfUnchanged(eventId, title, event.title, now)
+        if (event.description != description) eventExceptionRepository.updateDescriptionOfUnchanged(eventId, description, event.description, now)
+        if (event.location != location) eventExceptionRepository.updateLocationOfUnchanged(eventId, location, event.location, now)
+    }
+
     // 반복 일정은 scope가 필요하다. THIS면 그 회차만 휴지통으로, THIS_AND_FOLLOWING이면 그 회차부터 바로 지운다
     // ALL(첫 회차 THIS_AND_FOLLOWING 포함)과 반복 없는 일정은 일정 전체를 휴지통으로 옮긴다 (30일 안에 복원 가능)
+    // version이 지금 일정과 다르면 409 (수정과 같은 규칙, 반복 일정은 범위와 상관없이 시리즈의 version)
     @Transactional
-    fun delete(userId: Long, eventId: Long, scope: RecurrenceScope? = null, occurrenceStart: OffsetDateTime? = null) =
-        deleteInternal(userId, eventId, scope, occurrenceStart) { checkEditable(userId, it.calendar) }
+    fun delete(userId: Long, eventId: Long, version: Long, scope: RecurrenceScope? = null, occurrenceStart: OffsetDateTime? = null) =
+        deleteInternal(userId, eventId, version, scope, occurrenceStart) { checkEditable(userId, it.calendar) }
 
     // 캘린더 역할 대신 다른 권한 규칙을 쓰는 곳이 부른다 (createWithAuthorization과 같음). 반복 없는 일정만
+    // 권한 검사를 지정하는 서버 내부 경로는 version을 받지 않는다
     @Transactional
     fun deleteWithAuthorization(userId: Long, eventId: Long, authorize: (Event) -> Unit) =
-        deleteInternal(userId, eventId, scope = null, occurrenceStart = null, authorize)
+        deleteInternal(userId, eventId, version = null, scope = null, occurrenceStart = null, authorize)
+
+    // 조율방의 복원 없는 취소. 일반 일정의 휴지통 삭제와 별도 진입점으로 둔다.
+    @Transactional
+    fun deletePermanentlyWithAuthorization(userId: Long, eventId: Long, authorize: (Event) -> Unit) {
+        // 즉시 삭제는 숨김·공유 FK INSERT와도 겹친다. 캘린더 X → 일정 X 순서로 정리한다.
+        val calendarId = eventRepository.findCalendarIdById(eventId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+        calendarRepository.findForUpdate(calendarId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+        val event = findEventForUpdate(eventId)
+        authorize(event)
+        val beforeData = eventHistoryService.captureSnapshot(event)
+        eventHistoryService.recordDeleted(event, userId, beforeData)
+        publishEventsChanged(event, changedPeriod(event.startAt, event.endAt, event.isAllDay))
+        deleteWithChildren(event)
+        eventRepository.flush()
+    }
 
     // authorize는 잠금 조회 다음에 실행된다 (잠금이 트랜잭션의 첫 조회여야 한다)
+    // version이 null이면 검사하지 않는다 (deleteWithAuthorization)
+    // 휴지통 이동·회차 삭제는 UPDATE·INSERT(event_exceptions → events FK)만 해서 캘린더 줄 S 잠금이 없다
+    // 캘린더 삭제와 순환이 없으므로 캘린더 잠금을 넣지 않는다 (복원·영구 삭제·자동 정리도 같다)
     private fun deleteInternal(
         userId: Long,
         eventId: Long,
+        version: Long?,
         scope: RecurrenceScope?,
         occurrenceStart: OffsetDateTime?,
         authorize: (Event) -> Unit,
     ) {
         val event = findEventForUpdate(eventId)
         authorize(event)
+        // 알림·방 신호보다 먼저 검사한다 (409면 아무것도 남기지 않는다)
+        if (version != null) checkVersion(event, version)
         // 범위와 상관없이 여기서 한 번만 알린다 (반복 일정은 전체)
         publishEventsChanged(event, if (event.rrule != null) null else changedPeriod(event.startAt, event.endAt, event.isAllDay))
         // 반복 없는 일정은 scope 없이 아래 기존 흐름. 반복 일정은 범위를 빠짐없이 나눈다
@@ -341,7 +396,13 @@ class EventService(
                         event.markChanged()
                         endRecurrenceBefore(event, recurrenceId, truncated)
                         val savedEvent = eventRepository.saveAndFlush(event)
-                        eventHistoryService.recordUpdated(savedEvent, userId, beforeData, recurrenceId)
+                        // 사용자에게는 그 회차부터 지운 것이라 삭제 이력(일정 삭제 알림)으로 남긴다
+                        eventHistoryService.save(
+                            savedEvent, userId, EventHistoryActionType.DELETE,
+                            recurrenceId = recurrenceId,
+                            beforeData = beforeData,
+                            afterData = eventHistoryService.captureSnapshot(savedEvent),
+                        )
                         return
                     }
                 }
@@ -394,6 +455,7 @@ class EventService(
 
     // 회차 복원: 바꿔 둔 내용이 있으면 MODIFIED로, 없으면 예외 줄을 지워 원래 회차로 돌린다. 시리즈 version +1
     private fun restoreOccurrence(userId: Long, eventId: Long, occurrenceStart: OffsetDateTime): EventResponse {
+        checkOccurrenceInBounds(occurrenceStart)
         val event = findEventForUpdate(eventId)
         checkEditableOrNotFound(userId, event.calendar, ErrorCode.EVENT_NOT_FOUND)
         val exception = findTrashedOccurrence(event, occurrenceStart)
@@ -413,6 +475,7 @@ class EventService(
     @Transactional
     fun deletePermanently(userId: Long, eventId: Long, occurrenceStart: OffsetDateTime? = null) {
         if (occurrenceStart != null) {
+            checkOccurrenceInBounds(occurrenceStart)
             val event = findEventForUpdate(eventId)
             checkEditableOrNotFound(userId, event.calendar, ErrorCode.EVENT_NOT_FOUND)
             val exception = findTrashedOccurrence(event, occurrenceStart)
@@ -428,6 +491,18 @@ class EventService(
         checkEditableOrNotFound(userId, event.calendar, ErrorCode.EVENT_NOT_FOUND)
         publishEventsChanged(event, if (event.rrule != null) null else changedPeriod(event.startAt, event.endAt, event.isAllDay))
         deleteWithChildren(event)
+    }
+
+    // 범위(1900~2200년) 밖 회차는 있을 수 없어 DB를 읽기 전에 없는 회차와 같은 404로 답한다 (먼 연도 값이 쿼리에서 500이 되지 않게)
+    // 종일 회차는 날짜로 본다 (UTC 범위는 하루 여유가 있어 2201-01-01 종일 회차도 통과한다). 휴지통은 일정을 읽기 전이라 UTC 범위만 본다
+    private fun checkOccurrenceInBounds(occurrenceStart: OffsetDateTime, isAllDay: Boolean = false) {
+        val instant = occurrenceStart.toInstant()
+        val inBounds = if (isAllDay) {
+            EventTimeBounds.contains(instant.atOffset(ZoneOffset.UTC).toLocalDate())
+        } else {
+            EventTimeBounds.contains(instant)
+        }
+        if (!inBounds) throw BusinessException(ErrorCode.OCCURRENCE_NOT_FOUND)
     }
 
     // 만료 전 휴지통 회차 (시리즈 줄을 잠근 뒤 부른다). 아니면 404
@@ -529,6 +604,7 @@ class EventService(
             event.calendar, userId, request.categoryId, request.title, request.description, request.location,
             request.isAllDay, request.startAt, request.endAt, request.startDate, request.endDate,
             timezone, request.rrule,
+            skipUntilBounds = request.rrule != null && request.rrule == event.rrule,
         )
         val truncated = truncatedRecurrence(event, recurrenceId)
         checkStartsAfter(event, truncated, recurrenceId, newEvent, request.startAt, timezone)
@@ -538,9 +614,8 @@ class EventService(
         val savedNewEvent = eventRepository.saveAndFlush(newEvent)
         copyHiddenAndShares(event, savedNewEvent)
 
-        eventHistoryService.recordUpdated(savedOriginal, userId, beforeData, recurrenceId)
-
-        eventHistoryService.recordCreated(savedNewEvent, userId)
+        // 사용자에게는 일정 하나를 고친 것이라 원래 일정의 수정 이력 하나만 남긴다 (새 일정의 생성 이력·알림은 없다). 제목은 새 제목
+        eventHistoryService.recordUpdated(savedOriginal, userId, beforeData, recurrenceId, eventTitle = savedNewEvent.title)
 
         return EventResponse.from(savedNewEvent)
     }
@@ -571,7 +646,7 @@ class EventService(
     ) {
         // 기준은 앞 반복의 마지막 회차가 끝나는 시각. 단, 고른 회차의 원래 시작보다 늦지는 않게 한다
         // (일정 길이가 회차 간격보다 긴 반복은 앞 회차가 고른 회차 뒤에 끝난다. 고른 회차 시각부터 시작하면 원래 반복과 같은 모양이라 허용)
-        // 마지막 회차를 못 찾으면(반복 시작에서 200년 넘게 뒤의 회차) 수정 전처럼 검사하지 않는다
+        // 자른 규칙은 늘 UNTIL 규칙이라 마지막 회차를 UNTIL에서 거꾸로 찾는다 (못 찾으면 수정 전처럼 검사하지 않는다)
         val originalEnd = truncated.recurUntil?.let { minOf(it, recurrenceId) } ?: return
         val (limit, newStart) = when {
             original.isAllDay && !newEvent.isAllDay -> {
@@ -590,13 +665,15 @@ class EventService(
     }
 
     // 원래 일정을 숨긴 설정과 조율방 공유를 새 일정에도 둔다 (사용자에게는 같은 일정의 시간 변경)
+    // 잠금 조회로 읽는다: 수정의 읽기 기준은 잠금을 기다리기 전에 정해져서, 일반 조회면 그사이 커밋된 숨김·공유를 놓치고
+    // 구독 취소로 지워진 숨김을 복사하다 FK 오류(500)가 난다. 잠금 조회는 최신 커밋 값을 읽는다
     private fun copyHiddenAndShares(from: Event, to: Event) {
         val fromId = requireNotNull(from.id)
         eventOptionRepository.saveAll(
-            eventOptionRepository.findHiddenByEventId(fromId).map { EventOption.create(it.subscribe, to, it.calendar, isVisible = false) },
+            eventOptionRepository.findHiddenByEventIdForShare(fromId).map { EventOption.create(it.subscribe, to, it.calendar, isVisible = false) },
         )
         roomSharedEventRepository.saveAll(
-            roomSharedEventRepository.findAllByEventId(fromId).map { RoomSharedEvent.create(it.member, to, it.displayMode) },
+            roomSharedEventRepository.findAllByEventIdForShare(fromId).map { RoomSharedEvent.create(it.member, to, it.displayMode) },
         )
     }
 
@@ -604,18 +681,22 @@ class EventService(
     private fun deleteOccurrence(userId: Long, event: Event, occurrenceStart: OffsetDateTime?) {
         val (recurrenceId, exception) = findOccurrence(event, occurrenceStart)
         val beforeData = eventHistoryService.captureOccurrenceSnapshot(event, recurrenceId, exception)
+        // 알림 제목은 지운 회차의 제목 (이 일정만 고친 회차면 고친 제목)
+        val title = exception?.title ?: event.title
         event.markChanged()
         val trashed = exception ?: EventException.create(event, recurrenceId, EventExceptionType.DELETED)
         trashed.moveToTrash(userId, Instant.now())
         eventExceptionRepository.saveAndFlush(trashed)
 
-        eventHistoryService.recordOccurrenceDeleted(event, userId, recurrenceId, beforeData)
+        eventHistoryService.recordOccurrenceDeleted(event, userId, recurrenceId, beforeData, eventTitle = title)
     }
 
-    // 이 일정만 수정·삭제할 회차와 그 회차의 예외. 실제 회차가 아니거나 이미 지운 회차면 404
+    // 이 일정만(이 일정과 이후도) 수정·삭제할 회차와 그 회차의 예외. 실제 회차가 아니거나 이미 지운 회차면 404
+    // 범위(1900~2200년) 밖 회차도 404 (휴지통과 같음). 그런 회차를 휴지통에 넣으면 꺼낼 수 없게 되므로 막는다
     private fun findOccurrence(event: Event, occurrenceStart: OffsetDateTime?): Pair<Instant, EventException?> {
         val recurrenceId = occurrenceStart?.toInstant()
             ?: throw BusinessException(ErrorCode.INVALID_INPUT, "이 일정만 수정·삭제하려면 occurrenceStart가 필요합니다.")
+        checkOccurrenceInBounds(occurrenceStart, event.isAllDay)
         if (!RecurrenceExpander.isOccurrence(event, recurrenceId)) {
             throw BusinessException(ErrorCode.OCCURRENCE_NOT_FOUND)
         }
@@ -649,9 +730,10 @@ class EventService(
         endDate: LocalDate?,
         timezone: String?,
         rrule: String?,
+        skipUntilBounds: Boolean = false,
     ): Event {
         val period = toPeriod(isAllDay, startAt, endAt, startDate, endDate)
-        val recurrence = resolveRecurrence(rrule, isAllDay, period.first, period.second, timezone)
+        val recurrence = resolveRecurrence(rrule, isAllDay, period.first, period.second, timezone, skipUntilBounds)
         val event = Event.create(
             calendar = calendar,
             category = findCategoryIn(calendar, categoryId),
@@ -675,9 +757,23 @@ class EventService(
     // 수정·삭제할 일정을 잠가 읽는다 (같은 일정의 동시 요청을 차례로 처리). 휴지통 일정은 없는 것으로 본다
     // 트랜잭션의 첫 조회여야 한다. InnoDB REPEATABLE READ는 첫 일반 조회 때 읽기 기준을 정해서, 그 뒤에 잠그면 앞 요청이 넣은 줄을 못 본다
     // 일반 조회로 이미 읽은 일정은 잠금 조회도 그 옛 값을 그대로 돌려준다 (Hibernate). 그래서 findEvent 뒤에 부르면 안 된다
+    // 예외: 수정(updateInternal)은 lockCalendarOf의 일반 조회(캘린더 id만, 엔티티 아님)가 먼저라 읽기 기준이 잠금 대기 전에 정해진다
+    //   일정 칸은 이 잠금 조회가 최신 값을 읽고 version 검사가 막는다. 복사할 숨김·공유는 잠금 조회로 최신 값을 읽는다 (copyHiddenAndShares)
+    //   나머지 잠금 뒤 일반 조회(authorize의 이용 관계·조율방 참여자, findCategoryIn)는 잠금 전 시점을 본다
+    //   기다리는 사이 빠진 권한은 옛 값대로 판단될 수 있다 (드물어서 허용. 카테고리 삭제는 일정 version을 올려 409로 먼저 막힌다)
     // 읽기 전용 트랜잭션에서 부르면 MySQL 1792 오류. update·delete의 메서드 @Transactional을 유지한다
     private fun findEventForUpdate(eventId: Long): Event =
         eventRepository.findForUpdate(eventId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+
+    // 캘린더 줄을 S로 잠근다. 캘린더 삭제(캘린더 X → 일정 X)와 같은 순서가 되도록 일정 잠금·숨김 줄보다 먼저 부른다
+    // 수정·숨기기·보이기만 부른다. 새 일정·숨김 줄 INSERT가 FK로 캘린더 줄 S를 걸어, 일정 줄을 먼저 잡으면 캘린더 삭제와 순환이 생긴다
+    // 휴지통 이동·복원·영구 삭제·자동 정리는 캘린더 줄을 거는 FK INSERT가 없어 순환이 없으므로 부르지 않는다
+    // (복원·영구 삭제에 넣으면 영구 삭제 뒤 복원이 성공해 회차가 되살아나는 등 결과가 바뀐다)
+    // 일정이 없으면 404. 캘린더가 그사이 지워졌으면 뒤의 일정 조회가 404를 낸다
+    private fun lockCalendarOf(eventId: Long) {
+        val calendarId = eventRepository.findCalendarIdById(eventId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+        calendarRepository.lockForShare(calendarId)
+    }
 
     // 복원·영구 삭제할 휴지통 일정을 잠가 읽는다 (만료 전만). 트랜잭션의 첫 조회여야 한다 (findEventForUpdate와 같은 규칙)
     private fun findTrashedForUpdate(eventId: Long): Event =
@@ -696,9 +792,9 @@ class EventService(
         }
     }
 
-    // 수정 폼을 연 뒤 다른 곳에서 먼저 바꿨으면 409 (반복 일정은 범위와 상관없이 시리즈의 version)
-    private fun checkVersion(event: Event, request: EventUpdateRequest) {
-        if (requireNotNull(request.version) != event.version) {
+    // 수정 폼·상세 창을 연 뒤 다른 곳에서 먼저 바꿨으면 409 (반복 일정은 범위와 상관없이 시리즈의 version)
+    private fun checkVersion(event: Event, version: Long) {
+        if (version != event.version) {
             throw BusinessException(ErrorCode.EVENT_VERSION_CONFLICT)
         }
     }
@@ -742,6 +838,10 @@ class EventService(
             if (endDate.isBefore(startDate)) {
                 throw BusinessException(ErrorCode.INVALID_EVENT_TIME)
             }
+            // 종일은 날짜로 비교한다 (아래 UTC 범위는 하루 여유가 있어 2201-01-01 종일도 통과한다)
+            if (!EventTimeBounds.contains(startDate) || !EventTimeBounds.contains(endDate)) {
+                throw BusinessException(ErrorCode.INVALID_EVENT_TIME, EventTimeBounds.EVENT_MESSAGE)
+            }
             startDate.atStartOfDay(ZoneOffset.UTC).toInstant() to
                 endDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
         } else {
@@ -750,8 +850,12 @@ class EventService(
             }
             startAt.toInstant() to endAt.toInstant()
         }
-        if (period.second.isBefore(period.first)) {
-            throw BusinessException(ErrorCode.INVALID_EVENT_TIME)
+        // 끝은 시작보다 뒤여야 한다 (종일은 끝에 하루를 더해 같은 날짜도 통과). 이미 저장된 길이 0 일정은 그대로 둔다
+        if (!period.second.isAfter(period.first)) {
+            throw BusinessException(ErrorCode.INVALID_EVENT_TIME, "종료 일시는 시작 일시보다 뒤여야 합니다.")
+        }
+        if (!EventTimeBounds.contains(period.first) || !EventTimeBounds.contains(period.second)) {
+            throw BusinessException(ErrorCode.INVALID_EVENT_TIME, EventTimeBounds.EVENT_MESSAGE)
         }
         return period
     }
@@ -767,8 +871,9 @@ class EventService(
         startAt: Instant,
         endAt: Instant,
         timezone: String?,
+        skipUntilBounds: Boolean = false,
     ): RecurrenceRule.Result? =
-        if (rrule.isNullOrBlank()) null else RecurrenceRule.resolve(rrule, isAllDay, startAt, endAt, timezone)
+        if (rrule.isNullOrBlank()) null else RecurrenceRule.resolve(rrule, isAllDay, startAt, endAt, timezone, skipUntilBounds)
 
     private fun validTimezone(timezone: String?): String {
         if (timezone.isNullOrBlank()) return Event.DEFAULT_TIMEZONE
@@ -780,16 +885,19 @@ class EventService(
     }
 
     // 일정이 바뀌었다고 알린다. period가 null이면 전체 기간 (반복 일정)
+    // 이 일정을 공유한 조율방에도 알린다 (방 찾기는 일반 조회라 일정 줄 잠금 뒤여야 한다)
     private fun publishEventsChanged(event: Event, period: Pair<Instant, Instant>?) {
+        val eventId = requireNotNull(event.id)
         eventPublisher.publishEvent(
             CalendarChangedEvent(
                 type = SyncType.EVENTS_CHANGED,
                 calendarId = event.calendar.idOrThrow(),
-                eventId = requireNotNull(event.id),
+                eventId = eventId,
                 from = period?.first,
                 to = period?.second,
             ),
         )
+        sharedEventRoomSignals.eventChanged(eventId)
     }
 
     // 신호에 담을 기간. 종일 일정은 보는 사람 시간대의 날짜로 비교되어(ViewRange) UTC 기간과 하루까지 어긋나므로 앞뒤 하루씩 넓힌다

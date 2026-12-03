@@ -1,12 +1,13 @@
 "use client";
 
-import { CalendarDays, Compass, LogIn, Share2, Users } from "lucide-react";
+import { CalendarDays, Compass, LogIn, Share2, Shield, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ComponentType } from "react";
 import { useMe, useSessionStatus } from "@/features/auth/hooks";
 import { NotificationBell } from "@/features/notification/components/NotificationBell";
 import { useLogout } from "@/features/auth/useLogout";
+import { LogoutErrorDialog } from "@/features/auth/components/LogoutErrorDialog";
 import { restoreSession } from "@/shared/api/session";
 import { cn } from "@/shared/lib/cn";
 import { useCopyMessage } from "@/shared/ui/CopyButton";
@@ -16,7 +17,7 @@ const menus: { href: string; label: string; icon: ComponentType<{ className?: st
   { href: "/calendar", label: "캘린더", icon: CalendarDays },
   { href: "/rooms", label: "조율", icon: Users },
   { href: "/my-shares", label: "공유", icon: Share2 },
-  { href: "/explore", label: "둘러보기", icon: Compass },
+  { href: "/explore", label: "탐색", icon: Compass },
 ];
 
 // 왼쪽 아이콘 줄 (디자인 기준: 앱 이동은 여기, 화면 위쪽은 각 화면의 툴바가 쓴다)
@@ -27,7 +28,7 @@ export function AppRail() {
   const router = useRouter();
   const status = useSessionStatus();
   const me = useMe();
-  const { logout, pending } = useLogout();
+  const { logout, pending, error: logoutError, clearError: clearLogoutError } = useLogout();
 
   useEffect(() => {
     if (status === "unknown") void restoreSession();
@@ -37,6 +38,8 @@ export function AppRail() {
 
   const nickname = me.data?.nickname || "";
   const tag = me.data?.tag || "";
+  const canManage = status === "authenticated" && me.isSuccess && me.data.isAdmin === true;
+  const visibleMenus = canManage ? [...menus, { href: "/admin", label: "관리", icon: Shield }] : menus;
   return (
     <nav aria-label="앱 메뉴" className="flex w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-white py-4">
       <Link
@@ -46,7 +49,7 @@ export function AppRail() {
       >
         <CalendarDays className="h-5 w-5" aria-hidden />
       </Link>
-      {menus.map(({ href, label, icon: Icon }) => {
+      {visibleMenus.map(({ href, label, icon: Icon }) => {
         const active = pathname.startsWith(href);
         return (
           <Link
@@ -107,6 +110,7 @@ export function AppRail() {
           로그인
         </Link>
       ) : null}
+      <LogoutErrorDialog error={logoutError} pending={pending} onRetry={() => void logout()} onClose={clearLogoutError} />
     </nav>
   );
 }

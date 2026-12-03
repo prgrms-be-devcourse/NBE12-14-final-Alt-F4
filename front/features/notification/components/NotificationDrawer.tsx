@@ -2,6 +2,8 @@
 
 import { CheckCheck, X } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
+import { CalendarInvitationInbox, type CalendarInvitationAction } from "@/features/calendar/components/CalendarInvitationInbox";
+import { useCalendarMemberInvitations } from "@/features/calendar/memberInvitationHooks";
 import { ReceivedInvitations } from "@/features/room/components/ReceivedInvitations";
 import { useInvitations } from "@/features/room/hooks";
 import type { RoomInvitation } from "@/features/room/types";
@@ -29,18 +31,21 @@ const notificationLabels: Record<NotificationType, string> = {
 type Props = {
   unreadCount: number;
   onAcceptInvitation: (invitation: RoomInvitation) => void; // 받은 초대의 [수락] (수락 창은 서랍 바깥에 그린다)
+  onCalendarInvitationAction: (action: CalendarInvitationAction) => void;
+  calendarInvitationFeedback: string | null;
   onClose: () => void;
 };
 
-export function NotificationDrawer({ unreadCount, onAcceptInvitation, onClose }: Props) {
+export function NotificationDrawer({ unreadCount, onAcceptInvitation, onCalendarInvitationAction, calendarInvitationFeedback, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
   const titleId = useId();
   const query = useNotifications(true);
-  // 받은 조율방 초대: 서랍을 열 때마다 다시 조회한다 (실시간으로 오지 않는다)
+  // 받은 초대는 실시간으로 오지 않아 서랍을 열 때마다 다시 조회한다
   const invitations = useInvitations({ refetchOnMount: "always" });
-  const invitationCount = invitations.data?.length ?? 0;
-  const noInvitations = invitations.isSuccess && invitationCount === 0;
+  const calendarInvitations = useCalendarMemberInvitations({ refetchOnMount: "always" });
+  const invitationCount = (invitations.data?.length ?? 0) + (calendarInvitations.data?.length ?? 0);
+  const noInvitations = invitations.isSuccess && calendarInvitations.isSuccess && invitationCount === 0;
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
 
@@ -63,6 +68,10 @@ export function NotificationDrawer({ unreadCount, onAcceptInvitation, onClose }:
       }, 0);
     };
   }, []);
+
+  useEffect(() => {
+    if (calendarInvitationFeedback) dialogRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+  }, [calendarInvitationFeedback]);
 
   const items = query.data?.pages.flatMap((page) => page.content) ?? [];
   const actionError = markRead.error ?? markAllRead.error;
@@ -109,11 +118,20 @@ export function NotificationDrawer({ unreadCount, onAcceptInvitation, onClose }:
       {actionError && <p role="alert" className="border-b border-red-200 bg-red-50 px-5 py-2 text-sm text-red-700">{errorMessage(actionError)}</p>}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <p role="status" className={calendarInvitationFeedback ? "border-b border-line px-5 py-3 text-sm text-green-700" : "sr-only"}>
+          {calendarInvitationFeedback}
+        </p>
         <ReceivedInvitations
           invitations={invitations.data}
           isError={invitations.isError}
           onRetry={() => void invitations.refetch()}
           onAccept={onAcceptInvitation}
+        />
+        <CalendarInvitationInbox
+          invitations={calendarInvitations.data}
+          isError={calendarInvitations.isError}
+          onRetry={() => void calendarInvitations.refetch()}
+          onAction={onCalendarInvitationAction}
         />
         {query.isPending ? (
           <div className="flex justify-center py-10"><Spinner /></div>

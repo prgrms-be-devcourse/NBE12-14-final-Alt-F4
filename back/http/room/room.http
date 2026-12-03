@@ -217,9 +217,9 @@ DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/shared-events/{{sharedEventId}}
 Authorization: Bearer {{accessToken}}
 
 ### ===== 겹치지 않는 시간 =====
-# ※ 방에 참여한 계정으로 실행한다. 위 "공유 빼기" 전에 보내면 공유한 일정 시간이 빠지고, 뺀 뒤에는 범위 전체가 빈 시간이다.
+# ※ 방에 참여한 계정으로 실행한다. 위 "공유 빼기" 전에 보내면 공유한 일정 시간이 빠지고, 뺀 뒤에는 이 방의 확정 일정이 있는 시간만 제외된다.
 
-### 겹치지 않는 시간 (200) - { windows: 날짜별 조율 범위, freeTimes: 공유 일정을 뺀 구간 }, UTC. 서울 11/24 00:00 ~ 12/1 00:00 주간
+### 겹치지 않는 시간 (200) - { windows: 날짜별 조율 범위, freeTimes: 공유 일정·이 방의 확정 일정을 뺀 구간 }, UTC. 서울 11/24 00:00 ~ 12/1 00:00 주간
 GET {{baseUrl}}/api/v1/rooms/{{roomId}}/free-times?from=2026-11-23T15:00:00Z&to=2026-11-30T15:00:00Z
 Authorization: Bearer {{accessToken}}
 

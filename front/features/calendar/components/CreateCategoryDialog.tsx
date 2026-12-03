@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { errorMessage, fieldError } from "@/shared/api/errors";
+import { fieldError, saveErrorMessage } from "@/shared/api/errors";
 import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
@@ -46,7 +46,7 @@ export function CreateCategoryDialog({ calendarId, calendarName, onCreated, onCl
   }
 
   const nameServerError = fieldError(mutation.error, "name");
-  const commonError = mutation.isError && !nameServerError ? errorMessage(mutation.error) : null;
+  const commonError = mutation.isError && !nameServerError ? saveErrorMessage(mutation.error) : null;
 
   return (
     <Modal title="새 카테고리" onClose={onClose} busy={mutation.isPending} width="sm">

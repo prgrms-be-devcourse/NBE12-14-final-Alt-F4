@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.room.service
 
+import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.event.service.EventOccurrenceReader
@@ -29,6 +30,7 @@ import java.time.ZoneId
 class RoomSharedEventService(
     private val roomSharedEventRepository: RoomSharedEventRepository,
     private val eventRepository: EventRepository,
+    private val calendarRepository: CalendarRepository,
     private val subscribeRepository: SubscribeRepository,
     private val roomAccess: RoomAccess,
     private val eventOccurrenceReader: EventOccurrenceReader,
@@ -40,15 +42,18 @@ class RoomSharedEventService(
     @Transactional
     // roomId는 방 코드(Sqids)
     fun share(userId: Long, roomId: String, request: SharedEventCreateRequest): List<MySharedEventResponse> {
-        val member = roomAccess.currentMember(roomId, userId)
+        val member = roomAccess.currentMemberForUpdate(roomId, userId)
         val eventIds = request.eventIds.distinct()
-        // 휴지통 일정은 없는 일정처럼 404
-        val events = eventRepository.findAllById(eventIds).filter { it.deletedAt == null }
+        // 원본 캘린더·일정이 공유 저장 중에 영구 삭제되지 않게 순서대로 잠근다.
+        eventRepository.findCalendarIdsByIds(eventIds).sorted().forEach { calendarId ->
+            calendarRepository.lockForShare(calendarId) ?: throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
+        }
+        val events = eventRepository.findActiveForShare(eventIds)
         if (events.size != eventIds.size) throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
 
         // 내가 이용하는 캘린더(역할 무관: OWNER·EDITOR·VIEWER·SUBSCRIBER)의 일정만. 볼 수 없는 일정은 없는 일정처럼 404
         val myCalendarIds = subscribeRepository.findAllByUserId(userId).map { it.calendar.id }.toSet()
-        val roomCalendarId = member.room.calendar.id
+        val roomCalendarId = member.room.calendarId()
         events.forEach { event ->
             if (event.calendar.id == roomCalendarId) throw BusinessException(ErrorCode.EVENT_NOT_SHAREABLE)
             if (event.calendar.id !in myCalendarIds) throw BusinessException(ErrorCode.EVENT_NOT_FOUND)
@@ -65,7 +70,7 @@ class RoomSharedEventService(
 
     @Transactional
     fun unshare(userId: Long, roomId: String, sharedEventId: Long) {
-        val member = roomAccess.currentMember(roomId, userId)
+        val member = roomAccess.currentMemberForUpdate(roomId, userId)
         roomSharedEventRepository.delete(findMine(member, sharedEventId))
         roomSignals.publish(member.room, RoomSignalType.SHARED_EVENTS_CHANGED)
     }
@@ -85,7 +90,7 @@ class RoomSharedEventService(
         sharedEventId: Long,
         request: SharedEventDisplayModeRequest
     ): MySharedEventResponse {
-        val member = roomAccess.currentMember(roomId, userId)
+        val member = roomAccess.currentMemberForUpdate(roomId, userId)
         val shared = findMine(member, sharedEventId)
         shared.changeDisplayMode(request.displayMode)
         roomSignals.publish(member.room, RoomSignalType.SHARED_EVENTS_CHANGED)

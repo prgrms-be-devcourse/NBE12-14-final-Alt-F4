@@ -38,6 +38,9 @@ class EventServiceTest(
     @Autowired private val jsonMapper: JsonMapper,
 ) {
 
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
+
     private lateinit var owner: User
     private lateinit var viewer: User
     private lateinit var stranger: User
@@ -395,7 +398,7 @@ class EventServiceTest(
         em.flush()
 
         // when
-        eventService.delete(owner.id!!, created.id)
+        eventService.delete(owner.id!!, created.id, versionOf(created.id))
         em.flush()
         em.clear()
 
@@ -412,7 +415,7 @@ class EventServiceTest(
         val created = eventService.create(owner.id!!, createRequest())
 
         // when, then
-        assertErrorCode(ErrorCode.FORBIDDEN) { eventService.delete(viewer.id!!, created.id) }
+        assertErrorCode(ErrorCode.FORBIDDEN) { eventService.delete(viewer.id!!, created.id, versionOf(created.id)) }
         assertTrue(eventRepository.existsById(created.id))
     }
 

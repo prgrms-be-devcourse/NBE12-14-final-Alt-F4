@@ -7,6 +7,7 @@ import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.RecurrenceScope
+import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.event.service.EventService
 import com.team4.live_calendar.domain.user.entity.User
 import jakarta.persistence.EntityManager
@@ -30,8 +31,12 @@ import java.time.OffsetDateTime
 class EventTrashControllerTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val eventService: EventService,
+    @Autowired private val eventRepository: EventRepository,
     @Autowired private val em: EntityManager,
 ) {
+
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
 
     private lateinit var owner: User
     private lateinit var viewer: User
@@ -65,7 +70,7 @@ class EventTrashControllerTest(
                 endAt = OffsetDateTime.parse("2026-11-18T15:00:00+09:00"),
             ),
         )
-        eventService.delete(owner.id!!, created.id)
+        eventService.delete(owner.id!!, created.id, versionOf(created.id))
         return created
     }
 
@@ -165,7 +170,7 @@ class EventTrashControllerTest(
             ),
         )
         eventService.delete(
-            owner.id!!, created.id, RecurrenceScope.THIS,
+            owner.id!!, created.id, versionOf(created.id), RecurrenceScope.THIS,
             OffsetDateTime.parse("2026-11-23T08:00:00+09:00"),
         )
 
@@ -202,7 +207,7 @@ class EventTrashControllerTest(
         }
         // 다시 지우고 영구 삭제
         eventService.delete(
-            owner.id!!, created.id, RecurrenceScope.THIS,
+            owner.id!!, created.id, versionOf(created.id), RecurrenceScope.THIS,
             OffsetDateTime.parse("2026-11-23T08:00:00+09:00"),
         )
         mockMvc.delete("/api/v1/events/${created.id}/permanent") {
@@ -212,6 +217,38 @@ class EventTrashControllerTest(
         mockMvc.get("/api/v1/calendars/${calendar.id}/trash") { with(loginAs(owner)) }.andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(0) }
+        }
+    }
+
+    @Test
+    fun `범위 밖 occurrenceStart로 회차를 복원·영구 삭제하면 404 OCCURRENCE_NOT_FOUND다`() {
+        // given
+        val created = eventService.create(
+            owner.id!!,
+            EventCreateRequest(
+                calendarId = calendar.id!!, categoryId = null, title = "주간 회의", description = null, location = null,
+                startAt = OffsetDateTime.parse("2026-11-16T08:00:00+09:00"),
+                endAt = OffsetDateTime.parse("2026-11-16T09:00:00+09:00"),
+                timezone = "Asia/Seoul", rrule = "FREQ=WEEKLY;BYDAY=MO",
+            ),
+        )
+
+        listOf("9999-12-27T08:00:00+09:00", "+10000-01-03T08:00:00+09:00", "1800-01-06T08:00:00+09:00").forEach { start ->
+            // when & then
+            mockMvc.post("/api/v1/events/${created.id}/restore") {
+                with(loginAs(owner))
+                param("occurrenceStart", start)
+            }.andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("OCCURRENCE_NOT_FOUND") }
+            }
+            mockMvc.delete("/api/v1/events/${created.id}/permanent") {
+                with(loginAs(owner))
+                param("occurrenceStart", start)
+            }.andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("OCCURRENCE_NOT_FOUND") }
+            }
         }
     }
 

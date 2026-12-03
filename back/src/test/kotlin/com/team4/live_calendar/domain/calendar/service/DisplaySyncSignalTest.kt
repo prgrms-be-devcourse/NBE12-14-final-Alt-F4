@@ -4,6 +4,7 @@ import com.team4.live_calendar.domain.calendar.dto.CalendarCreateRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarDisplayRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarGroupMoveRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarGroupRequest
+import com.team4.live_calendar.domain.calendar.dto.SubscribeBatchRequest
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -12,6 +13,8 @@ import com.team4.live_calendar.domain.category.entity.EventCategory
 import com.team4.live_calendar.domain.category.service.CategoryService
 import com.team4.live_calendar.domain.event.entity.Event
 import com.team4.live_calendar.domain.event.service.EventService
+import com.team4.live_calendar.domain.share.entity.ShareCalendarConnection
+import com.team4.live_calendar.domain.share.entity.ShareInfo
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.websocket.CalendarChangedEvent
@@ -155,6 +158,33 @@ class DisplaySyncSignalTest(
 
         // then
         assertEquals(emptyList(), displaySignals())
+    }
+
+    @Test
+    fun `기존 그룹과 새 그룹에서 공유 구독을 완료할 때마다 본인 표시 신호를 한 번 발행한다`() {
+        val share = persist(ShareInfo.create(stranger, "공개 캘린더 묶음", null, null, isPublic = true))
+        val groups = listOf(emptyGroup.name, "새 구독 그룹")
+
+        groups.forEachIndexed { index, groupName ->
+            val sharedCalendar = persist(Calendar.create("공개 캘린더", null, null))
+            persist(ShareCalendarConnection.create(share, sharedCalendar, index + 1))
+            events.clear()
+
+            subscribeService.subscribeBatchFromShare(
+                me.id!!,
+                share.id!!,
+                SubscribeBatchRequest(groupName, listOf(sharedCalendar.id!!)),
+            )
+
+            assertEquals(listOf(me.id!!), displaySignals())
+        }
+    }
+
+    @Test
+    fun `구독을 해지하면 본인 표시 신호를 한 번 발행한다`() {
+        subscribeService.cancel(me.id!!, calendar.id!!)
+
+        assertEquals(listOf(me.id!!), displaySignals())
     }
 
     private fun displaySignals(): List<Long> =

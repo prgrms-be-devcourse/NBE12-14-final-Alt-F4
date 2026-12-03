@@ -40,7 +40,7 @@ data class RoomDetailResponse(
                 dailyStartTime = room.dailyStartTime,
                 dailyEndTime = room.dailyEndTime,
                 timezone = room.timezone,
-                calendarId = requireNotNull(room.calendar.id),
+                calendarId = room.calendarId(),
                 ownerTag = publicIds.user.encode(requireNotNull(room.owner.id)),
                 isOwner = room.isOwner(userId),
                 members = members.map { RoomMemberResponse.from(it, room, publicIds) },

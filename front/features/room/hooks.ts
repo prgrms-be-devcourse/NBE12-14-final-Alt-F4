@@ -26,6 +26,7 @@ import {
   shareEvents,
   unshareEvent,
 } from "./api";
+import { invalidateRoomShares } from "./invalidate";
 import { splitRange } from "./period";
 import type { PendingMessage, RoomCreateRequest, RoomMessage, RoomSignal, SharedEventDisplayMode } from "./types";
 
@@ -104,6 +105,8 @@ function useInvalidateAfterJoin() {
       queryClient.invalidateQueries({ queryKey: roomQueryKeys.invitations }),
       queryClient.invalidateQueries({ queryKey: roomQueryKeys.list }),
       queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups }),
+      // 다시 참여하면 이 방 확정 일정을 다른 방에 공유해 둔 것이 다시 보인다
+      invalidateRoomShares(queryClient),
     ]);
   };
 }
@@ -343,7 +346,7 @@ export function useRoomChannel(roomId: string | undefined, onDeleted: () => void
           invalidate(roomQueryKeys.sharedEvents(roomId), roomQueryKeys.freeTimes(roomId));
           break;
         case "ROOM_EVENTS_CHANGED":
-          invalidate(roomQueryKeys.events(roomId));
+          invalidate(roomQueryKeys.events(roomId), roomQueryKeys.freeTimes(roomId));
           break;
         case "MEMBERS_CHANGED":
           invalidate(roomQueryKeys.detail(roomId), roomQueryKeys.sharedEvents(roomId), roomQueryKeys.freeTimes(roomId));

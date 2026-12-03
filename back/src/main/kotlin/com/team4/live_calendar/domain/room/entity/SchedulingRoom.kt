@@ -37,9 +37,9 @@ class SchedulingRoom protected constructor(
     var owner: User = owner
         protected set
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "calendar_id", nullable = false)
-    var calendar: Calendar = calendar
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "calendar_id")
+    var calendar: Calendar? = calendar
         protected set
 
     @Column(name = "name", nullable = false, length = 100)
@@ -77,7 +77,7 @@ class SchedulingRoom protected constructor(
     lateinit var updatedAt: Instant
         protected set
 
-    // 비어 있으면 사용 중인 방. 삭제는 이 값만 채운다 (소프트 삭제)
+    // 비어 있으면 사용 중인 방. 삭제 후에도 방·채팅 기록은 보관한다.
     @Column(name = "deleted_at")
     var deletedAt: Instant? = null
         protected set
@@ -86,6 +86,15 @@ class SchedulingRoom protected constructor(
     fun delete(now: Instant) {
         if (deletedAt == null) deletedAt = now
     }
+
+    // 삭제된 방·채팅은 보관하고 캘린더 연결만 끊는다. 사용 중인 방은 항상 캘린더를 가진다.
+    fun detachCalendar() {
+        check(deletedAt != null)
+        calendar = null
+    }
+
+    fun requireCalendar(): Calendar = checkNotNull(calendar) { "Active room must have a calendar" }
+    fun calendarId(): Long = checkNotNull(requireCalendar().id)
 
     // owner는 LAZY 프록시지만 id만 읽으면 DB를 다시 조회하지 않는다
     fun isOwner(userId: Long): Boolean = owner.id == userId
@@ -111,17 +120,47 @@ class SchedulingRoom protected constructor(
     // [from, to)와 겹치는 날짜별 조율 시간 범위를 [from, to) 안으로 잘라서 돌려준다
     // 전날 범위가 자정을 넘어 from 뒤까지 이어질 수 있어서 하루 앞 날짜부터 본다
     fun windowsIn(from: Instant, to: Instant): List<Pair<Instant, Instant>> {
+        if (from >= to) return emptyList()
+        // 24시간 방은 날짜 수에 관계없이 하나의 연속 범위다.
+        if (dailyStartTime == dailyEndTime) {
+            val start = maxOf(from, windowOn(startDate).first)
+            val end = minOf(to, endDate?.let { windowOn(it).second } ?: to)
+            return if (start < end) listOf(start to end) else emptyList()
+        }
         val zone = ZoneId.of(timezone)
         val first = maxOf(startDate, from.atZone(zone).toLocalDate().minusDays(1))
         // 끝 없는 방은 조회 구간의 마지막 날짜까지
         val toDate = to.atZone(zone).toLocalDate()
         val last = endDate?.let { minOf(it, toDate) } ?: toDate
-        return generateSequence(first) { it.plusDays(1) }
+        val windows = generateSequence(first) { it.plusDays(1) }
             .takeWhile { !it.isAfter(last) }
             .map { windowOn(it) }
-            .filter { (start, end) -> start < to && end > from }
+            .filter { (start, end) -> start < end && start < to && end > from }
             .map { (start, end) -> maxOf(start, from) to minOf(end, to) }
             .toList()
+        return mergeWindows(windows)
+    }
+
+    // 확정·수정도 조회와 같은 연속 범위로 검사한다. 긴 잘못된 입력 때문에 날짜 전체를 순회하지 않는다.
+    fun containsInterval(start: Instant, end: Instant): Boolean {
+        if (start >= end) return false
+        if (dailyStartTime == dailyEndTime) return windowsIn(start, end).any { it.first == start && it.second == end }
+        val date = start.atZone(ZoneId.of(timezone)).toLocalDate()
+        val windows = listOf(date.minusDays(1), date)
+            .filter { it >= startDate && (endDate == null || it <= endDate) }
+            .map(::windowOn)
+        return mergeWindows(windows).any { (from, to) -> start >= from && end <= to }
+    }
+
+    private fun mergeWindows(windows: List<Pair<Instant, Instant>>): List<Pair<Instant, Instant>> {
+        val merged = mutableListOf<Pair<Instant, Instant>>()
+        windows.filter { it.first < it.second }.sortedBy { it.first }.forEach { window ->
+            val last = merged.lastOrNull()
+            if (last != null && window.first <= last.second) {
+                merged[merged.lastIndex] = last.first to maxOf(last.second, window.second)
+            } else merged.add(window)
+        }
+        return merged
     }
 
     companion object {
