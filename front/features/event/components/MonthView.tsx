@@ -2,7 +2,7 @@
 
 import { addDays, format, isSameDay, isSameMonth } from "date-fns";
 import { ko } from "date-fns/locale";
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type TouchEvent, type WheelEvent } from "react";
 import { flushSync } from "react-dom";
 import { colorOf, inkOf, tintOf } from "@/features/calendar/color";
 import { errorMessage } from "@/shared/api/errors";
@@ -26,6 +26,14 @@ const LINE_HEIGHT = 25;
 // 재기 전의 기본값 (4개까지는 모두, 넘치면 칩 3개 + "+N개 더")
 const DEFAULT_LINES = 4;
 
+// 휠로 달 넘기기 (구글 캘린더처럼): 휠 한 칸(세로 이동의 첫 이벤트)에 바로 한 달 넘긴다
+// 넘긴 뒤에는 휠이 WHEEL_GAP_MS 동안 멈출 때까지(손을 뗄 때까지) 더 넘기지 않는다 (트랙패드는 한 번 쓸어도 관성으로 이벤트가 계속 온다)
+// 넘긴 직후 WHEEL_MIN_LOCK_MS는 무조건 쉰다: 달을 다시 그리는 동안 이벤트가 늦게 와서 손을 뗀 것처럼 보이는 것을 막는다
+const WHEEL_GAP_MS = 150;
+const WHEEL_MIN_LOCK_MS = 250;
+// 터치로 옆으로 쓸어 달 넘기기 (모바일): 손을 뗐을 때 옆으로 SWIPE_MIN_PX 넘게, 위아래보다 더 많이 움직였으면 넘긴다
+const SWIPE_MIN_PX = 50;
+
 function linesThatFit(cellHeight: number): number {
   return Math.max(1, Math.floor((cellHeight - CELL_CHROME) / LINE_HEIGHT));
 }
@@ -37,6 +45,7 @@ type Props = {
   hiddenCalendarIds: ReadonlySet<number>;
   onDayClick: (day: Date) => void;
   onEventClick: (event: EventItem) => void;
+  onStep: (direction: -1 | 1) => void; // 휠·옆으로 쓸기로 이전 달·다음 달
 };
 
 // 일요일 빨강, 토요일 파랑
@@ -47,7 +56,7 @@ function weekdayColor(day: Date): string | null {
 }
 
 // 월간 보기: 6주 격자에 일정을 보여 준다 (여러 날 일정은 이어진 막대 하나. 칸에 들어가는 만큼, 넘치면 그날 마지막 줄을 +N개로 → 그날 목록 창)
-export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onDayClick, onEventClick }: Props) {
+export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onDayClick, onEventClick, onStep }: Props) {
   // 같은 달이면 격자를 다시 만들지 않는다 (아래 날짜별 일정 계산이 매번 다시 돌지 않게)
   const year = date.getFullYear();
   const month = date.getMonth();
@@ -58,6 +67,43 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
   const [lines, setLines] = useState(DEFAULT_LINES);
   // 일정에 마우스를 올리면 뜨는 말풍선 (날짜 칸이 넘친 일정을 잘라내서 화면 기준으로 띄운다)
   const { tooltip, bubble } = useFloatingTooltip();
+  const wheel = useRef({ locked: false, last: 0, lockedAt: 0 });
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+
+  function handleWheel(event: WheelEvent<HTMLDivElement>) {
+    // 확대(Ctrl·트랙패드 집기)·가로 이동·안쪽 창("+N개 더" 목록) 위의 휠은 그대로 둔다
+    if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    if (event.target instanceof Element && event.target.closest("dialog")) return;
+    const state = wheel.current;
+    const gap = event.timeStamp - state.last;
+    state.last = event.timeStamp;
+    if (state.locked) {
+      if (gap < WHEEL_GAP_MS || event.timeStamp - state.lockedAt < WHEEL_MIN_LOCK_MS) return;
+      state.locked = false;
+    }
+    if (event.deltaY === 0) return;
+    onStep(event.deltaY > 0 ? 1 : -1);
+    state.locked = true;
+    state.lockedAt = event.timeStamp;
+  }
+
+  // 손가락 하나로 시작한 터치만 잰다 (두 손가락 확대·안쪽 창 위의 터치는 그대로 둔다)
+  function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
+    const inDialog = event.target instanceof Element && event.target.closest("dialog");
+    const touch = event.touches[0];
+    swipeStart.current = event.touches.length === 1 && !inDialog ? { x: touch.clientX, y: touch.clientY } : null;
+  }
+
+  function handleTouchEnd(event: TouchEvent<HTMLDivElement>) {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!start) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) <= Math.abs(dy)) return;
+    onStep(dx < 0 ? 1 : -1); // 왼쪽으로 쓸면 다음 달
+  }
 
   // 6주 칸은 높이가 모두 같아서 첫 주(= 칸 높이)만 잰다. ResizeObserver 콜백은 화면에 그리기 전에 불리지만,
   // 그 안의 setState는 보통 그린 뒤에 반영되므로 flushSync로 바로 반영한다 (기본값 화면이 한 번 보이는 깜빡임 방지)
@@ -95,7 +141,13 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
   }, [events.data, hiddenCalendarIds, from, to, days]);
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div
+      onWheel={handleWheel}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={() => (swipeStart.current = null)}
+      className="relative flex min-h-0 flex-1 flex-col"
+    >
       {/* 불러오는 동안 위쪽에 가는 진행 막대 (이전 달 화면은 그대로 둔다) */}
       {events.isError && (
         <div role="alert" className="flex items-center gap-3 border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">

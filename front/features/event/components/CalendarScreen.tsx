@@ -162,6 +162,7 @@ export function CalendarScreen() {
             hiddenCalendarIds={hiddenCalendarIds}
             onDayClick={(day) => setDialog({ kind: "create", day })}
             onEventClick={(event) => setDialog({ kind: "detail", event })}
+            onStep={(direction) => navigate(view, stepDate(view, date, direction))}
           />
         ) : view === "week" || view === "day" ? (
           <TimeGridView
