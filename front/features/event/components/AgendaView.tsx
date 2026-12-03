@@ -200,8 +200,9 @@ export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onE
           // 지금 시각 선의 위치: 종일과 지금보다 먼저 시작한 일정 다음
           const lineIndex = isToday ? rows.filter((row) => row.event.isAllDay || new Date(row.event.startAt) <= now).length : -1;
           return (
-            <li key={key} data-day={key} className="flex gap-4 border-b border-line px-6 py-2.5">
-              <div className="flex w-24 shrink-0 items-center gap-2 self-start pt-1">
+            <li key={key} data-day={key} className="flex gap-4 border-b border-line px-6 py-2.5 max-md:gap-2 max-md:px-3">
+              {/* 좁은 화면: 날짜 숫자 아래에 "12월, 목"을 둬서 폭을 줄인다 */}
+              <div className="flex w-24 shrink-0 items-center gap-2 self-start pt-1 max-md:w-12 max-md:flex-col max-md:gap-0.5">
                 <span className={cn("flex h-8 w-8 items-center justify-center rounded-full text-lg font-medium", isToday && "bg-brand font-semibold text-white")}>
                   {format(day, "d")}
                 </span>
@@ -214,11 +215,12 @@ export function AgendaView({ start, now, colorByCalendar, hiddenCalendarIds, onE
                     <button
                       type="button"
                       onClick={() => onEventClick(row.event)}
-                      className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-zinc-100/70 focus-visible:outline-2 focus-visible:outline-brand"
+                      // 좁은 화면: 시간 줄 아래에 제목을 둔다 (시간 칸 폭 때문에 제목이 밀려 안 보이지 않게)
+                      className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-zinc-100/70 focus-visible:outline-2 focus-visible:outline-brand max-md:flex-wrap max-md:gap-y-0.5"
                     >
                       <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: colorOf(colorByCalendar.get(row.event.calendarId)) }} />
-                      <span className="w-40 shrink-0 text-muted">{row.time}</span>
-                      <span className="min-w-0 truncate font-medium">
+                      <span className="w-40 shrink-0 text-muted max-md:w-auto max-md:text-xs">{row.time}</span>
+                      <span className="min-w-0 truncate font-medium max-md:basis-full max-md:pl-[22px]">
                         {row.event.title}
                         {row.part && <span className="text-zinc-400">{row.part}</span>}
                       </span>

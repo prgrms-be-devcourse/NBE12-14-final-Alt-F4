@@ -23,6 +23,7 @@ const menus: { href: string; label: string; icon: ComponentType<{ className?: st
 // 왼쪽 아이콘 줄 (디자인 기준: 앱 이동은 여기, 화면 위쪽은 각 화면의 툴바가 쓴다)
 // 로그인한 화면과 로그인 없이 보는 화면(둘러보기 등)이 같이 쓴다
 // 로그인 없이 보는 화면에서는 쿠키로 로그인 상태를 복구해 보고, 로그인하지 않았으면 로그인 버튼을 보인다
+// 좁은 화면(md 미만)에서는 화면 아래 가로 탭 줄이 된다 (로고·빈칸은 숨기고 메뉴·알림·내 메뉴를 한 줄에)
 export function AppRail() {
   const pathname = usePathname();
   const router = useRouter();
@@ -41,11 +42,11 @@ export function AppRail() {
   const canManage = status === "authenticated" && me.isSuccess && me.data.isAdmin === true;
   const visibleMenus = canManage ? [...menus, { href: "/admin", label: "관리", icon: Shield }] : menus;
   return (
-    <nav aria-label="앱 메뉴" className="flex w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-white py-4">
+    <nav aria-label="앱 메뉴" className="flex w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-white py-4 max-md:w-full max-md:flex-row max-md:gap-0.5 max-md:border-r-0 max-md:border-t max-md:px-1.5 max-md:pb-[max(6px,env(safe-area-inset-bottom))] max-md:pt-1.5">
       <Link
         href={status === "authenticated" ? "/calendar" : "/"}
         aria-label="Live Calendar 처음으로"
-        className="mb-4 flex h-9 w-9 items-center justify-center rounded-[10px] bg-brand text-white outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30"
+        className="mb-4 flex h-9 w-9 items-center max-md:hidden justify-center rounded-[10px] bg-brand text-white outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30"
       >
         <CalendarDays className="h-5 w-5" aria-hidden />
       </Link>
@@ -57,7 +58,7 @@ export function AppRail() {
             href={href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex w-14 flex-col items-center gap-1 rounded-xl py-2 text-[11px] outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30",
+              "flex w-14 flex-col items-center gap-1 rounded-xl py-2 text-[11px] outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30 max-md:w-auto max-md:min-w-0 max-md:flex-1",
               active ? "bg-brand-soft font-semibold text-brand-ink" : "font-medium text-zinc-600 hover:bg-zinc-100",
             )}
           >
@@ -66,11 +67,11 @@ export function AppRail() {
           </Link>
         );
       })}
-      <div className="flex-1" />
+      <div className="flex-1 max-md:hidden" />
       {status === "authenticated" ? (
         <>
           <NotificationBell />
-          <div className="relative mt-1.5">
+          <div className="relative mt-1.5 max-md:mx-1.5 max-md:mt-0">
             <MenuButton
               ariaLabel={nickname ? `${nickname} 메뉴` : "내 메뉴"}
               label={<span aria-hidden>{nickname.slice(0, 1) || "나"}</span>}
@@ -93,7 +94,7 @@ export function AppRail() {
             <span
               role="status"
               className={cn(
-                "pointer-events-none absolute bottom-0 left-full z-50 ml-2 whitespace-nowrap rounded-full bg-foreground px-3 py-2 text-xs font-medium text-white shadow-pop",
+                "pointer-events-none absolute bottom-0 left-full z-50 ml-2 whitespace-nowrap max-md:bottom-full max-md:left-auto max-md:right-0 max-md:mb-2 max-md:ml-0 rounded-full bg-foreground px-3 py-2 text-xs font-medium text-white shadow-pop",
                 !copyMessage && "sr-only",
               )}
             >
@@ -104,7 +105,7 @@ export function AppRail() {
       ) : status === "anonymous" ? (
         <Link
           href="/login"
-          className="flex w-14 flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-semibold text-brand hover:bg-brand-soft"
+          className="flex w-14 flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-semibold text-brand hover:bg-brand-soft max-md:w-auto max-md:flex-1"
         >
           <LogIn className="h-5 w-5" aria-hidden />
           로그인
