@@ -8,8 +8,9 @@ import { colorOf, inkOf, tintOf } from "@/features/calendar/color";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
+import { useFloatingTooltip, type FloatingTooltip } from "@/shared/ui/useFloatingTooltip";
 import { compareEvents, eventDays, occurrenceKey } from "../lib/eventDays";
-import { hourText } from "../lib/timeText";
+import { hourText, timeRangeLabel } from "../lib/timeText";
 import { monthGrid, WEEKDAYS } from "../lib/monthGrid";
 import { useEventsInRange, usePrefetchEventRanges } from "../hooks";
 import type { EventItem } from "../types";
@@ -56,6 +57,8 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
   const [moreDay, setMoreDay] = useState<Date | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const [lines, setLines] = useState(DEFAULT_LINES);
+  // 일정에 마우스를 올리면 뜨는 말풍선 (날짜 칸이 넘친 일정을 잘라내서 화면 기준으로 띄운다)
+  const { tooltip, bubble } = useFloatingTooltip();
 
   // 6주 칸은 높이가 모두 같아서 첫 칸만 잰다. ResizeObserver 콜백은 화면에 그리기 전에 불리지만,
   // 그 안의 setState는 보통 그린 뒤에 반영되므로 flushSync로 바로 반영한다 (기본값 화면이 한 번 보이는 깜빡임 방지)
@@ -153,6 +156,7 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
                   joinLeft={!isSameDay(first, day) && day.getDay() !== 0}
                   joinRight={!isSameDay(last, day) && day.getDay() !== 6}
                   onClick={() => onEventClick(event)}
+                  tooltip={tooltip}
                 />
               ))}
               {hiddenCount > 0 && (
@@ -171,6 +175,7 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
           );
         })}
       </div>
+      {bubble}
       {moreDay && (
         <DayEventsDialog
           day={moreDay}
@@ -187,15 +192,28 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
   );
 }
 
-type ChipProps = { event: EventItem; color: string; showTime: boolean; joinLeft: boolean; joinRight: boolean; onClick: () => void };
+type ChipProps = {
+  event: EventItem;
+  color: string;
+  showTime: boolean;
+  joinLeft: boolean;
+  joinRight: boolean;
+  onClick: () => void;
+  tooltip: FloatingTooltip;
+};
 
 // 종일: 캘린더 색을 옅게 깐 막대 / 시간 일정: 색 점 + 시작 시각 + 제목
-function EventChip({ event, color, showTime, joinLeft, joinRight, onClick }: ChipProps) {
+function EventChip({ event, color, showTime, joinLeft, joinRight, onClick, tooltip }: ChipProps) {
   const time = showTime ? hourText(new Date(event.startAt)) : null;
+  // 말풍선: 잘린 제목 전체 (시간 일정은 시각 범위도)
+  const tipText = event.isAllDay ? event.title : `${timeRangeLabel(new Date(event.startAt), new Date(event.endAt))} ${event.title}`;
   return (
     <button
       type="button"
-      title={event.title}
+      onPointerEnter={(pointer) => {
+        if (pointer.pointerType === "mouse") tooltip.show(pointer.currentTarget, tipText);
+      }}
+      onPointerLeave={tooltip.hide}
       onClick={(clickEvent) => {
         // 날짜 칸의 "새 일정"으로 번지지 않게 한다
         clickEvent.stopPropagation();

@@ -475,7 +475,8 @@ function deleteConfirmText(scope: RecurrenceScope | undefined, title: string): {
   }
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+// 상세 창의 "이름 · 값" 한 줄 (공유 미리보기 일정 상세도 같은 모양을 쓴다)
+export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex gap-3">
       <dt className="w-16 shrink-0 text-muted">{label}</dt>
