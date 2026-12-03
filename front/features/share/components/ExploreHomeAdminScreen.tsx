@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, ImagePlus, Pencil, Plus, RotateCcw, Save, Search } from "lucide-react";
 import Link from "next/link";
 import { useMe } from "@/features/auth/hooks";
@@ -43,25 +43,20 @@ export function ExploreHomeAdminScreen() {
   const me = useMe();
   const home = useExploreHome();
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<DraftCategory[]>([]);
+  const [draft, setDraft] = useState<DraftCategory[] | null>(null);
   const [dirty, setDirty] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const nextKey = useRef(0);
+  const categories = draft ?? home.data?.categories.map((category) => ({ ...category, localKey: String(category.id) })) ?? [];
   const save = useMutation({
     mutationFn: updateExploreHome,
     onSuccess: (result) => {
       queryClient.setQueryData(shareQueryKeys.exploreHome(), result);
-      setDraft(result.categories.map((category) => ({ ...category, localKey: String(category.id) })));
+      setDraft(null);
       setDirty(false);
     },
   });
-
-  useEffect(() => {
-    if (home.data && !dirty) {
-      setDraft(home.data.categories.map((category) => ({ ...category, localKey: String(category.id) })));
-    }
-  }, [home.data, dirty]);
 
   if (me.isPending || home.isPending) return <Spinner />;
   if (me.isError || !me.data?.isAdmin) {
@@ -79,23 +74,21 @@ export function ExploreHomeAdminScreen() {
       categoryName,
       shareIds: [],
     };
-    setDraft((items) => normalized(insertAtOrder(items, newCategory, order)));
+    setDraft(normalized(insertAtOrder(categories, newCategory, order)));
     setDirty(true);
     setCreateOpen(false);
   }
 
   function saveCategory(category: DraftCategory, order: number) {
-    setDraft((items) => {
-      const from = items.findIndex((item) => item.localKey === category.localKey);
-      const reordered = moveAtOrder(items, from, order).map((item) => item.localKey === category.localKey ? category : item);
-      return normalized(reordered);
-    });
+    const from = categories.findIndex((item) => item.localKey === category.localKey);
+    const reordered = moveAtOrder(categories, from, order).map((item) => item.localKey === category.localKey ? category : item);
+    setDraft(normalized(reordered));
     setDirty(true);
     setEditingKey(null);
   }
 
   function deleteCategory(localKey: string) {
-    setDraft((items) => normalized(items.filter((item) => item.localKey !== localKey)));
+    setDraft(normalized(categories.filter((item) => item.localKey !== localKey)));
     setDirty(true);
     setEditingKey(null);
   }
@@ -103,7 +96,7 @@ export function ExploreHomeAdminScreen() {
   async function revertChanges() {
     const result = await home.refetch();
     if (result.data) {
-      setDraft(result.data.categories.map((category) => ({ ...category, localKey: String(category.id) })));
+      setDraft(null);
       setDirty(false);
       save.reset();
     }
@@ -111,7 +104,7 @@ export function ExploreHomeAdminScreen() {
 
   function submitChanges() {
     const body: ExploreHomeUpdateRequest = {
-      categories: normalized(draft).map(({ id, displayOrder, categoryName, shareIds }) => ({
+      categories: normalized(categories).map(({ id, displayOrder, categoryName, shareIds }) => ({
         id: Number.isInteger(id) ? id : null,
         displayOrder,
         categoryName,
@@ -121,7 +114,7 @@ export function ExploreHomeAdminScreen() {
     save.mutate(body);
   }
 
-  const editingCategory = draft.find((category) => category.localKey === editingKey) ?? null;
+  const editingCategory = categories.find((category) => category.localKey === editingKey) ?? null;
   return (
     <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-7 px-4 py-7 sm:px-8 sm:py-9">
       <header className="flex flex-wrap items-center justify-between gap-4">
@@ -133,15 +126,15 @@ export function ExploreHomeAdminScreen() {
         </div>
       </header>
       {save.isError && <p role="alert" className="text-sm text-red-600">저장하지 못했어요. {errorMessage(save.error)}</p>}
-      {draft.length === 0 ? <p className="rounded-card bg-white p-8 text-center text-sm text-muted shadow-card">등록된 카테고리가 없어요. 카테고리를 추가해 주세요.</p> : (
+      {categories.length === 0 ? <p className="rounded-card bg-white p-8 text-center text-sm text-muted shadow-card">등록된 카테고리가 없어요. 카테고리를 추가해 주세요.</p> : (
         <div className="flex flex-col gap-8">
-          {normalized(draft).map((category) => (
+          {normalized(categories).map((category) => (
             <AdminCategoryPreview key={category.localKey} category={category} onEdit={() => setEditingKey(category.localKey)} />
           ))}
         </div>
       )}
-      {createOpen && <CategoryCreateDialog lastOrder={draft.length ? Math.max(...draft.map((item) => item.displayOrder)) : 0} onCreate={addCategory} onClose={() => setCreateOpen(false)} />}
-      {editingCategory && <CategoryEditDialog key={editingCategory.localKey} category={editingCategory} categoryCount={draft.length} onSave={saveCategory} onDelete={() => deleteCategory(editingCategory.localKey)} onClose={() => setEditingKey(null)} />}
+      {createOpen && <CategoryCreateDialog lastOrder={categories.length ? Math.max(...categories.map((item) => item.displayOrder)) : 0} onCreate={addCategory} onClose={() => setCreateOpen(false)} />}
+      {editingCategory && <CategoryEditDialog key={editingCategory.localKey} category={editingCategory} categoryCount={categories.length} onSave={saveCategory} onDelete={() => deleteCategory(editingCategory.localKey)} onClose={() => setEditingKey(null)} />}
     </main>
   );
 }
@@ -200,7 +193,7 @@ function CategoryEditDialog({ category, categoryCount, onSave, onDelete, onClose
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editingShareIndex, setEditingShareIndex] = useState<number | null>(null);
   const [error, setError] = useState("");
-  const rail = useExploreRail(shareIds.length, 260);
+  const { trackRef, handleWheel, canScrollLeft, canScrollRight, scrollByCards } = useExploreRail(shareIds.length, 260);
 
   function selectShare(share: ShareSummary) {
     if (shareIds.includes(share.shareId)) { setError("이미 이 카테고리에 추가된 공유 페이지예요."); return; }
@@ -232,14 +225,14 @@ function CategoryEditDialog({ category, categoryCount, onSave, onDelete, onClose
       <label className="flex flex-col gap-1 text-[13px] font-medium text-zinc-700">보여질 순서<input value={order} type="number" min={1} max={Math.max(1, categoryCount)} onChange={(event) => setOrder(event.target.value)} required className="h-10 rounded-xl border border-line-strong px-3 text-sm outline-none focus:border-brand" /></label>
       <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">카테고리 공유 페이지</h3><Button size="sm" variant="secondary" onClick={() => { setError(""); setPickerOpen(true); }}><Plus className="h-4 w-4" aria-hidden />공유페이지 추가</Button></div>
       {shareIds.length ? <div className="group/rail relative -my-3 min-w-0">
-        <ul ref={rail.trackRef} onWheel={rail.handleWheel} className="flex w-full min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain scroll-smooth py-3 touch-pan-x [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
+        <ul ref={trackRef} onWheel={handleWheel} className="flex w-full min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain scroll-smooth py-3 touch-pan-x [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
           {shareIds.map((shareId, index) => <li key={`${shareId}-${index}`} className="w-[260px] shrink-0 snap-start"><EditableShareCard shareId={shareId} order={index + 1} onEdit={() => setEditingShareIndex(index)} /></li>)}
         </ul>
-        {rail.canScrollLeft &&
-          <button type="button" aria-label="왼쪽 공유페이지 보기" onClick={() => rail.scrollByCards(-1)} className="absolute left-0 top-1/2 z-10 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-zinc-700 shadow-raised opacity-0 transition-opacity group-hover/rail:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-brand"><ChevronLeft className="h-5 w-5" aria-hidden /></button>
+        {canScrollLeft &&
+          <button type="button" aria-label="왼쪽 공유페이지 보기" onClick={() => scrollByCards(-1)} className="absolute left-0 top-1/2 z-10 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-zinc-700 shadow-raised opacity-0 transition-opacity group-hover/rail:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-brand"><ChevronLeft className="h-5 w-5" aria-hidden /></button>
         }
-        {rail.canScrollRight &&
-          <button type="button" aria-label="오른쪽 공유페이지 보기" onClick={() => rail.scrollByCards(1)} className="absolute right-0 top-1/2 z-10 flex h-10 w-10 translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-zinc-700 shadow-raised opacity-0 transition-opacity group-hover/rail:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-brand"><ChevronRight className="h-5 w-5" aria-hidden /></button>
+        {canScrollRight &&
+          <button type="button" aria-label="오른쪽 공유페이지 보기" onClick={() => scrollByCards(1)} className="absolute right-0 top-1/2 z-10 flex h-10 w-10 translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-zinc-700 shadow-raised opacity-0 transition-opacity group-hover/rail:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-brand"><ChevronRight className="h-5 w-5" aria-hidden /></button>
         }
       </div> : <p className="rounded-xl bg-zinc-50 p-5 text-center text-sm text-muted">추가된 공유 페이지가 없어요.</p>}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}

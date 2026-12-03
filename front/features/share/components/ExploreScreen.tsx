@@ -26,17 +26,18 @@ export function ExploreScreen() {
   const tag = (searchParams.get("tag") ?? "").trim();
   const isSearching = Boolean(keyword || tag);
   const shares = usePublicShares(keyword, tag, isSearching);
+  const { fetchNextPage, hasNextPage, isFetchingNextPage } = shares;
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const target = loadMoreRef.current;
-    if (!target || !shares.hasNextPage || shares.isFetchingNextPage) return;
+    if (!target || !hasNextPage || isFetchingNextPage) return;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) void shares.fetchNextPage();
+      if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage();
     }, { rootMargin: "240px" });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [shares.fetchNextPage, shares.hasNextPage, shares.isFetchingNextPage]);
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

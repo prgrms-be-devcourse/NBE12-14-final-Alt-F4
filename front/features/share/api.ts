@@ -6,7 +6,6 @@ import type {
   ShareDetail,
   SharePreview,
   SharePage,
-  ShareSummary,
   ShareUpdateRequest,
   ExploreHome,
   ExploreHomeUpdateRequest,
