@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Menu } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { Dropdown } from "@/shared/ui/Dropdown";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -15,6 +15,7 @@ type Props = {
   shortcutsEnabled: boolean;
   onChange: (view: CalendarView, date: Date) => void;
   onToggleShortcuts: () => void;
+  onOpenSidebar: () => void; // 좁은 화면에서 사이드바 서랍 열기
 };
 
 const TOGGLE_SHORTCUTS = "TOGGLE_SHORTCUTS";
@@ -30,12 +31,16 @@ const STEP_LABELS: Record<CalendarView, [previous: string, next: string]> = {
 
 // 흰 카드 맨 위 한 줄: 오늘, ‹ ›, 제목, 보기 메뉴 (일·주·월·연도·일정 + 단축키 켜기·끄기)
 // 새 일정은 사이드바의 "＋ 만들기" 메뉴로 옮겼다
-export function CalendarToolbar({ view, date, today, title, shortcutsEnabled, onChange, onToggleShortcuts }: Props) {
+// 좁은 화면(md 미만): 맨 앞에 ☰(사이드바 서랍)를 두고, 여백·글자를 줄이고 제목이 넘치면 줄임표
+export function CalendarToolbar({ view, date, today, title, shortcutsEnabled, onChange, onToggleShortcuts, onOpenSidebar }: Props) {
   const hint = (key: string) => (shortcutsEnabled ? ` (${key})` : "");
   return (
-    <div className="flex h-16 shrink-0 items-center gap-1.5 pl-5 pr-4">
+    <div className="flex h-14 shrink-0 items-center gap-1 pl-1.5 pr-2 md:h-16 md:gap-1.5 md:pl-5 md:pr-4">
+      <IconButton label="캘린더 목록" onClick={onOpenSidebar} className="md:hidden">
+        <Menu className="h-5 w-5" aria-hidden />
+      </IconButton>
       {/* 말풍선에는 단축키를 적지 않는다 (화면 읽기 이름에만 남긴다) */}
-      <Button variant="secondary" size="sm" className="mr-1 h-9 px-4" aria-label={`오늘${hint("T")}`} onClick={() => onChange(view, today)}>
+      <Button variant="secondary" size="sm" className="h-9 shrink-0 px-3 md:mr-1 md:px-4" aria-label={`오늘${hint("T")}`} onClick={() => onChange(view, today)}>
         오늘
       </Button>
       <IconButton label={`${STEP_LABELS[view][0]}${hint("K")}`} title={STEP_LABELS[view][0]} onClick={() => onChange(view, stepDate(view, date, -1))}>
@@ -44,12 +49,12 @@ export function CalendarToolbar({ view, date, today, title, shortcutsEnabled, on
       <IconButton label={`${STEP_LABELS[view][1]}${hint("J")}`} title={STEP_LABELS[view][1]} onClick={() => onChange(view, stepDate(view, date, 1))}>
         <ChevronRight className="h-5 w-5" aria-hidden />
       </IconButton>
-      <h1 className="ml-2 text-[22px] font-semibold tracking-[-0.01em]">{title ?? viewTitle(view, date)}</h1>
+      <h1 className="ml-1 min-w-0 truncate text-[17px] font-semibold tracking-[-0.01em] md:ml-2 md:text-[22px]">{title ?? viewTitle(view, date)}</h1>
       <Dropdown<string>
         label="보기"
         hideLabel
         variant="pill"
-        className="ml-auto w-24"
+        className="ml-auto w-[76px] shrink-0 md:w-24"
         value={view}
         onChange={(value) => (value === TOGGLE_SHORTCUTS ? onToggleShortcuts() : onChange(value as CalendarView, date))}
         options={[

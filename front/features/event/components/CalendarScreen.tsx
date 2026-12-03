@@ -3,13 +3,14 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { startOfDay } from "date-fns";
 import { ChevronDown, Plus } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarSidebar } from "@/features/calendar/components/CalendarSidebar";
 import { CreateCalendarDialog } from "@/features/calendar/components/CreateCalendarDialog";
 import { GroupNameDialog } from "@/features/calendar/components/GroupNameDialog";
 import { useChangeCalendarDisplay, useGroups } from "@/features/calendar/hooks";
+import { cn } from "@/shared/lib/cn";
 import { clampEventDate, formatDateParam, parseDateParam } from "@/shared/lib/date";
-import { MenuButton } from "@/shared/ui/MenuButton";
+import { MenuButton, type MenuItem } from "@/shared/ui/MenuButton";
 import { agendaTitle, sameVisibleMonths, stepDate, toView, weekDays, type VisibleDays } from "../lib/viewRange";
 import { setShortcutsEnabled, useShortcutsEnabled } from "../shortcutsSetting";
 import type { CalendarView } from "../types";
@@ -34,6 +35,8 @@ export function CalendarScreen() {
   const date = parseDateParam(searchParams.get("date"), today);
   const [dialog, setDialog] = useState<EventDialogState | null>(null);
   const [creating, setCreating] = useState<"calendar" | "group" | null>(null);
+  // 좁은 화면(md 미만)에서 사이드바를 서랍으로 열었는지 (넓은 화면에서는 사이드바가 늘 보여서 쓰지 않는다)
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const shortcutsEnabled = useShortcutsEnabled();
   // 일정 보기에서 화면에 보이는 첫 줄·끝 줄의 날짜. 제목을 그 달 범위로 그린다 (달이 바뀔 때만 새 값으로 바꾼다)
   const [agendaVisible, setAgendaVisible] = useState<VisibleDays | null>(null);
@@ -78,10 +81,29 @@ export function CalendarScreen() {
     if (calendar) changeDisplay.mutate({ id: calendarId, isVisible: !calendar.isVisible, color: calendar.myColor });
   }
 
-  // 미니 달력: 지금 보기를 유지한 채 그 날짜로. 연도 보기에서 고르면 그날 일 보기
+  // 미니 달력: 지금 보기를 유지한 채 그 날짜로. 연도 보기에서 고르면 그날 일 보기 (서랍으로 열었으면 닫는다)
   function pickDay(day: Date) {
+    setSidebarOpen(false);
     navigate(view === "year" ? "day" : view, day);
   }
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSidebarOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [sidebarOpen]);
+
+  // 사이드바의 "만들기" 버튼과 좁은 화면의 ＋ 버튼이 같이 쓴다
+  const createItems: MenuItem[] = [
+    { label: "일정", trailing: shortcutsEnabled ? "C" : undefined, onSelect: openCreateEvent },
+    { label: "캘린더", onSelect: () => setCreating("calendar") },
+    { label: "그룹", onSelect: () => setCreating("group") },
+    { type: "separator" },
+    { label: "일정 조율방", onSelect: () => router.push("/rooms/new") },
+  ];
 
   const sidebarTop = (
     <div className="flex flex-col gap-5">
@@ -94,14 +116,9 @@ export function CalendarScreen() {
           </span>
         }
         ariaLabel="만들기"
-        className="flex h-12 items-center self-start rounded-2xl bg-white pl-3.5 pr-4 text-sm font-semibold text-foreground shadow-raised outline-none hover:bg-zinc-50 focus-visible:ring-[3px] focus-visible:ring-brand/30"
-        items={[
-          { label: "일정", trailing: shortcutsEnabled ? "C" : undefined, onSelect: openCreateEvent },
-          { label: "캘린더", onSelect: () => setCreating("calendar") },
-          { label: "그룹", onSelect: () => setCreating("group") },
-          { type: "separator" },
-          { label: "일정 조율방", onSelect: () => router.push("/rooms/new") },
-        ]}
+        // 좁은 화면에서는 서랍 대신 오른쪽 아래 ＋ 버튼으로 만든다
+        className="flex h-12 items-center self-start rounded-2xl bg-white pl-3.5 pr-4 text-sm font-semibold text-foreground shadow-raised outline-none hover:bg-zinc-50 focus-visible:ring-[3px] focus-visible:ring-brand/30 max-md:hidden"
+        items={createItems}
       />
       <SidebarMiniMonth view={view} date={date} today={today} onPick={pickDay} />
     </div>
@@ -110,10 +127,23 @@ export function CalendarScreen() {
   return (
     // 화면 높이에 맞춘다 (레이아웃이 화면 높이): 시간 격자·일정 목록이 안쪽에서 스크롤되게
     <div className="flex min-h-0 flex-1">
-      <CalendarSidebar top={sidebarTop} hiddenCalendarIds={hiddenCalendarIds} onToggleCalendar={toggleCalendar} />
-      {/* 흰 카드 (디자인 기준): 툴바와 보기 */}
-      <main className="flex min-w-0 flex-1 flex-col py-3 pr-4">
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-white shadow-card">
+      {/* 넓은 화면: 왼쪽에 늘 보이는 사이드바. 좁은 화면: 툴바의 ☰로 여는 왼쪽 서랍 (바깥을 누르거나 Esc로 닫는다) */}
+      <div
+        className={cn("flex min-h-0", "max-md:fixed max-md:inset-0 max-md:z-40 max-md:bg-zinc-900/30", !sidebarOpen && "max-md:hidden")}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setSidebarOpen(false);
+        }}
+      >
+        <CalendarSidebar
+          top={sidebarTop}
+          hiddenCalendarIds={hiddenCalendarIds}
+          onToggleCalendar={toggleCalendar}
+          className="max-md:max-w-[calc(100vw-56px)] max-md:bg-background max-md:shadow-dialog"
+        />
+      </div>
+      {/* 흰 카드 (디자인 기준): 툴바와 보기. 좁은 화면에서는 여백 없이 화면을 다 쓴다 */}
+      <main className="flex min-w-0 flex-1 flex-col md:py-3 md:pr-4">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white md:rounded-card md:shadow-card">
         <CalendarToolbar
           view={view}
           date={date}
@@ -122,6 +152,7 @@ export function CalendarScreen() {
           shortcutsEnabled={shortcutsEnabled}
           onChange={navigate}
           onToggleShortcuts={() => setShortcutsEnabled(!shortcutsEnabled)}
+          onOpenSidebar={() => setSidebarOpen(true)}
         />
         {view === "month" ? (
           <MonthView
@@ -157,6 +188,14 @@ export function CalendarScreen() {
         )}
         </div>
       </main>
+      <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-30 md:hidden">
+        <MenuButton
+          label={<Plus className="h-6 w-6" strokeWidth={2.4} aria-hidden />}
+          ariaLabel="만들기"
+          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white shadow-pop outline-none hover:bg-brand-hover focus-visible:ring-[3px] focus-visible:ring-brand/30"
+          items={createItems}
+        />
+      </div>
       {/* 목록을 다시 불러오다 실패해도 열린 창은 그대로 둔다 (isSuccess면 창이 사라져 입력이 날아간다) */}
       {dialog && groups.data !== undefined && <EventDialogs state={dialog} calendars={calendars} hiddenCalendarIds={hiddenCalendarIds} onChange={setDialog} />}
       {creating === "calendar" && groups.data && <CreateCalendarDialog groups={groups.data} initialGroupId={null} onClose={() => setCreating(null)} />}
