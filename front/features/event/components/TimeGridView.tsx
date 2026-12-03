@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { colorOf, inkOf, tintOf } from "@/features/calendar/color";
 import { errorMessage } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/Button";
-import { useEventsInRange } from "../hooks";
+import { useEventsInRange, usePrefetchEventRanges } from "../hooks";
 import { compareEvents, eventDays, occurrenceKey } from "../lib/eventDays";
 import { layoutAllDay, layoutDay, type Bar, type Segment } from "../lib/layoutDay";
 import { timeRangeLabel } from "../lib/timeText";
@@ -39,6 +39,12 @@ export function TimeGridView({ view, days, now, colorByCalendar, hiddenCalendarI
   const dayCount = days.length;
   const firstKey = first.getTime();
   const endKey = end.getTime();
+  // 앞뒤 주(일)를 미리 받아 넘기자마자 일정이 보이게 한다
+  const neighbors = useMemo(
+    () => [-dayCount, dayCount].map((offset) => ({ from: addDays(new Date(firstKey), offset), to: addDays(new Date(endKey), offset) })),
+    [firstKey, endKey, dayCount],
+  );
+  usePrefetchEventRanges(neighbors, events.isSuccess && !events.isPlaceholderData);
 
   const { allDay, timedByDay } = useMemo(() => {
     const visible = (events.data ?? []).filter((event) => !hiddenCalendarIds.has(event.calendarId)).sort(compareEvents);
