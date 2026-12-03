@@ -6,9 +6,9 @@ import { ShareEventList } from "./ShareEventList";
 import { useGroups } from "@/features/calendar/hooks";
 import { periodText } from "@/features/event/components/EventDialogs";
 import { errorMessage } from "@/shared/api/errors";
-import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
+import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Spinner } from "@/shared/ui/Spinner";
 import { useChangeSharedEventDisplayMode, useChangeSharedEventModes, useSharedEventsInPeriod, useUnshareEvents } from "../hooks";
 import { loadedPeriod, roomPeriod } from "../period";
@@ -126,26 +126,15 @@ export function ShareManageDialog({ room, onClose }: { room: RoomDetail; onClose
 
 function DisplayModePicker({ item, pending, onChange }: { item: SharedEvent; pending: boolean; onChange: (mode: SharedEventDisplayMode) => void }) {
   return (
-    <div role="group" aria-label={`${item.title ?? "내 일정"} 표시 방식`} className="flex shrink-0 rounded-full bg-field p-[3px]">
-      {modes.map((mode) => {
-        const on = item.displayMode === mode.value;
-        return (
-          <button
-            key={mode.value}
-            type="button"
-            aria-pressed={on}
-            disabled={pending || on}
-            onClick={() => onChange(mode.value)}
-            className={cn(
-              "h-[26px] rounded-full px-2.5 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30",
-              on ? "bg-white font-semibold shadow-card" : "font-medium text-zinc-600 hover:text-foreground",
-            )}
-          >
-            {mode.label}
-          </button>
-        );
-      })}
-    </div>
+    <SegmentedControl
+      label={`${item.title ?? "내 일정"} 표시 방식`}
+      options={modes}
+      value={item.displayMode}
+      onChange={onChange}
+      size="sm"
+      disabled={pending}
+      className="shrink-0"
+    />
   );
 }
 
