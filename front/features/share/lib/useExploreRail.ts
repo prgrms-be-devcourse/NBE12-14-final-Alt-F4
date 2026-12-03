@@ -28,12 +28,15 @@ export function useExploreRail(itemCount: number, fallbackCardWidth: number) {
     };
   }, [itemCount]);
 
+  // 화면에 다 보이는 카드 수만큼, 많아도 3장씩 넘긴다 (모바일 1장 · 태블릿 2장 · 데스크톱 3장. 늘 3장이면 좁은 화면에서 못 본 카드를 건너뛴다)
   function scrollByCards(direction: -1 | 1) {
     const track = trackRef.current;
     if (!track) return;
     const cardWidth = track.querySelector("li")?.getBoundingClientRect().width ?? fallbackCardWidth;
     const gap = Number.parseFloat(getComputedStyle(track).columnGap) || 20;
-    track.scrollBy({ left: direction * (cardWidth + gap) * 3, behavior: "smooth" });
+    const visible = Math.floor((track.clientWidth + gap) / (cardWidth + gap));
+    const count = Math.min(Math.max(visible, 1), 3);
+    track.scrollBy({ left: direction * (cardWidth + gap) * count, behavior: "smooth" });
   }
 
   function handleWheel(event: WheelEvent<HTMLUListElement>) {
