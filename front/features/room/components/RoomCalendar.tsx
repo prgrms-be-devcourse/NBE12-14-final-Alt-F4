@@ -193,7 +193,8 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
         <IconButton label={view === "week" ? "다음 주" : "다음 날"} size="sm" disabled={!canNext} onClick={() => go(view, stepDate(view, date, 1))}>
           <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
         </IconButton>
-        <h2 className="ml-1 whitespace-nowrap text-lg font-semibold tracking-tight">{viewTitle(view, date)}</h2>
+        {/* 제목 길이가 주·날짜마다 달라도 뒤의 주·일 버튼이 밀리지 않게 가장 긴 제목("2026년 12월 – 2027년 1월") 폭을 잡아 둔다 */}
+        <h2 className="ml-1 min-w-[11.75em] whitespace-nowrap text-lg font-semibold tracking-tight tabular-nums">{viewTitle(view, date)}</h2>
         </div>
         <SegmentedControl label="보기" options={VIEW_OPTIONS} value={view} onChange={(item) => go(item, date)} />
         <span className="ml-1 text-[12.5px] text-muted">{zoneText}</span>
