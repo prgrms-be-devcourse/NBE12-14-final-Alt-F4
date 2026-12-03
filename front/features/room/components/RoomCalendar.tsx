@@ -259,6 +259,7 @@ export function RoomCalendar({ room, onRefetchRoom, freeTimesContainer, onFreeTi
         initialScrollMinute={Math.max(dailyStartWallMinute(room) - 30, 0)}
         onDayClick={view === "week" ? (day) => go("day", day) : undefined}
         dimDay={dimDay}
+        slideOnChange
         allDayLanes={allDay.lanes}
         allDayHasMore={allDay.hiddenPerDay.some(Boolean)}
         renderAllDayCell={(index) =>
