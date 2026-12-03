@@ -29,6 +29,7 @@ import type { CalendarDetail, CalendarGroup, CalendarSummary } from "../types";
 import { CalendarInviteLinkSection } from "./CalendarInviteLinkSection";
 import { CalendarMemberInvitationSection } from "./CalendarMemberInvitationSection";
 import { CategorySection } from "./CategorySection";
+import { ColorPicker } from "./ColorPicker";
 
 const roleNames: Record<string, string> = {
   OWNER: "만든 사람",
@@ -169,18 +170,8 @@ function InfoSection({ calendar, editable }: { calendar: CalendarDetail; editabl
           onChange={() => setNameError(null)}
         />
         <TextareaField label="설명" name="description" maxLength={5000} defaultValue={calendar.description ?? ""} />
-        <div className="flex flex-col gap-1">
-          <label htmlFor="calendar-color" className="text-sm font-medium text-zinc-700">
-            기본 색 (이 캘린더를 쓰는 모든 사람에게 보여요)
-          </label>
-          <input
-            id="calendar-color"
-            type="color"
-            value={colorOf(color)}
-            onChange={(event) => setColor(event.target.value.toLowerCase())}
-            className="h-9 w-12 cursor-pointer rounded-lg border border-line-strong"
-          />
-        </div>
+        {/* 만들기 창과 같은 색 고르기. 색이 없던 캘린더는 기본 색이 골라진 것처럼 보이고, 고르기 전까지 null 그대로 둔다 */}
+        <ColorPicker label="기본 색 (이 캘린더를 쓰는 모든 사람에게 보여요)" value={colorOf(color)} onChange={setColor} />
         <TimezoneCombobox
           label="캘린더 시간대"
           name="timezone"

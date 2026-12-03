@@ -12,6 +12,7 @@ import { fieldBaseClass } from "@/shared/ui/fields";
 import { colorOf, DEFAULT_COLOR } from "../color";
 import { useChangeCategoryVisibility, useCreateCategory, useDeleteCategory, useUpdateCategory } from "../hooks";
 import type { CategorySummary } from "../types";
+import { ColorPicker } from "./ColorPicker";
 
 type Props = { calendarId: number; categories: CategorySummary[]; editable: boolean };
 
@@ -23,6 +24,7 @@ export function CategorySection({ calendarId, categories, editable }: Props) {
   const create = useCreateCategory();
   const idempotency = useIdempotencyKey();
   const [nameError, setNameError] = useState<string | null>(null);
+  const [color, setColor] = useState(DEFAULT_COLOR);
 
   function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -34,7 +36,7 @@ export function CategorySection({ calendarId, categories, editable }: Props) {
       setNameError("이름을 입력해 주세요.");
       return;
     }
-    const request = { calendarId, name, color: String(form.get("color")) };
+    const request = { calendarId, name, color };
     // 성공하면 키를 버린다: 같은 칸에서 같은 이름을 또 만들면 새 키로 보낸다
     create.mutate(
       { ...request, idempotencyKey: idempotency.take(request) },
@@ -42,6 +44,7 @@ export function CategorySection({ calendarId, categories, editable }: Props) {
         onSuccess: () => {
           idempotency.reset();
           formElement.reset();
+          setColor(DEFAULT_COLOR);
         },
       },
     );
@@ -62,19 +65,22 @@ export function CategorySection({ calendarId, categories, editable }: Props) {
         ))}
       </ul>
       {editable && (
-        <form noValidate onSubmit={handleCreate} className="flex items-center gap-2">
-          <input type="color" name="color" defaultValue={DEFAULT_COLOR} aria-label="카테고리 색" className="h-9 w-9 shrink-0 cursor-pointer rounded-lg border border-line-strong" />
-          <input
-            name="name"
-            maxLength={100}
-            placeholder="새 카테고리 이름"
-            aria-label="새 카테고리 이름"
-            onChange={() => setNameError(null)}
-            className={nameInputClass}
-          />
-          <Button type="submit" variant="secondary" disabled={create.isPending}>
-            추가
-          </Button>
+        // 색 고르기는 이름 줄 아래에 (만들기 창과 같은 색 8개 + 직접 고르기)
+        <form noValidate onSubmit={handleCreate} className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <input
+              name="name"
+              maxLength={100}
+              placeholder="새 카테고리 이름"
+              aria-label="새 카테고리 이름"
+              onChange={() => setNameError(null)}
+              className={nameInputClass}
+            />
+            <Button type="submit" variant="secondary" disabled={create.isPending}>
+              추가
+            </Button>
+          </div>
+          <ColorPicker label="새 카테고리 색" value={color} onChange={setColor} />
         </form>
       )}
       {error && (
@@ -90,6 +96,7 @@ function CategoryRow({ category, editable }: { category: CategorySummary; editab
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
+  const [color, setColor] = useState(() => colorOf(category.color));
   const update = useUpdateCategory();
   const remove = useDeleteCategory();
   const visibility = useChangeCategoryVisibility();
@@ -112,7 +119,7 @@ function CategoryRow({ category, editable }: { category: CategorySummary; editab
       setNameError("이름을 입력해 주세요.");
       return;
     }
-    update.mutate({ id: category.id, name, color: String(form.get("color")) }, { onSuccess: finishEditing });
+    update.mutate({ id: category.id, name, color }, { onSuccess: finishEditing });
   }
 
   if (editing) {
@@ -125,24 +132,26 @@ function CategoryRow({ category, editable }: { category: CategorySummary; editab
           onKeyDown={(event) => {
             if (event.key === "Escape" && !event.nativeEvent.isComposing) finishEditing();
           }}
-          className="flex items-center gap-2"
+          className="flex flex-col gap-2 rounded-lg bg-zinc-50 p-2"
         >
-          <input type="color" name="color" defaultValue={colorOf(category.color)} aria-label="카테고리 색" className="h-9 w-9 shrink-0 cursor-pointer rounded-lg border border-line-strong" />
-          <input
-            name="name"
-            defaultValue={category.name}
-            maxLength={100}
-            aria-label="카테고리 이름"
-            autoFocus
-            onChange={() => setNameError(null)}
-            className={nameInputClass}
-          />
-          <Button type="submit" disabled={update.isPending}>
-            저장
-          </Button>
-          <Button variant="ghost" onClick={finishEditing}>
-            취소
-          </Button>
+          <div className="flex items-center gap-2">
+            <input
+              name="name"
+              defaultValue={category.name}
+              maxLength={100}
+              aria-label="카테고리 이름"
+              autoFocus
+              onChange={() => setNameError(null)}
+              className={nameInputClass}
+            />
+            <Button type="submit" disabled={update.isPending}>
+              저장
+            </Button>
+            <Button variant="ghost" onClick={finishEditing}>
+              취소
+            </Button>
+          </div>
+          <ColorPicker label={`${category.name} 색`} value={color} onChange={setColor} />
         </form>
         {error && (
           <p role="alert" className="text-xs text-red-600">
@@ -176,7 +185,11 @@ function CategoryRow({ category, editable }: { category: CategorySummary; editab
           <>
             <Button
               variant="ghost"
-              onClick={() => setEditing(true)}
+              onClick={() => {
+                // 취소했다 다시 열거나 다른 곳에서 색이 바뀌었으면 지금 색에서 시작한다
+                setColor(colorOf(category.color));
+                setEditing(true);
+              }}
               ref={(button) => {
                 if (button && returnFocus.current) {
                   returnFocus.current = false;
