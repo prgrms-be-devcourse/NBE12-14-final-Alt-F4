@@ -54,7 +54,7 @@ export function LandingScreen() {
             </Link>
             {/* 좁은 화면에서는 바로 아래 큰 글의 같은 버튼만 둔다 (로고와 버튼이 한 줄에 들어가게) */}
             <Link href="/signup" className={cn(buttonClass("primary", "sm"), "max-sm:hidden")}>
-              무료로 시작하기
+              시작하기
             </Link>
           </div>
         </div>
@@ -74,7 +74,7 @@ export function LandingScreen() {
             </p>
             <div className="flex flex-wrap gap-3">
               <Link href="/signup" className={buttonClass()}>
-                무료로 시작하기
+                시작하기
               </Link>
               <Link href="/explore" className={buttonClass("secondary")}>
                 공개 캘린더 둘러보기
