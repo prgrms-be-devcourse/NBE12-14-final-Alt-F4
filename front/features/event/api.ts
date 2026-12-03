@@ -32,8 +32,9 @@ export function updateEvent({
   return api<EventItem>(`/api/v1/events/${id}`, { method: "PATCH", body: { ...body, version }, query: { scope, occurrenceStart }, headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
 }
 
-export function deleteEvent({ id, scope, occurrenceStart }: Target) {
-  return api<void>(`/api/v1/events/${id}`, { method: "DELETE", query: { scope, occurrenceStart } });
+// version: 상세 창을 연 일정의 version (반복 회차도 시리즈의 version). 그사이 다른 곳에서 고쳤으면 409 EVENT_VERSION_CONFLICT
+export function deleteEvent({ id, scope, occurrenceStart, version }: Target & { version: number }) {
+  return api<void>(`/api/v1/events/${id}`, { method: "DELETE", query: { version, scope, occurrenceStart } });
 }
 
 // 내 화면에서만 숨기기·다시 보이기 (반복 일정은 시리즈 전체). 역할과 상관없이 이용 관계가 있으면 된다

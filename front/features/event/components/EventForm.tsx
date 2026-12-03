@@ -5,13 +5,13 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { colorOf } from "@/features/calendar/color";
 import { CreateCategoryDialog } from "@/features/calendar/components/CreateCategoryDialog";
 import type { CalendarSummary } from "@/features/calendar/types";
-import { errorMessage, fieldError } from "@/shared/api/errors";
+import { fieldError, saveErrorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
-import { browserTimeZone, sameTimeZone } from "@/shared/lib/date";
+import { browserTimeZone, MAX_EVENT_DATE, MIN_EVENT_DATE, sameTimeZone } from "@/shared/lib/date";
 import { Button } from "@/shared/ui/Button";
 import { ColorDot, Dropdown } from "@/shared/ui/Dropdown";
 import { ErrorText, fieldBaseClass, inputClass } from "@/shared/ui/fields";
-import { collapsedEndDate, dayDiff, moveStart, scheduleChanged, valuesToBody, type EventFormValues } from "../lib/eventForm";
+import { collapsedEndDate, dayDiff, moveStart, repeatTouched, scheduleChanged, valuesToBody, type EventFormValues } from "../lib/eventForm";
 import {
   defaultCustomRule,
   describeRepeat,
@@ -87,7 +87,8 @@ export function EventForm({
   const labelDate = validDate(values.startDate) ? values.startDate : initial.startDate;
   const repeatChanged = JSON.stringify(values.repeat) !== JSON.stringify(initial.repeat);
   const countStillBlocked = countBlocked && !repeatChanged;
-  const problem = repeatProblem(values.repeat, labelDate);
+  // 저장 검사와 같게, 반복을 건드리지 않았으면 안내하지 않는다 (범위가 생기기 전 UNTIL 9999년 규칙에 막히지 않게)
+  const problem = repeatTouched(values, initial) ? repeatProblem(values.repeat, labelDate) : null;
 
   // 이벤트 핸들러에서만 부른다
   function update(next: EventFormValues) {
@@ -162,7 +163,7 @@ export function EventForm({
   const locationError = fieldError(error, "location");
   const timeError = ["startAt", "endAt", "startDate", "endDate"].map((field) => fieldError(error, field)).find(Boolean);
   const hasFieldError = Boolean(titleError || locationError || timeError);
-  const commonError = formError ?? (error && !hasFieldError ? errorMessage(error) : null);
+  const commonError = formError ?? (error && !hasFieldError ? saveErrorMessage(error) : null);
   const otherZone = !sameTimeZone(values.timezone, myTimeZone);
 
   return (
@@ -189,7 +190,8 @@ export function EventForm({
             <input
               type="date"
               aria-label="시작 날짜"
-              max="9999-12-31"
+              min={MIN_EVENT_DATE}
+              max={MAX_EVENT_DATE}
               value={values.startDate}
               onChange={(event) => changeStart("startDate", event.target.value)}
               className={timeFieldClass}
@@ -208,7 +210,8 @@ export function EventForm({
               <input
                 type="date"
                 aria-label="끝 날짜"
-                max="9999-12-31"
+                min={MIN_EVENT_DATE}
+                max={MAX_EVENT_DATE}
                 value={values.endDate}
                 onChange={(event) => changeEndDate(event.target.value)}
                 className={timeFieldClass}
@@ -312,6 +315,7 @@ export function EventForm({
               aria-label="설명"
               placeholder="설명"
               rows={3}
+              maxLength={5000}
               value={values.description}
               onChange={(event) => set("description", event.target.value)}
               autoFocus={initial.description === ""}

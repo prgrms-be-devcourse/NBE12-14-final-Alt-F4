@@ -10,15 +10,24 @@ export type SessionStatus = "unknown" | "authenticated" | "anonymous" | "unreach
 let accessToken: string | null = null;
 let status: SessionStatus = "unknown";
 let signedOutByUser = false;
+// 연결 장애·재시도 동안 기존 화면을 보존할 수 있는지. API 인증 여부는 status와 토큰으로 판단한다.
+let hasSessionContext = false;
+// 로그인·로그아웃·다른 탭의 로그인 전환보다 먼저 시작한 갱신 결과는 반영하지 않는다.
+let generation = 0;
+let snapshot: Readonly<{ status: SessionStatus; generation: number; hasSessionContext: boolean }> = { status, generation, hasSessionContext };
 const listeners = new Set<() => void>();
 
 function emit() {
+  snapshot = { status, generation, hasSessionContext };
   listeners.forEach((listener) => listener());
 }
 
 export const session = {
   getAccessToken: () => accessToken,
   getStatus: () => status,
+  // unknown → unknown인 계정 전환도 구독자가 알 수 있도록 세대를 포함한다.
+  getSnapshot: () => snapshot,
+  hasSessionContext: () => hasSessionContext,
   // 사용자가 로그아웃했는지 (세션 만료와 구분: 로그아웃이면 로그인 뒤 돌아갈 주소를 남기지 않는다)
   wasSignedOutByUser: () => signedOutByUser,
   subscribe(listener: () => void) {
@@ -28,12 +37,16 @@ export const session = {
     };
   },
   signIn(token: string) {
+    generation++;
+    hasSessionContext = true;
     accessToken = token;
     status = "authenticated";
     signedOutByUser = false;
     emit();
   },
   signOut(byUser = false) {
+    generation++;
+    hasSessionContext = false;
     accessToken = null;
     status = "anonymous";
     signedOutByUser = byUser;
@@ -41,6 +54,8 @@ export const session = {
   },
   // 다른 탭에서 (다른 계정일 수도 있게) 로그인했다: 토큰을 버리고 쿠키로 다시 복구한다
   reset() {
+    generation++;
+    hasSessionContext = false;
     accessToken = null;
     status = "unknown";
     emit();
@@ -48,6 +63,7 @@ export const session = {
   // 서버에 닿지 못한 뒤 "다시 시도"
   retry() {
     if (status !== "unreachable") return;
+    generation++;
     status = "unknown";
     emit();
   },
@@ -61,16 +77,21 @@ function markUnreachable() {
 
 type TokenResponse = { accessToken: string; tokenType: string; expiresIn: number };
 
-let refreshing: Promise<boolean> | null = null;
+let refreshing: { generation: number; promise: Promise<boolean> } | null = null;
 
 // Refresh 토큰은 쓸 때마다 바뀐다(회전). 같은 쿠키로 두 번 보내면 두 번째는 실패하므로
 // 이 탭 안에서는 진행 중인 갱신 하나를 모두가 기다리고, 탭끼리는 Web Locks로 순서를 맞춘다
 // (앞 탭이 받은 새 쿠키를 뒤 탭이 그대로 쓰게 된다)
 export function refreshSession(): Promise<boolean> {
-  refreshing ??= withRefreshLock(requestRefresh).finally(() => {
-    refreshing = null;
+  if (refreshing?.generation === generation) return refreshing.promise;
+  // Lock을 기다리는 동안 세션이 바뀌어도 이전 세대의 요청으로 취급한다.
+  const startedAt = generation;
+  const promise = withRefreshLock(() => requestRefresh(startedAt)).finally(() => {
+    // 이전 요청이 끝나도 새 세대에서 시작한 요청은 유지한다.
+    if (refreshing?.promise === promise) refreshing = null;
   });
-  return refreshing;
+  refreshing = { generation: startedAt, promise };
+  return promise;
 }
 
 // 아직 모르는 상태일 때만 쿠키로 로그인 상태를 복구한다
@@ -80,9 +101,11 @@ export function restoreSession(): Promise<boolean> {
 }
 
 // 401(쿠키 없음·만료·폐기)일 때만 로그아웃시킨다. 네트워크 오류·5xx·429는 쿠키가 살아 있을 수 있다
-async function requestRefresh(): Promise<boolean> {
+async function requestRefresh(startedAt: number): Promise<boolean> {
+  if (generation !== startedAt) return status === "authenticated";
   try {
     const res = await fetch(`${API_URL}/api/v1/auth/refresh`, { method: "POST", credentials: "include" });
+    if (generation !== startedAt) return status === "authenticated";
     if (res.status === 401) {
       session.signOut();
       return false;
@@ -92,9 +115,11 @@ async function requestRefresh(): Promise<boolean> {
       return false;
     }
     const body = (await res.json()) as TokenResponse;
+    if (generation !== startedAt) return status === "authenticated";
     session.signIn(body.accessToken);
     return true;
   } catch {
+    if (generation !== startedAt) return status === "authenticated";
     markUnreachable();
     return false;
   }

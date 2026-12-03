@@ -10,12 +10,14 @@ import type { CalendarSummary } from "@/features/calendar/types";
 import { errorMessage } from "@/shared/api/errors";
 import { Button, buttonClass } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
+import { ErrorText } from "@/shared/ui/fields";
 import { Modal } from "@/shared/ui/Modal";
 import { Spinner } from "@/shared/ui/Spinner";
 import { TextField } from "@/shared/ui/TextField";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { deleteShare, deleteShareImage, updateShare } from "../api";
-import { useMyShares } from "../hooks";
+import { shareQueryKeys, useMyShares } from "../hooks";
+import { readShareTags, shareTagLengthError } from "../tags";
 import type { MyShare, ShareUpdateRequest } from "../types";
 import { ShareCreateSection } from "./ShareCreateSection";
 import { ShareTagField } from "./ShareTagField";
@@ -40,8 +42,9 @@ export function ShareManagementScreen() {
     mutationFn: ({ shareId, body, image }: { shareId: string; body: ShareUpdateRequest; image?: File }) => updateShare(shareId, body, image),
     onSuccess: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["share", "mine"] }),
-        queryClient.invalidateQueries({ queryKey: ["share", "list"] }),
+        queryClient.invalidateQueries({ queryKey: shareQueryKeys.myLists }),
+        queryClient.invalidateQueries({ queryKey: shareQueryKeys.lists }),
+        queryClient.invalidateQueries({ queryKey: shareQueryKeys.tags }),
         queryClient.invalidateQueries({ queryKey: ["share", "detail"] }),
         queryClient.invalidateQueries({ queryKey: ["share", "preview"] }),
       ]);
@@ -51,7 +54,11 @@ export function ShareManagementScreen() {
   const removeImage = useMutation({
     mutationFn: deleteShareImage,
     onSuccess: async (_result, shareId) => {
-      await queryClient.invalidateQueries({ queryKey: ["share", "mine"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: shareQueryKeys.myLists }),
+        queryClient.invalidateQueries({ queryKey: shareQueryKeys.lists }),
+        queryClient.invalidateQueries({ queryKey: shareQueryKeys.detail(shareId) }),
+      ]);
       setSelected((share) => share?.shareId === shareId ? { ...share, imageUrl: null } : share);
     },
   });
@@ -143,10 +150,7 @@ export function ShareManagementScreen() {
               calendarId={ownedCalendars[0].id}
               ownedCalendars={ownedCalendars}
               compact
-              onCreated={() => {
-                void queryClient.invalidateQueries({ queryKey: ["share", "mine"] });
-                setCreateOpen(false);
-              }}
+              onCreated={() => setCreateOpen(false)}
             />
           ) : (
             <p className="text-sm text-muted">공유하려면 내가 만든 캘린더가 필요해요.</p>
@@ -217,6 +221,11 @@ function ShareEditor({
 }) {
   const [imageError, setImageError] = useState<string | null>(null);
   const [imageName, setImageName] = useState("");
+  const [tagError, setTagError] = useState<string | undefined>();
+  const [calendarError, setCalendarError] = useState<string | undefined>();
+  const linkedCalendarIds = new Set(share.calendars.map((calendar) => calendar.calendarId));
+  const requiresCalendar = !share.isPublic && linkedCalendarIds.size === 0;
+  const initialCalendarCount = ownedCalendars.filter((calendar) => linkedCalendarIds.has(calendar.id)).length;
 
   return (
     <form
@@ -224,8 +233,18 @@ function ShareEditor({
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
+        const calendarIds = form.getAll("calendarIds").map(Number);
+        if (requiresCalendar && calendarIds.length === 0) {
+          setCalendarError("캘린더를 하나 이상 골라 주세요.");
+          return;
+        }
+        setCalendarError(undefined);
         const title = String(form.get("title") ?? "").trim();
         const content = String(form.get("content") ?? "").trim() || null;
+        const tags = readShareTags(form);
+        const lengthError = shareTagLengthError(tags);
+        setTagError(lengthError);
+        if (lengthError) return;
         const imageFile = form.get("image");
         const image = imageFile instanceof File && imageFile.size > 0 ? imageFile : undefined;
         if (image && !ALLOWED_IMAGE_TYPES.includes(image.type)) {
@@ -237,13 +256,15 @@ function ShareEditor({
           return;
         }
         setImageError(null);
-        const calendarIds = form.getAll("calendarIds").map(Number);
+        // 선택이 그대로면 기존 캘린더 연결과 표시 순서를 유지한다.
+        const calendarSelectionChanged =
+          calendarIds.length !== initialCalendarCount || calendarIds.some((id) => !linkedCalendarIds.has(id));
         onSave({
           title,
           content,
           isPublic: form.get("isPublic") === "on",
-          tags: form.getAll("tags").map(String),
-          ...(ownedCalendars.length ? { calendarIds } : {}),
+          tags,
+          ...(calendarSelectionChanged ? { calendarIds } : {}),
         }, image);
       }}
     >
@@ -262,7 +283,7 @@ function ShareEditor({
         <input type="checkbox" name="isPublic" defaultChecked={share.isPublic} className="h-4 w-4 accent-brand" />
         공개 페이지로 표시
       </label>
-      <fieldset className="flex flex-col gap-2">
+      <fieldset className="flex flex-col gap-2" aria-describedby={calendarError ? "share-edit-calendars-error" : undefined}>
         <legend className="text-[13px] font-medium text-zinc-700">공유할 캘린더</legend>
         {ownedCalendars.length ? ownedCalendars.map((calendar) => (
           <label key={calendar.id} className="flex items-center gap-2 text-sm text-zinc-700">
@@ -270,16 +291,20 @@ function ShareEditor({
               type="checkbox"
               name="calendarIds"
               value={calendar.id}
-              defaultChecked={share.calendars.some((item) => item.calendarId === calendar.id)}
+              defaultChecked={linkedCalendarIds.has(calendar.id)}
+              onChange={() => setCalendarError(undefined)}
               className="h-4 w-4 accent-brand"
             />
             {calendar.name}
           </label>
         )) : (
-          <p className="text-xs text-muted">수정할 수 있는 내 캘린더가 없어요. 캘린더 연결은 현재 설정대로 유지됩니다.</p>
+          <p className="text-xs text-muted">
+            {requiresCalendar ? "공유를 수정하려면 먼저 캘린더를 만들어 주세요." : "수정할 수 있는 내 캘린더가 없어요. 캘린더 연결은 현재 설정대로 유지됩니다."}
+          </p>
         )}
+        <ErrorText id="share-edit-calendars-error" error={calendarError} />
       </fieldset>
-      <ShareTagField initialTags={share.tags} />
+      <ShareTagField initialTags={share.tags} error={tagError} disabled={saving || deletingImage} onChange={() => setTagError(undefined)} />
       <label className="flex flex-col gap-1 text-[13px] font-medium text-zinc-700">
         대표 이미지 변경 (선택)
         <input

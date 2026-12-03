@@ -16,3 +16,6 @@ app:
   cors:
     allowed-origins:
       - https://dev.livecalendar.cc
+
+  admin:
+    email: ${ADMIN_EMAIL}

@@ -9,10 +9,12 @@ import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.dto.RecurrenceScope
+import com.team4.live_calendar.domain.event.entity.Event
 import com.team4.live_calendar.domain.event.entity.EventExceptionType
 import com.team4.live_calendar.domain.event.entity.EventOption
 import com.team4.live_calendar.domain.event.repository.EventExceptionRepository
 import com.team4.live_calendar.domain.event.repository.EventRepository
+import com.team4.live_calendar.domain.notification.repository.EventHistoryRepository
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -27,6 +29,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @SpringBootTest
@@ -35,8 +38,12 @@ class EventRecurrenceScopeServiceTest(
     @Autowired private val eventService: EventService,
     @Autowired private val eventRepository: EventRepository,
     @Autowired private val eventExceptionRepository: EventExceptionRepository,
+    @Autowired private val eventHistoryRepository: EventHistoryRepository,
     @Autowired private val em: EntityManager,
 ) {
+
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
 
     private lateinit var owner: User
     private lateinit var viewer: User
@@ -139,7 +146,7 @@ class EventRecurrenceScopeServiceTest(
         eventService.update(owner.id!!, event.id, request, RecurrenceScope.THIS, occurrence)
 
     private fun deleteThis(event: EventResponse, occurrence: OffsetDateTime) =
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, occurrence)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, occurrence)
 
     // 한국 날짜 [from, to) 조회
     private fun findKst(fromDate: String, toDate: String, calendarIds: Collection<Long>? = null) =
@@ -359,14 +366,47 @@ class EventRecurrenceScopeServiceTest(
 
     @Test
     fun `시작과 끝이 같은 반복 일정의 회차도 이 일정만 삭제할 수 있다`() {
-        // given
-        val event = createWeekly(start = "2026-11-16T09:00", end = "2026-11-16T09:00")
+        // given: 끝 == 시작은 이제 서비스로 만들 수 없어, 예전에 저장된 일정처럼 엔티티를 직접 저장한다
+        val saved = persist(
+            Event.create(
+                calendar = calendar,
+                category = null,
+                user = owner,
+                title = "주간 회의",
+                description = null,
+                location = null,
+                startAt = kst("2026-11-16T09:00").toInstant(),
+                endAt = kst("2026-11-16T09:00").toInstant(),
+                timezone = "Asia/Seoul",
+                rrule = "FREQ=WEEKLY;BYDAY=MO",
+            ),
+        )
+        val event = EventResponse.from(saved)
 
         // when
         deleteThis(event, kst("2026-11-23T09:00"))
 
         // then
         assertEquals(EventExceptionType.DELETED, exceptionsOf(event).single().type)
+    }
+
+    @Test
+    fun `끝이 시작과 같으면 모든 일정·이 일정만·이후 수정 모두 400 INVALID_EVENT_TIME`() {
+        // given: 11/16, 11/23, 11/30 ...
+        val event = createWeekly()
+        val zeroLength = timedUpdate("2026-11-23T10:00", "2026-11-23T10:00")
+
+        // when & then
+        assertErrorCode(ErrorCode.INVALID_EVENT_TIME) {
+            eventService.update(owner.id!!, event.id, timedUpdate("2026-11-16T08:00", "2026-11-16T08:00"), RecurrenceScope.ALL)
+        }
+        assertErrorCode(ErrorCode.INVALID_EVENT_TIME) { updateThis(event, kst("2026-11-23T08:00"), zeroLength) }
+        assertErrorCode(ErrorCode.INVALID_EVENT_TIME) {
+            eventService.update(owner.id!!, event.id, zeroLength, RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-11-23T08:00"))
+        }
+        // 아무것도 바뀌지 않았다
+        assertTrue(exceptionsOf(event).isEmpty())
+        assertEquals("FREQ=WEEKLY;BYDAY=MO", eventRepository.findById(event.id).get().rrule)
     }
 
     // ===== scope 규칙 =====
@@ -406,7 +446,7 @@ class EventRecurrenceScopeServiceTest(
         assertErrorCode(ErrorCode.RECURRENCE_SCOPE_REQUIRED) {
             eventService.update(owner.id!!, event.id, timedUpdate("2026-11-16T08:00", "2026-11-16T09:00"))
         }
-        assertErrorCode(ErrorCode.RECURRENCE_SCOPE_REQUIRED) { eventService.delete(owner.id!!, event.id) }
+        assertErrorCode(ErrorCode.RECURRENCE_SCOPE_REQUIRED) { eventService.delete(owner.id!!, event.id, versionOf(event.id)) }
     }
 
     // ===== 오류 =====
@@ -418,7 +458,7 @@ class EventRecurrenceScopeServiceTest(
 
         // then
         assertErrorCode(ErrorCode.INVALID_INPUT) {
-            eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, null)
+            eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, null)
         }
     }
 
@@ -468,10 +508,10 @@ class EventRecurrenceScopeServiceTest(
 
         // then: 회차가 있는지 알 수 없도록 회차 확인보다 권한 검사가 먼저다
         assertErrorCode(ErrorCode.FORBIDDEN) {
-            eventService.delete(viewer.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-23T08:00"))
+            eventService.delete(viewer.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-23T08:00"))
         }
         assertErrorCode(ErrorCode.FORBIDDEN) {
-            eventService.delete(viewer.id!!, event.id, RecurrenceScope.THIS, kst("2026-11-24T08:00"))
+            eventService.delete(viewer.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, kst("2026-11-24T08:00"))
         }
         assertErrorCode(ErrorCode.FORBIDDEN) {
             eventService.update(
@@ -567,5 +607,374 @@ class EventRecurrenceScopeServiceTest(
 
         // then
         assertTrue(exceptionsOf(event).isEmpty())
+    }
+
+    // ===== 전체 수정의 글자 변경과 예외 (바뀐 칸이 시리즈의 옛 값과 같은 예외만 따라간다) =====
+
+    // 글자 칸을 직접 정하는 요청 (timedUpdate는 설명·장소가 고정이라 따로 둔다)
+    private fun textUpdate(
+        start: String,
+        end: String,
+        title: String = "주간 회의",
+        description: String? = null,
+        location: String? = null,
+        version: Long = 0,
+    ) = EventUpdateRequest(
+        categoryId = null,
+        title = title,
+        description = description,
+        location = location,
+        isAllDay = false,
+        startAt = kst(start),
+        endAt = kst(end),
+        timezone = null,
+        rrule = "FREQ=WEEKLY;BYDAY=MO",
+        version = version,
+    )
+
+    private fun updateAll(event: EventResponse, request: EventUpdateRequest) =
+        eventService.update(owner.id!!, event.id, request, RecurrenceScope.ALL)
+
+    // 일괄 UPDATE는 영속성 컨텍스트를 거치지 않는다. 테스트 트랜잭션에 남은 예외 객체 대신 DB 값을 다시 읽는다
+    private fun reloadExceptions(event: EventResponse) = em.run {
+        flush()
+        clear()
+        exceptionsOf(event).sortedBy { it.recurrenceId }
+    }
+
+    @Test
+    fun `시간만 옮긴 회차는 모든 일정의 제목 변경을 따라가고 시간은 그대로다`() {
+        // given: 11/23 회차를 11/25로 옮기기만 한다 (프론트는 바꾸지 않은 제목도 보낸다)
+        val event = createWeekly()
+        val moved = updateThis(event, kst("2026-11-23T08:00"), textUpdate("2026-11-25T08:00", "2026-11-25T09:00"))
+
+        // when
+        updateAll(event, textUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "새 이름", version = moved.version))
+
+        // then
+        val exception = reloadExceptions(event).single()
+        assertEquals("새 이름", exception.title)
+        assertEquals(kst("2026-11-25T08:00").toInstant(), exception.startAt)
+        assertEquals(listOf("새 이름", "새 이름", "새 이름"), findKst("2026-11-16", "2026-12-01").map { it.title })
+    }
+
+    @Test
+    fun `글자를 따라 바뀐 회차는 updated_at도 바뀐다`() {
+        // given
+        val event = createWeekly()
+        val moved = updateThis(event, kst("2026-11-23T08:00"), textUpdate("2026-11-25T08:00", "2026-11-25T09:00"))
+        val before = reloadExceptions(event).single().updatedAt
+
+        // when
+        updateAll(event, textUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "새 이름", version = moved.version))
+
+        // then: 일괄 UPDATE는 Auditing을 거치지 않아 직접 넣는다
+        assertTrue(reloadExceptions(event).single().updatedAt.isAfter(before))
+    }
+
+    @Test
+    fun `첫 회차에서 고른 이 일정과 이후로 제목만 바꿔도 시간만 옮긴 회차가 따라간다`() {
+        // given: 첫 회차의 "이후"는 서버가 모든 일정과 같게 처리한다
+        val event = createWeekly()
+        val moved = updateThis(event, kst("2026-11-23T08:00"), textUpdate("2026-11-25T08:00", "2026-11-25T09:00"))
+
+        // when
+        eventService.update(
+            owner.id!!, event.id,
+            textUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "새 이름", version = moved.version),
+            RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-11-16T08:00"),
+        )
+
+        // then
+        val exception = reloadExceptions(event).single()
+        assertEquals("새 이름", exception.title)
+        assertEquals(kst("2026-11-25T08:00").toInstant(), exception.startAt)
+    }
+
+    @Test
+    fun `첫 회차를 옮겨 둔 뒤 첫 회차에서 고른 이 일정과 이후로 제목을 바꾸면 그 회차도 따라간다`() {
+        // given: 첫 회차(11/16)를 11/17로 옮겼다. 첫 회차 "이후"는 그 회차 예외 줄을 불러온 뒤 모든 일정과 같게 처리한다
+        val event = createWeekly()
+        val moved = updateThis(event, kst("2026-11-16T08:00"), textUpdate("2026-11-17T08:00", "2026-11-17T09:00"))
+
+        // when
+        eventService.update(
+            owner.id!!, event.id,
+            textUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "새 이름", version = moved.version),
+            RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-11-16T08:00"),
+        )
+
+        // then: 불러온 줄도 일괄 UPDATE로 바뀌고, 나중에 옛 값으로 덮어써지지 않는다
+        val exception = reloadExceptions(event).single()
+        assertEquals("새 이름", exception.title)
+        assertEquals(kst("2026-11-17T08:00").toInstant(), exception.startAt)
+    }
+
+    @Test
+    fun `제목 앞뒤 공백은 저장된 값끼리 비교해 따라간 회차에도 다듬은 제목이 들어간다`() {
+        // given
+        val event = createWeekly()
+        val moved = updateThis(event, kst("2026-11-23T08:00"), textUpdate("2026-11-25T08:00", "2026-11-25T09:00"))
+
+        // when: 요청 제목에 앞뒤 공백 (서버는 제목을 다듬어 저장한다)
+        updateAll(event, textUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "  새 이름  ", version = moved.version))
+
+        // then
+        assertEquals("새 이름", reloadExceptions(event).single().title)
+    }
+
+    @Test
+    fun `장소를 다른 값으로 바꾸면 같던 회차만 따라가고 따로 바꾼 장소는 그대로다`() {
+        // given: 장소가 "회의실 A"인 시리즈. 11/23은 시간만 옮겼고, 11/30은 장소를 "회의실 B"로 따로 바꿨다
+        val event = createWeekly()
+        val located = updateAll(event, textUpdate("2026-11-16T08:00", "2026-11-16T09:00", location = "회의실 A"))
+        val first = updateThis(
+            event, kst("2026-11-23T08:00"),
+            textUpdate("2026-11-23T10:00", "2026-11-23T11:00", location = "회의실 A", version = located.version),
+        )
+        val second = updateThis(
+            event, kst("2026-11-30T08:00"),
+            textUpdate("2026-11-30T08:00", "2026-11-30T09:00", location = "회의실 B", version = first.version),
+        )
+
+        // when
+        updateAll(event, textUpdate("2026-11-16T08:00", "2026-11-16T09:00", location = "회의실 C", version = second.version))
+
+        // then
+        val (moved, relocated) = reloadExceptions(event)
+        assertEquals("회의실 C", moved.location)
+        assertEquals("회의실 B", relocated.location)
+    }
+
+    @Test
+    fun `제목을 따로 바꾼 회차는 모든 일정의 제목 변경 뒤에도 그대로다`() {
+        // given
+        val event = createWeekly()
+        val renamed = updateThis(event, kst("2026-11-23T08:00"), textUpdate("2026-11-23T08:00", "2026-11-23T09:00", title = "특별 회의"))
+
+        // when
+        updateAll(event, textUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "새 이름", version = renamed.version))
+
+        // then
+        assertEquals("특별 회의", reloadExceptions(event).single().title)
+        assertEquals(listOf("새 이름", "특별 회의", "새 이름"), findKst("2026-11-16", "2026-12-01").map { it.title })
+    }
+
+    @Test
+    fun `설명이 없던 시리즈에 설명을 넣으면 설명을 안 바꾼 회차에도 들어간다`() {
+        // given: 11/23은 시간만, 11/30은 설명을 따로 넣었다
+        val event = createWeekly()
+        val first = updateThis(event, kst("2026-11-23T08:00"), textUpdate("2026-11-23T10:00", "2026-11-23T11:00"))
+        val second = updateThis(
+            event, kst("2026-11-30T08:00"),
+            textUpdate("2026-11-30T08:00", "2026-11-30T09:00", description = "따로 쓴 설명", version = first.version),
+        )
+
+        // when: 설명·장소를 처음 넣는다
+        updateAll(
+            event,
+            textUpdate("2026-11-16T08:00", "2026-11-16T09:00", description = "새 설명", location = "회의실", version = second.version),
+        )
+
+        // then
+        val (moved, described) = reloadExceptions(event)
+        assertEquals("새 설명", moved.description)
+        assertEquals("회의실", moved.location)
+        assertEquals("따로 쓴 설명", described.description)
+        assertEquals("회의실", described.location)
+    }
+
+    @Test
+    fun `설명을 지우면 시리즈 설명과 같던 회차의 설명도 지워진다`() {
+        // given: 설명이 있는 시리즈, 11/23은 시간만 옮김
+        val event = createWeekly()
+        val described = updateAll(event, textUpdate("2026-11-16T08:00", "2026-11-16T09:00", description = "원래 설명"))
+        val moved = updateThis(
+            event, kst("2026-11-23T08:00"),
+            textUpdate("2026-11-23T10:00", "2026-11-23T11:00", description = "원래 설명", version = described.version),
+        )
+
+        // when
+        updateAll(event, textUpdate("2026-11-16T08:00", "2026-11-16T09:00", description = null, version = moved.version))
+
+        // then
+        assertNull(reloadExceptions(event).single().description)
+    }
+
+    @Test
+    fun `내용 없이 지운 회차는 모든 일정의 제목 변경 뒤에도 비어 있고 복원하면 원래 회차로 돌아간다`() {
+        // given: 바꾸지 않은 회차를 지운다 (내용 없는 DELETED)
+        val event = createWeekly()
+        deleteThis(event, kst("2026-11-23T08:00"))
+
+        // when: 제목과 함께 null이던 설명·장소도 넣는다 (null 비교가 내용 없는 줄까지 잡지 않는지)
+        updateAll(
+            event,
+            textUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "새 이름", description = "새 설명", location = "회의실", version = 1),
+        )
+
+        // then: 내용은 비어 있다
+        val exception = reloadExceptions(event).single()
+        assertEquals(EventExceptionType.DELETED, exception.type)
+        assertNull(exception.startAt)
+        assertNull(exception.title)
+        assertNull(exception.description)
+        assertNull(exception.location)
+
+        // 복원하면 예외 줄이 지워지고 새 제목의 원래 회차로 돌아온다
+        val restored = eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00"))
+        assertEquals("새 이름", restored.title)
+        assertTrue(reloadExceptions(event).isEmpty())
+    }
+
+    @Test
+    fun `내용을 남긴 채 휴지통에 간 회차는 새 제목을 따라가고 복원하면 새 제목의 바뀐 회차다`() {
+        // given: 11/23을 11/25로 옮긴 뒤 휴지통으로
+        val event = createWeekly()
+        val moved = updateThis(event, kst("2026-11-23T08:00"), textUpdate("2026-11-25T08:00", "2026-11-25T09:00"))
+        deleteThis(event, kst("2026-11-23T08:00"))
+
+        // when
+        updateAll(event, textUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "새 이름", version = moved.version + 1))
+
+        // then
+        assertEquals("새 이름", reloadExceptions(event).single().title)
+        val restored = eventService.restore(owner.id!!, event.id, kst("2026-11-23T08:00"))
+        assertEquals("새 이름", restored.title)
+        assertEquals(kst("2026-11-25T08:00").toInstant(), restored.startAt)
+        assertEquals(EventExceptionType.MODIFIED, reloadExceptions(event).single().type)
+    }
+
+    @Test
+    fun `모든 일정에서 시간과 제목을 같이 바꾸면 지금처럼 예외가 모두 지워진다`() {
+        // given
+        val event = createWeekly()
+        val moved = updateThis(event, kst("2026-11-23T08:00"), textUpdate("2026-11-25T08:00", "2026-11-25T09:00"))
+
+        // when
+        updateAll(event, textUpdate("2026-11-16T09:00", "2026-11-16T10:00", title = "새 이름", version = moved.version))
+
+        // then
+        assertTrue(reloadExceptions(event).isEmpty())
+        assertEquals(listOf("새 이름", "새 이름", "새 이름"), findKst("2026-11-16", "2026-12-01").map { it.title })
+    }
+
+    @Test
+    fun `모든 일정 글자 수정은 예외가 바뀌어도 version이 1 오르고 이력은 하나다`() {
+        // given
+        val event = createWeekly()
+        val moved = updateThis(event, kst("2026-11-23T08:00"), textUpdate("2026-11-25T08:00", "2026-11-25T09:00"))
+        val historyBefore = eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size
+
+        // when
+        val response = updateAll(event, textUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "새 이름", version = moved.version))
+
+        // then
+        assertEquals(moved.version + 1, response.version)
+        assertEquals(historyBefore + 1, eventHistoryRepository.findAllByEventIdOrderByIdAsc(event.id).size)
+    }
+
+    @Test
+    fun `1900~2200년 밖 회차는 이 일정만·이후 수정과 삭제 모두 404 OCCURRENCE_NOT_FOUND`() {
+        // given: 끝없는 매주 월요일. 2201-01-05는 규칙상 회차지만 범위 밖이다
+        val event = createWeekly()
+
+        listOf(kst("2201-01-05T08:00"), kst("9999-12-06T08:00")).forEach { occurrence ->
+            val request = timedUpdate(occurrence.toString().take(16), occurrence.plusHours(1).toString().take(16), title = "바꾼 회의")
+
+            // when & then
+            assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { updateThis(event, occurrence, request) }
+            assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) {
+                eventService.update(owner.id!!, event.id, request, RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
+            }
+            assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { deleteThis(event, occurrence) }
+            assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) {
+                eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
+            }
+        }
+        // 아무것도 바뀌지 않았다
+        assertTrue(exceptionsOf(event).isEmpty())
+        assertEquals("FREQ=WEEKLY;BYDAY=MO", eventRepository.findById(event.id).get().rrule)
+    }
+
+    @Test
+    fun `종일 반복은 날짜로 범위를 봐서 2201년 1월 1일 회차도 404 OCCURRENCE_NOT_FOUND`() {
+        // given: 끝없는 매일 종일. 2201-01-01은 UTC 범위(하루 여유) 안이지만 날짜로는 범위 밖이다
+        val event = eventService.create(
+            owner.id!!,
+            EventCreateRequest(
+                calendarId = calendar.id!!,
+                categoryId = null,
+                title = "매일",
+                description = null,
+                location = null,
+                isAllDay = true,
+                startDate = LocalDate.parse("2026-11-16"),
+                endDate = LocalDate.parse("2026-11-16"),
+                rrule = "FREQ=DAILY",
+            ),
+        )
+        val occurrence = OffsetDateTime.parse("2201-01-01T00:00:00Z")
+
+        // when & then
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) { deleteThis(event, occurrence) }
+        assertErrorCode(ErrorCode.OCCURRENCE_NOT_FOUND) {
+            eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
+        }
+        assertTrue(exceptionsOf(event).isEmpty())
+        // 2200-12-31 회차는 지울 수 있다
+        deleteThis(event, OffsetDateTime.parse("2200-12-31T00:00:00Z"))
+        assertEquals(EventExceptionType.DELETED, exceptionsOf(event).single().type)
+    }
+
+    @Test
+    fun `범위가 생기기 전 저장된 UNTIL 9999년 규칙은 그대로 보내면 모든 일정·이후 수정이 되고 바꾸면 400 INVALID_RECURRENCE`() {
+        // given: 예전에 저장된 일정처럼 엔티티를 직접 저장한다 (지금은 UNTIL 9999년을 만들 수 없다)
+        val legacyRule = "FREQ=WEEKLY;BYDAY=MO;UNTIL=99991231T235959Z"
+        fun persistLegacy() = EventResponse.from(
+            persist(
+                Event.create(
+                    calendar = calendar,
+                    category = null,
+                    user = owner,
+                    title = "주간 회의",
+                    description = null,
+                    location = null,
+                    startAt = kst("2026-11-16T08:00").toInstant(),
+                    endAt = kst("2026-11-16T09:00").toInstant(),
+                    timezone = "Asia/Seoul",
+                    rrule = legacyRule,
+                ),
+            ),
+        )
+        val all = persistLegacy()
+        val following = persistLegacy()
+
+        // when
+        val allResult = eventService.update(
+            owner.id!!, all.id,
+            timedUpdate("2026-11-16T08:00", "2026-11-16T09:00", title = "제목만 바꿈", rrule = legacyRule, version = versionOf(all.id)),
+            RecurrenceScope.ALL,
+        )
+        val followingResult = eventService.update(
+            owner.id!!, following.id,
+            timedUpdate("2026-11-23T08:00", "2026-11-23T09:00", title = "이후 바꿈", rrule = legacyRule, version = versionOf(following.id)),
+            RecurrenceScope.THIS_AND_FOLLOWING, kst("2026-11-23T08:00"),
+        )
+
+        // then
+        assertEquals("제목만 바꿈", allResult.title)
+        assertEquals("이후 바꿈", followingResult.title)
+        // 규칙을 바꾸면 UNTIL 범위를 검사한다
+        assertErrorCode(ErrorCode.INVALID_RECURRENCE) {
+            eventService.update(
+                owner.id!!, all.id,
+                timedUpdate(
+                    "2026-11-16T08:00", "2026-11-16T09:00",
+                    rrule = "FREQ=WEEKLY;BYDAY=MO;UNTIL=99991230T235959Z", version = versionOf(all.id),
+                ),
+                RecurrenceScope.ALL,
+            )
+        }
     }
 }

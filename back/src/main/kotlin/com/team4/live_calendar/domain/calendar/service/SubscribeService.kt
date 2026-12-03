@@ -9,6 +9,7 @@ import com.team4.live_calendar.domain.calendar.repository.CalendarRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.category.repository.CategoryOptionRepository
 import com.team4.live_calendar.domain.event.repository.EventOptionRepository
+import com.team4.live_calendar.domain.room.realtime.SharedEventRoomSignals
 import com.team4.live_calendar.domain.share.repository.ShareCalendarConnectionRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -36,6 +37,7 @@ class SubscribeService(
     private val calendarGroupService: CalendarGroupService,
     private val entityManager: EntityManager,
     private val eventPublisher: ApplicationEventPublisher,
+    private val sharedEventRoomSignals: SharedEventRoomSignals,
 ) {
     @Transactional
     fun subscribe(userId: Long, groupId: Long, calendarId: Long): Long {
@@ -67,6 +69,8 @@ class SubscribeService(
             }
             throw e
         }
+        // 다시 구독하면 전에 조율방에 공유해 둔 이 캘린더 일정이 다시 보인다 (공유 페이지 일괄 구독도 여기를 지난다)
+        sharedEventRoomSignals.userCalendarChanged(userId, calendarId)
         return checkNotNull(saved.id)
     }
 
@@ -84,8 +88,11 @@ class SubscribeService(
         eventOptionRepository.deleteAllBySubscribeId(subscriptionId)
         categoryOptionRepository.deleteAllBySubscribeId(subscriptionId)
         subscribeRepository.delete(subscription)
+        // 내가 조율방에 공유한 이 캘린더 일정이 가려진다. 캘린더가 지워질 수 있는 deleteIfUnused보다 먼저 방을 찾는다
+        sharedEventRoomSignals.userCalendarChanged(userId, calendarId)
         // 주인이 탈퇴한 캘린더에서 마지막 구독자가 빠지면 아무도 지울 수 없는 캘린더가 남지 않게 지운다
         calendarService.deleteIfUnused(calendarId)
+        eventPublisher.publishEvent(DisplayChangedEvent(userId))
     }
 
     // 알림 켜고 끄기도 내 화면 설정이라 내 다른 기기에 표시 신호를 보낸다 (그룹 조회의 notificationEnabled가 바뀐다)
@@ -121,11 +128,14 @@ class SubscribeService(
             throw BusinessException(ErrorCode.PUBLIC_SHARE_CALENDAR_NOT_FOUND)
         }
 
-        val groupId = groupRepository.findFirstByUserIdAndNameOrderByIdAsc(userId, groupName)?.id
-            ?: calendarGroupService.create(userId, CalendarGroupRequest(name = groupName)).id
+        val existingGroupId = groupRepository.findFirstByUserIdAndNameOrderByIdAsc(userId, groupName)?.id
+        val groupId = existingGroupId ?: calendarGroupService.create(userId, CalendarGroupRequest(name = groupName)).id
 
-        return calendarIds.map { calendarId ->
+        val subscriptionIds = calendarIds.map { calendarId ->
             subscribe(userId = userId, groupId = groupId, calendarId = calendarId)
         }
+        // 새 그룹을 만들 때는 CalendarGroupService가 같은 트랜잭션에서 발행한다.
+        if (existingGroupId != null) eventPublisher.publishEvent(DisplayChangedEvent(userId))
+        return subscriptionIds
     }
 }

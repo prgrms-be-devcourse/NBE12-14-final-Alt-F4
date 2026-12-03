@@ -21,14 +21,11 @@ export function Providers({ children }: { children: ReactNode }) {
       }),
   );
 
-  // 로그인 상태가 끝나면(로그아웃·세션 만료·다른 탭의 계정 전환) 받아 둔 데이터를 모두 지운다
-  // 다음 사람이 같은 브라우저로 로그인해도 이전 사람의 그룹·일정이 보이지 않게 한다. 토큰 갱신 때는 지우지 않는다
+  // 로그아웃·세션 만료·다른 탭의 계정 전환이면 이전 사람의 데이터를 지운다.
+  // 연결 장애·재시도는 기존 세션이 끝난 것이 아니므로 폼에 필요한 조회 캐시를 유지한다.
   useEffect(() => {
-    let previous = session.getStatus();
     return session.subscribe(() => {
-      const current = session.getStatus();
-      if (previous === "authenticated" && current !== "authenticated") queryClient.clear();
-      previous = current;
+      if (!session.hasSessionContext()) queryClient.clear();
     });
   }, [queryClient]);
 

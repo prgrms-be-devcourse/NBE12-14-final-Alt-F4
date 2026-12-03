@@ -20,9 +20,11 @@ import com.team4.live_calendar.domain.event.repository.EventExceptionRepository
 import com.team4.live_calendar.domain.event.repository.EventOptionRepository
 import com.team4.live_calendar.domain.event.repository.EventRepository
 import com.team4.live_calendar.domain.notification.repository.NotificationRepository
+import com.team4.live_calendar.domain.room.realtime.SharedEventRoomSignals
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.domain.room.repository.SchedulingRoomRepository
 import com.team4.live_calendar.domain.share.repository.ShareCalendarConnectionRepository
+import com.team4.live_calendar.domain.share.repository.ShareInfoRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
@@ -52,12 +54,14 @@ class CalendarService(
     private val eventExceptionRepository: EventExceptionRepository,
     private val eventOptionRepository: EventOptionRepository,
     private val roomSharedEventRepository: RoomSharedEventRepository,
+    private val sharedEventRoomSignals: SharedEventRoomSignals,
     private val eventRepository: EventRepository,
     private val categoryOptionRepository: CategoryOptionRepository,
     private val eventCategoryRepository: EventCategoryRepository,
     private val calendarInvitationRepository: CalendarInvitationRepository,
     private val calendarMemberInvitationRepository: CalendarMemberInvitationRepository,
     private val shareCalendarConnectionRepository: ShareCalendarConnectionRepository,
+    private val shareInfoRepository: ShareInfoRepository,
     // 바뀐 사실만 이벤트로 알리고, 커밋 뒤 SyncSignalListener가 STOMP 신호로 보낸다
     private val eventPublisher: ApplicationEventPublisher,
 ) {
@@ -71,7 +75,8 @@ class CalendarService(
         val group = request.groupId?.let { findMyGroup(userId, it) }
             ?: calendarGroupService.findOrCreateDefaultGroup(userId)
         val calendar = calendarRepository.save(
-            Calendar.create(request.name, request.description, request.color, timezone),
+            // 색은 소문자로 저장한다 (프론트 색 고르기가 소문자로 비교)
+            Calendar.create(request.name, request.description, request.color?.lowercase(), timezone),
         )
         val owner = Subscribe.create(
             user = userRepository.getReferenceById(userId),
@@ -98,14 +103,16 @@ class CalendarService(
         val subscribe = checkOwner(findMySubscribe(userId, calendar))
         eventPublisher.publishEvent(CalendarChangedEvent(SyncType.CALENDAR_UPDATED, calendarId))
         val timezone = givenTimezone(request.timezone) ?: calendar.timezone
-        calendar.update(request.name, request.description, request.color, timezone)
+        // 조율방 공유 일정은 "캘린더 이름도 보이기"일 때 이름이 보인다
+        if (request.name.trim() != calendar.name) sharedEventRoomSignals.calendarChanged(calendarId)
+        calendar.update(request.name, request.description, request.color?.lowercase(), timezone)
         return CalendarResponse.from(subscribe)
     }
 
     // 내 이용 관계의 그룹만 바꾼다. 원본·역할·다른 사람의 배치는 그대로
     @Transactional
     fun moveGroup(userId: Long, calendarId: Long, request: CalendarGroupMoveRequest): CalendarResponse {
-        val subscribe = findMySubscribe(userId, findCalendar(calendarId))
+        val subscribe = findMySubscribeForUpdate(userId, calendarId)
         eventPublisher.publishEvent(DisplayChangedEvent(userId))
         subscribe.moveTo(findMyGroup(userId, requireNotNull(request.groupId)))
         return CalendarResponse.from(subscribe)
@@ -115,16 +122,16 @@ class CalendarService(
     // 역할과 상관없이 이용 관계가 있으면 바꿀 수 있다. 원본과 다른 사람의 화면은 그대로
     @Transactional
     fun changeDisplay(userId: Long, calendarId: Long, request: CalendarDisplayRequest) {
-        val subscribe = findMySubscribe(userId, findCalendar(calendarId))
+        val subscribe = findMySubscribeForUpdate(userId, calendarId)
         eventPublisher.publishEvent(DisplayChangedEvent(userId))
-        subscribe.changeDisplay(requireNotNull(request.isVisible), request.color)
+        subscribe.changeDisplay(requireNotNull(request.isVisible), request.color?.lowercase())
     }
 
     // OWNER만. 캘린더와 연결 데이터를 FK 순서대로 모두 지운다 (다른 사람의 이용 관계·구독 포함)
     // 조율방이 공통 캘린더로 쓰면 409로 막고 아무것도 지우지 않는다. 알림은 남기고 캘린더 칸만 비운다
     // 엔티티를 하나씩 불러 지우지 않고 캘린더 ID로 한 번에 지워서, 일정이 많아도 쿼리 수가 같다
-    // 일정 수정과 겹치면 일정 줄 잠금으로 차례로 처리한다. 확인과 삭제 사이에 다른 요청이 조율방이나 새 일정을 만들면
-    // FK 때문에 실패할 수 있다 (드물어서 막지 않음)
+    // 일정 수정·숨기기와 겹치면 캘린더 줄 잠금으로 차례로 처리한다. 확인과 삭제 사이에 다른 요청이 새 일정·카테고리·구독을 만들면
+    // FK에 걸린 쪽이 409 CONCURRENT_UPDATE_CONFLICT를 받는다 (다시 보내면 정상 처리)
     @Transactional
     fun delete(userId: Long, calendarId: Long) {
         // 구독 취소·회원 탈퇴와 같은 순서로 캘린더 줄을 먼저 잠근다 (순서가 다르면 서로의 이용 관계 줄을 기다리다 교착이 난다)
@@ -152,7 +159,7 @@ class CalendarService(
 
     // 마지막 이용 관계가 빠진 캘린더를 지운다 (lockForLeave로 잠그고 관계를 지운 뒤 부른다)
     // 이용하는 사람이 없으면 OWNER 확인을 할 사람도 없어서 권한 확인 없이 지운다. 남겨 두면 아무도 지울 수 없는 캘린더가 된다
-    // 조율방이 쓰는 캘린더는 이용 관계가 없어도 방이 가리키므로 남긴다 (방 삭제 뒤의 공통 캘린더)
+    // 방이 아직 참조하는 캘린더는 유지한다. 방 삭제 경로는 연결을 해제한 뒤 여기를 부른다.
     @Transactional
     fun deleteIfUnused(calendarId: Long) {
         if (subscribeRepository.findAllByCalendarIdForUpdate(calendarId).isNotEmpty()) return
@@ -161,9 +168,12 @@ class CalendarService(
     }
 
     private fun deleteWithData(calendarId: Long) {
-        // 일정 수정이 일정 줄을 먼저 잠그므로, 삭제도 첫 삭제 전에 일정 줄을 같은 순서(id 순)로 잠가 데드락을 막는다
+        // 첫 삭제 전에 일정 줄을 id 순으로 잠근다 (캘린더 줄 X 뒤. 일정 수정·숨기기도 캘린더 줄 S → 일정 줄 순서라 데드락이 없다.
+        // 휴지통 이동·복원·자동 정리는 캘린더 줄을 잠그지 않고 일정 줄만 잠가 이 잠금에서 차례를 기다린다)
         // 권한 확인 뒤에 잠가 권한 없는 요청이 남의 일정 줄을 잠그지 못하게 한다
         eventRepository.lockAllInCalendar(calendarId)
+        // 공유 줄을 지우기 전에 방을 찾는다 (일반 조회라 잠금 뒤)
+        sharedEventRoomSignals.calendarChanged(calendarId)
         // 409로 막힌 삭제는 알리지 않는다. 지운 뒤에도 브로커 구독은 남아 있어 구독자가 받는다
         eventPublisher.publishEvent(CalendarChangedEvent(SyncType.CALENDAR_DELETED, calendarId))
         notificationRepository.clearCalendar(calendarId)
@@ -177,7 +187,9 @@ class CalendarService(
         calendarMemberInvitationRepository.deleteAllInCalendar(calendarId)
         calendarInvitationRepository.deleteAllInCalendar(calendarId)
         subscribeRepository.deleteAllInCalendar(calendarId)
+        val shareIds = shareInfoRepository.lockShareIdsByCalendarId(calendarId)
         shareCalendarConnectionRepository.deleteAllInCalendar(calendarId)
+        if (shareIds.isNotEmpty()) shareInfoRepository.unpublishEmptyShares(shareIds)
         // 벌크 삭제라 SQL이 바로 나간다 (delete(entity)는 커밋 때 나가서 테스트가 마지막 FK 오류를 못 잡는다)
         // 위에서 불러 둔 캘린더·이용 관계 엔티티는 컨텍스트에 남지만 다시 쓰지 않는다
         calendarRepository.deleteCalendar(calendarId)
@@ -190,6 +202,15 @@ class CalendarService(
     private fun findMySubscribe(userId: Long, calendar: Calendar): Subscribe =
         subscribeRepository.findByUserIdAndCalendarId(userId, requireNotNull(calendar.id))
             ?: throw BusinessException(ErrorCode.FORBIDDEN)
+
+    // 내 화면 설정(표시·그룹)을 바꿀 이용 관계를 잠가 읽는다. 저장 때 모든 칸을 UPDATE해서, 잠그지 않고 읽으면
+    // 동시에 바꾼 다른 칸(알림 켜기·끄기 등)을 옛 값으로 되돌린다. 알림 변경(SubscribeService)과 같은 줄 잠금으로 차례로 처리한다
+    // 트랜잭션의 첫 조회여야 한다 (앞 요청이 커밋한 값을 읽도록). 없으면 캘린더가 없을 때 404, 이용 관계가 없을 때 403 (findMySubscribe와 같음)
+    private fun findMySubscribeForUpdate(userId: Long, calendarId: Long): Subscribe =
+        subscribeRepository.findForUpdate(userId, calendarId) ?: run {
+            findCalendar(calendarId)
+            throw BusinessException(ErrorCode.FORBIDDEN)
+        }
 
     // 캘린더 자체를 바꾸거나 지우는 건 OWNER만 (EDITOR는 일정만 편집)
     private fun checkOwner(subscribe: Subscribe): Subscribe {

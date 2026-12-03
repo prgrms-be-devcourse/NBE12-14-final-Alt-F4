@@ -48,6 +48,9 @@ class EventRecurrenceFollowingServiceTest(
     @Autowired private val em: EntityManager,
 ) {
 
+    // 지금 저장된 일정의 version (삭제는 상세 창을 열 때 받은 version을 보낸다)
+    private fun versionOf(eventId: Long): Long = eventRepository.findById(eventId).get().version
+
     private lateinit var owner: User
     private lateinit var viewer: User
     private lateinit var calendar: Calendar
@@ -138,10 +141,10 @@ class EventRecurrenceFollowingServiceTest(
         eventService.update(userId, event.id, request, RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
 
     private fun deleteFollowing(event: EventResponse, occurrence: OffsetDateTime?, userId: Long = owner.id!!) =
-        eventService.delete(userId, event.id, RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
+        eventService.delete(userId, event.id, versionOf(event.id), RecurrenceScope.THIS_AND_FOLLOWING, occurrence)
 
     private fun deleteThis(event: EventResponse, occurrence: OffsetDateTime) =
-        eventService.delete(owner.id!!, event.id, RecurrenceScope.THIS, occurrence)
+        eventService.delete(owner.id!!, event.id, versionOf(event.id), RecurrenceScope.THIS, occurrence)
 
     // 한국 날짜 [from, to) 조회
     private fun findKst(fromDate: String, toDate: String, userId: Long = owner.id!!) =
@@ -193,6 +196,24 @@ class EventRecurrenceFollowingServiceTest(
         assertFalse(rrule.contains("COUNT"))
         assertTrue(rrule.contains("UNTIL=20261129T225959Z"))
         assertEquals(2, findKst("2026-11-16", "2027-01-31").size)
+    }
+
+    @Test
+    fun `이 일정과 이후 수정에서 보낸 COUNT는 원래 남은 횟수가 아니라 새 일정의 횟수다`() {
+        // given: 11/16부터 10번 반복
+        val event = createWeekly(rrule = "FREQ=WEEKLY;BYDAY=MO;COUNT=10")
+
+        // when: 3번째 회차(11/30)부터 같은 COUNT=10을 보낸다 (프론트는 종료를 다시 고르게 하고, 고른 값을 그대로 보낸다)
+        val response = updateFollowing(
+            event,
+            kst("2026-11-30T08:00"),
+            timedUpdate("2026-11-30T08:00", "2026-11-30T09:00", rrule = "FREQ=WEEKLY;BYDAY=MO;COUNT=10"),
+        )
+
+        // then: 앞에 2번(11/16, 11/23)이 남고, 새 일정은 11/30부터 10번(2027-02-01까지)이라 모두 12번이다
+        assertTrue(seriesOf(response).rrule!!.contains("COUNT=10"))
+        assertEquals(10, findKst("2026-11-16", "2027-02-15").count { it.id == response.id })
+        assertEquals(12, findKst("2026-11-16", "2027-02-15").size)
     }
 
     @Test

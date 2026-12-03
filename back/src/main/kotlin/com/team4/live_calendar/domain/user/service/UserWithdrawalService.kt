@@ -18,6 +18,8 @@ import com.team4.live_calendar.domain.user.dto.UserWithdrawRequest
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
+import com.team4.live_calendar.global.security.UserWithdrawnEvent
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -40,6 +42,7 @@ class UserWithdrawalService(
     private val shareService: ShareService,
     private val notificationRepository: NotificationRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
 
     @Transactional
@@ -65,7 +68,10 @@ class UserWithdrawalService(
         notificationRepository.deleteAllByUserId(userId)
         refreshTokenRepository.deleteAllByUserId(userId)
         // 6. 개인정보를 지운다 (줄과 id는 남는다)
-        user.withdraw(Instant.now())
+        val now = Instant.now()
+        user.withdraw(now)
+        // 7. Refresh Token은 위에서 지웠지만 이미 나간 Access Token은 만료까지 유효하다. 커밋 뒤 남은 토큰을 거절하고 열린 화면에 로그아웃 신호를 보낸다
+        eventPublisher.publishEvent(UserWithdrawnEvent(userId, now))
     }
 
     // 관계마다: 캘린더 줄 잠금 → (OWNER면 링크 폐기) → 내 관계 삭제 → 남은 사람이 없으면 캘린더 삭제

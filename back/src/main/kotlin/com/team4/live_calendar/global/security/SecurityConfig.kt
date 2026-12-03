@@ -53,9 +53,12 @@ class SecurityConfig(
 
                 // 공개 캘린더 둘러보기: 로그인하지 않아도 본다 (공개 공유만 돌려준다. 공유 만들기·구독은 로그인 필요)
                 authorize(HttpMethod.GET, "/api/v1/shares/mine", authenticated)
+                authorize(HttpMethod.GET, "/api/v1/shares/tags", authenticated)
                 authorize(HttpMethod.GET, "/api/v1/shares", permitAll)
                 authorize(HttpMethod.GET, "/api/v1/shares/*", permitAll)
                 authorize(HttpMethod.GET, "/api/v1/shares/*/calendars/*", permitAll)
+                authorize(HttpMethod.GET, "/api/v1/explore-home", permitAll)
+                authorize(HttpMethod.GET, "/api/v1/admin/explore-home", permitAll)
 
                 authorize(anyRequest, authenticated)
             }

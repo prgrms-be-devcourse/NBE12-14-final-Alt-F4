@@ -30,7 +30,22 @@ type Props = {
   // 시간 격자
   renderDay: (index: number) => ReactNode; // 그날 열 안의 블록 (열은 relative)
   onColumnClick?: (day: Date, minute: number) => void; // 빈 칸 클릭 (30분 단위로 내린 분)
+  // 보이는 날이 바뀌면 날짜 열을 부드럽게 바꾼다: 앞뒤 이동은 그쪽에서 밀려 들어오고, 날 수가 바뀌면(주↔일) 흐렸다 나타난다
+  slideOnChange?: boolean;
 };
+
+const SLIDE_PX = 40;
+const SLIDE_OPTIONS: KeyframeAnimationOptions = { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+
+// 옮긴 만큼 반대쪽을 잘라서 원래 열 자리 밖(왼쪽 시각 줄 위)에는 그리지 않는다
+function slideFrames(direction: 1 | -1): Keyframe[] {
+  const clip = direction > 0 ? `inset(0 ${SLIDE_PX}px 0 0)` : `inset(0 0 0 ${SLIDE_PX}px)`;
+  return [
+    { opacity: 0, transform: `translateX(${direction * SLIDE_PX}px)`, clipPath: clip },
+    { opacity: 1, transform: "none", clipPath: "inset(0)" },
+  ];
+}
+const FADE_FRAMES: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }];
 
 // 주·일 시간 격자 뼈대: 날짜 머리, 종일 줄, 0~24시 시간 줄, 지금 선, 처음 스크롤 위치
 // 무엇을 그릴지(일정·공유 일정)와 조회는 쓰는 쪽이 정한다 (메인 달력 TimeGridView, 조율방 달력)
@@ -49,12 +64,27 @@ export function TimeGrid({
   onAllDayClick,
   renderDay,
   onColumnClick,
+  slideOnChange = false,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const dayCount = days.length;
   const startMinute = visibleMinutes?.start ?? 0;
   const endMinute = visibleMinutes?.end ?? 1440;
   const firstKey = days[0].getTime();
+
+  // 날짜 열 세 곳(머리·종일 줄·시간 격자)을 같이 움직인다. 시각 줄은 그대로 둔다
+  const headerColumns = useRef<HTMLDivElement>(null);
+  const allDayColumns = useRef<HTMLDivElement>(null);
+  const timeColumns = useRef<HTMLDivElement>(null);
+  const shown = useRef({ first: firstKey, count: dayCount });
+  useLayoutEffect(() => {
+    const before = shown.current;
+    shown.current = { first: firstKey, count: dayCount };
+    if (!slideOnChange || (before.first === firstKey && before.count === dayCount)) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const frames = before.count === dayCount ? slideFrames(firstKey > before.first ? 1 : -1) : FADE_FRAMES;
+    for (const element of [headerColumns.current, allDayColumns.current, timeColumns.current]) element?.animate(frames, SLIDE_OPTIONS);
+  }, [firstKey, dayCount, slideOnChange]);
 
   const scrollToStart = useEffectEvent(() => {
     const container = scrollRef.current;
@@ -83,9 +113,10 @@ export function TimeGrid({
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 날짜 머리 */}
       {/* 머리·종일 줄도 스크롤 막대 자리를 비워 둔다 (막대가 자리를 차지하는 OS에서 열이 어긋나지 않게) */}
-      <div className="flex overflow-y-hidden pr-3 [scrollbar-gutter:stable]">
+      {/* 가로도 숨긴다: 열이 옆에서 밀려 들어오는 동안 가로 스크롤 막대가 잠깐 생기지 않게 */}
+      <div className="flex overflow-hidden pr-3 [scrollbar-gutter:stable]">
         <div className="w-16 shrink-0" />
-        <div className="grid flex-1" style={columns}>
+        <div ref={headerColumns} className="grid flex-1" style={columns}>
           {days.map((day) => {
             const isToday = isSameDay(day, now);
             const weekday = day.getDay();
@@ -120,9 +151,9 @@ export function TimeGrid({
       </div>
 
       {/* 종일 줄 */}
-      <div className="flex overflow-y-hidden border-y border-line pr-3 [scrollbar-gutter:stable]">
+      <div className="flex overflow-hidden border-y border-line pr-3 [scrollbar-gutter:stable]">
         <div className="flex w-16 shrink-0 items-start justify-end pr-2.5 pt-2 text-[11px] text-muted">{offsetLabel}</div>
-        <div className="relative flex-1" style={{ height: allDayHeight }}>
+        <div ref={allDayColumns} className="relative flex-1" style={{ height: allDayHeight }}>
           <div className="absolute inset-0 grid" style={columns}>
             {days.map((day, index) => (
               <div
@@ -153,7 +184,7 @@ export function TimeGrid({
               </span>
             ))}
           </div>
-          <div className="grid flex-1" style={columns}>
+          <div ref={timeColumns} className="grid flex-1" style={columns}>
             {days.map((day, index) => {
               const isToday = isSameDay(day, now);
               return (

@@ -16,6 +16,8 @@ enum class ErrorCode(
     IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "이미 다른 요청에 쓴 Idempotency-Key입니다."),
     // 같은 키의 첫 요청이 아직 처리 중이다. 잠시 뒤 같은 키로 다시 보내면 첫 응답을 받는다
     IDEMPOTENCY_REQUEST_IN_PROGRESS(HttpStatus.CONFLICT, "같은 요청을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    // 다른 요청과 잠금이 엇갈려 DB가 이 요청을 되돌렸다 (데드락, 잠금 대기 시간 초과). 다시 보내면 대개 성공한다
+    CONCURRENT_UPDATE_CONFLICT(HttpStatus.CONFLICT, "다른 요청과 동시에 처리되어 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."),
 
     // 인증 · 회원
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),

@@ -2,7 +2,7 @@
 
 import { Eye, EyeOff } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
-import { errorMessage } from "@/shared/api/errors";
+import { errorMessage, saveErrorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
 import { useIdempotencyKey } from "@/shared/api/idempotency";
 import { Button } from "@/shared/ui/Button";
@@ -47,7 +47,7 @@ export function CategorySection({ calendarId, categories, editable }: Props) {
     );
   }
 
-  const error = nameError ?? (create.isError ? errorMessage(create.error) : null);
+  const error = nameError ?? (create.isError ? saveErrorMessage(create.error) : null);
 
   return (
     <section className={`${cardClass} flex flex-col gap-3`}>

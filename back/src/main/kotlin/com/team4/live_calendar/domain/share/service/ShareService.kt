@@ -10,6 +10,8 @@ import com.team4.live_calendar.domain.share.dto.ShareCalendarPreviewResponse
 import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
 import com.team4.live_calendar.domain.share.dto.ShareDetailResponse
 import com.team4.live_calendar.domain.share.dto.ShareSummaryResponse
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import com.team4.live_calendar.domain.share.dto.ShareUpdateRequest
 import com.team4.live_calendar.domain.share.entity.ShareCalendarConnection
 import com.team4.live_calendar.domain.share.entity.ShareInfo
@@ -23,6 +25,7 @@ import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.publicid.PublicIds
 import org.slf4j.LoggerFactory
+import org.springframework.data.domain.PageRequest
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -108,11 +111,17 @@ class ShareService(
 
     @Transactional
     fun update(userId: Long, shareId: Long, request: ShareUpdateRequest, image: MultipartFile? = null) {
-        val share = findOwnedShare(userId, shareId)
+        val calendarIds = request.calendarIds?.distinct()
+        // 캘린더 삭제와 같은 순서로 캘린더를 먼저 잠그고 공유 페이지를 잠근다
+        val calendarsExist = calendarIds?.sorted()?.all { calendarRepository.lockForShare(it) != null } ?: true
+        val share = findOwnedShareForUpdate(userId, shareId)
+        if (request.isPublic && calendarIds == null && !shareCalendarConnectionRepository.existsByShareId(shareId)) {
+            throw BusinessException(ErrorCode.INVALID_INPUT)
+        }
         share.update(request.title, request.content, request.isPublic)
-        request.calendarIds?.let { requestedCalendarIds ->
-            val calendarIds = requestedCalendarIds.distinct()
+        if (calendarIds != null) {
             if (calendarIds.isEmpty()) throw BusinessException(ErrorCode.INVALID_INPUT)
+            if (!calendarsExist) throw BusinessException(ErrorCode.FORBIDDEN)
             val ownerCount = subscribeRepository.countByUserIdAndCalendarIdInAndRole(
                 userId = userId,
                 calendarIds = calendarIds,
@@ -150,7 +159,7 @@ class ShareService(
 
     @Transactional
     fun deleteImage(userId: Long, shareId: Long) {
-        val share = findOwnedShare(userId, shareId)
+        val share = findOwnedShareForUpdate(userId, shareId)
         val previousObjectKey = share.imageObjectKey
         share.assignImageObjectKey(null)
         previousObjectKey?.let(::deleteImageAfterCommit)
@@ -158,7 +167,7 @@ class ShareService(
 
     @Transactional
     fun delete(userId: Long, shareId: Long) {
-        val share = findOwnedShare(userId, shareId)
+        val share = findOwnedShareForUpdate(userId, shareId)
         val imageObjectKey = share.imageObjectKey
         if (imageObjectKey != null) {
             try {
@@ -180,6 +189,10 @@ class ShareService(
             ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
 
         val connections = shareCalendarConnectionRepository.findAllWithCalendarByShareId(shareId)
+        if (connections.isEmpty()) {
+            throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
+        }
+
         return ShareDetailResponse.from(
             share,
             connections,
@@ -228,13 +241,15 @@ class ShareService(
     fun findPublicShares(
         keyword: String? = null,
         tag: String? = null,
-    ): List<ShareSummaryResponse> {
+        pageable: Pageable,
+    ): Page<ShareSummaryResponse> {
         val normalizedKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedTag = tag?.trim()?.takeIf { it.isNotEmpty() }
 
         return shareInfoRepository.searchPublicShares(
             keyword = normalizedKeyword,
             tag = normalizedTag,
+            pageable = pageable,
         ).map { share ->
             ShareSummaryResponse.from(share, publicIds, share.imageObjectKey?.let(shareImageStorage::presignedGetUrl))
         }
@@ -252,6 +267,12 @@ class ShareService(
                 tags = shareTagConnectionRepository.findAllWithTagByShareId(requireNotNull(share.id)).map { it.tag.name },
             )
         }
+    }
+
+    @Transactional(readOnly = true)
+    fun findTagSuggestions(userId: Long, keyword: String?): List<String> {
+        val normalizedKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        return tagRepository.findVisibleTagNames(userId, normalizedKeyword, PageRequest.of(0, TAG_SUGGESTION_LIMIT))
     }
 
     private fun registerImageCompensation(objectKey: String) {
@@ -282,8 +303,8 @@ class ShareService(
             .onFailure { logger.error("Failed to delete S3 share image after {}: {}", reason, objectKey, it) }
     }
 
-    private fun findOwnedShare(userId: Long, shareId: Long): ShareInfo {
-        val share = shareInfoRepository.findByIdOrNull(shareId)
+    private fun findOwnedShareForUpdate(userId: Long, shareId: Long): ShareInfo {
+        val share = shareInfoRepository.findByIdForUpdate(shareId)
             ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
         if (share.user.id != userId) throw BusinessException(ErrorCode.FORBIDDEN)
         return share
@@ -291,6 +312,7 @@ class ShareService(
 
     companion object {
         private const val MAX_TAG_NAME_LENGTH = 100
+        private const val TAG_SUGGESTION_LIMIT = 10
         private val logger = LoggerFactory.getLogger(ShareService::class.java)
     }
 }
