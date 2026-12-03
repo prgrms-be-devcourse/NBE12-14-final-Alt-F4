@@ -16,6 +16,7 @@ import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { Modal } from "@/shared/ui/Modal";
 import { Spinner } from "@/shared/ui/Spinner";
+import { useFloatingTooltip, type FloatingTooltip } from "@/shared/ui/useFloatingTooltip";
 import { useSharePreview } from "../hooks";
 import type { SharePreviewEvent } from "../types";
 
@@ -47,6 +48,8 @@ export function ShareMonthPreview({ shareId, calendarId }: { shareId: string; ca
   const [moreDay, setMoreDay] = useState<Date | null>(null);
   const { days, from, to } = useMemo(() => monthGrid(month), [month]);
   const preview = useSharePreview({ shareId, calendarId, from, to, timezone });
+  // 일정에 마우스를 올리면 뜨는 말풍선 (날짜 칸이 넘친 일정을 잘라내서 화면 기준으로 띄운다)
+  const { tooltip, bubble } = useFloatingTooltip();
 
   // 날짜별 일정 (칸마다 전체 일정을 다시 거르지 않게 한 번에 만든다)
   const byDay = useMemo(() => {
@@ -118,6 +121,7 @@ export function ShareMonthPreview({ shareId, calendarId }: { shareId: string; ca
                   showTime={!item.event.isAllDay && isSameDay(item.first, day)}
                   joinLeft={!isSameDay(item.first, day) && day.getDay() !== 0}
                   joinRight={!isSameDay(item.last, day) && day.getDay() !== 6}
+                  tooltip={tooltip}
                 />
               ))}
               {items.length > MAX_PER_DAY && (
@@ -133,6 +137,7 @@ export function ShareMonthPreview({ shareId, calendarId }: { shareId: string; ca
           );
         })}
       </div>
+      {bubble}
       {moreDay && (
         <Modal title={format(moreDay, "M월 d일 (EEE)", { locale: ko })} onClose={() => setMoreDay(null)} width="sm">
           <ul className="flex flex-col gap-2">
@@ -151,12 +156,24 @@ export function ShareMonthPreview({ shareId, calendarId }: { shareId: string; ca
 }
 
 // 종일: 색을 옅게 깐 막대 (이어지는 쪽 모서리는 편다) / 시간 일정: 색 점 + 시작 시각 + 제목
-function PreviewChip({ item, showTime, joinLeft, joinRight }: { item: DayItem; showTime: boolean; joinLeft: boolean; joinRight: boolean }) {
+type ChipProps = {
+  item: DayItem;
+  showTime: boolean;
+  joinLeft: boolean;
+  joinRight: boolean;
+  tooltip: FloatingTooltip;
+};
+
+function PreviewChip({ item, showTime, joinLeft, joinRight, tooltip }: ChipProps) {
   const { event, color } = item;
   const time = showTime ? hourText(new Date(event.startAt)) : null;
+  const tipText = event.isAllDay ? event.title : `${timeRangeLabel(new Date(event.startAt), new Date(event.endAt))} ${event.title}`;
   return (
     <span
-      title={event.isAllDay ? event.title : `${timeRangeLabel(new Date(event.startAt), new Date(event.endAt))} ${event.title}`}
+      onPointerEnter={(pointer) => {
+        if (pointer.pointerType === "mouse") tooltip.show(pointer.currentTarget, tipText);
+      }}
+      onPointerLeave={tooltip.hide}
       className={cn(
         "flex h-[22px] shrink-0 items-center gap-1.5 text-xs",
         event.isAllDay
