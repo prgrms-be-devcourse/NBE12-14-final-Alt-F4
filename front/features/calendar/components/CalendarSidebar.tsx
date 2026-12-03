@@ -36,7 +36,8 @@ export function CalendarSidebar({ top, hiddenCalendarIds, onToggleCalendar, clas
   const [createTarget, setCreateTarget] = useState<{ groupId: number | null } | null>(null);
 
   return (
-    <aside className={cn("flex w-[264px] shrink-0 flex-col gap-6 overflow-y-auto px-4 pb-4 pt-[18px]", className)}>
+    // relative: 안쪽의 숨긴 체크박스(sr-only = absolute)가 이 스크롤 상자 밖 기준으로 놓여 화면 전체를 길게 만들지 않게
+    <aside className={cn("relative flex w-[264px] shrink-0 flex-col gap-6 overflow-y-auto px-4 pb-4 pt-[18px]", className)}>
       {top}
       {(groups.isPending || (groups.isSuccess && !rooms.ready)) && <Spinner />}
       {groups.isError && (
