@@ -10,6 +10,8 @@ import com.team4.live_calendar.domain.share.dto.ShareCalendarPreviewResponse
 import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
 import com.team4.live_calendar.domain.share.dto.ShareDetailResponse
 import com.team4.live_calendar.domain.share.dto.ShareSummaryResponse
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import com.team4.live_calendar.domain.share.dto.ShareUpdateRequest
 import com.team4.live_calendar.domain.share.entity.ShareCalendarConnection
 import com.team4.live_calendar.domain.share.entity.ShareInfo
@@ -239,13 +241,15 @@ class ShareService(
     fun findPublicShares(
         keyword: String? = null,
         tag: String? = null,
-    ): List<ShareSummaryResponse> {
+        pageable: Pageable,
+    ): Page<ShareSummaryResponse> {
         val normalizedKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedTag = tag?.trim()?.takeIf { it.isNotEmpty() }
 
         return shareInfoRepository.searchPublicShares(
             keyword = normalizedKeyword,
             tag = normalizedTag,
+            pageable = pageable,
         ).map { share ->
             ShareSummaryResponse.from(share, publicIds, share.imageObjectKey?.let(shareImageStorage::presignedGetUrl))
         }
