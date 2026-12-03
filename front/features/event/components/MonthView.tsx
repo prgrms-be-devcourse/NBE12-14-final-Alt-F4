@@ -222,15 +222,17 @@ function EventChip({ event, color, showTime, joinLeft, joinRight, onClick, toolt
         onClick();
       }}
       className={cn(
-        "flex h-[22px] shrink-0 items-center gap-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-brand",
+        // 좁은 화면(md 미만): 칸이 50px 남짓이라 여백·글자를 줄인다
+        "flex h-[22px] shrink-0 items-center gap-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-brand max-md:gap-1 max-md:text-[11px]",
         event.isAllDay
-          ? cn("px-2 font-semibold hover:brightness-95", joinLeft ? "ml-0 rounded-l-none" : "ml-1 rounded-l-md", joinRight ? "mr-0 rounded-r-none" : "mr-1 rounded-r-md")
-          : "mx-1 rounded-md px-1.5 hover:bg-zinc-100",
+          ? cn("px-2 font-semibold hover:brightness-95 max-md:px-1", joinLeft ? "ml-0 rounded-l-none" : "ml-1 rounded-l-md", joinRight ? "mr-0 rounded-r-none" : "mr-1 rounded-r-md")
+          : "mx-1 rounded-md px-1.5 hover:bg-zinc-100 max-md:mx-0.5 max-md:px-1",
       )}
       style={event.isAllDay ? { backgroundColor: tintOf(color), color: inkOf(color) } : undefined}
     >
       {!event.isAllDay && <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ backgroundColor: color }} />}
-      {time && <span className="shrink-0 text-muted">{time}</span>}
+      {/* 좁은 화면에서는 시각을 숨기고 제목을 보인다 (시각만 남고 제목이 잘려 안 보이지 않게) */}
+      {time && <span className="shrink-0 text-muted max-md:hidden">{time}</span>}
       <span className={cn("truncate", !event.isAllDay && "font-medium text-foreground")}>{event.title}</span>
     </button>
   );

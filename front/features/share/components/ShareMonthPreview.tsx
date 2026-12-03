@@ -209,10 +209,11 @@ function PreviewChip({ item, showTime, joinLeft, joinRight, tooltip, onClick }: 
       }}
       onPointerLeave={tooltip.hide}
       className={cn(
-        "flex h-[22px] shrink-0 items-center gap-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-brand",
+        // 좁은 화면(md 미만): 칸이 50px 남짓이라 여백·글자를 줄인다
+        "flex h-[22px] shrink-0 items-center gap-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-brand max-md:gap-1 max-md:text-[11px]",
         event.isAllDay
-          ? cn("px-2 font-semibold hover:brightness-95", joinLeft ? "ml-0 rounded-l-none" : "ml-1 rounded-l-md", joinRight ? "mr-0 rounded-r-none" : "mr-1 rounded-r-md")
-          : "mx-1 rounded-md px-1.5 hover:bg-zinc-100",
+          ? cn("px-2 font-semibold hover:brightness-95 max-md:px-1", joinLeft ? "ml-0 rounded-l-none" : "ml-1 rounded-l-md", joinRight ? "mr-0 rounded-r-none" : "mr-1 rounded-r-md")
+          : "mx-1 rounded-md px-1.5 hover:bg-zinc-100 max-md:mx-0.5 max-md:px-1",
       )}
       style={event.isAllDay ? { backgroundColor: tintOf(color), color: inkOf(color) } : undefined}
     >
