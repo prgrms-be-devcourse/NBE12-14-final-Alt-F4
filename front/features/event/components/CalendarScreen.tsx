@@ -35,7 +35,7 @@ export function CalendarScreen() {
   const date = parseDateParam(searchParams.get("date"), today);
   const [dialog, setDialog] = useState<EventDialogState | null>(null);
   const [creating, setCreating] = useState<"calendar" | "group" | null>(null);
-  // 좁은 화면(md 미만)에서 사이드바를 서랍으로 열었는지 (넓은 화면에서는 사이드바가 늘 보여서 쓰지 않는다)
+  // lg 미만에서 사이드바를 서랍으로 열었는지 (넓은 화면에서는 사이드바가 늘 보여서 쓰지 않는다)
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const shortcutsEnabled = useShortcutsEnabled();
   // 일정 보기에서 화면에 보이는 첫 줄·끝 줄의 날짜. 제목을 그 달 범위로 그린다 (달이 바뀔 때만 새 값으로 바꾼다)
@@ -116,8 +116,8 @@ export function CalendarScreen() {
           </span>
         }
         ariaLabel="만들기"
-        // 좁은 화면에서는 서랍 대신 오른쪽 아래 ＋ 버튼으로 만든다
-        className="flex h-12 items-center self-start rounded-2xl bg-white pl-3.5 pr-4 text-sm font-semibold text-foreground shadow-raised outline-none hover:bg-zinc-50 focus-visible:ring-[3px] focus-visible:ring-brand/30 max-md:hidden"
+        // lg 미만에서는 서랍 대신 오른쪽 아래 ＋ 버튼으로 만든다
+        className="flex h-12 items-center self-start rounded-2xl bg-white pl-3.5 pr-4 text-sm font-semibold text-foreground shadow-raised outline-none hover:bg-zinc-50 focus-visible:ring-[3px] focus-visible:ring-brand/30 max-lg:hidden"
         items={createItems}
       />
       <SidebarMiniMonth view={view} date={date} today={today} onPick={pickDay} />
@@ -127,9 +127,9 @@ export function CalendarScreen() {
   return (
     // 화면 높이에 맞춘다 (레이아웃이 화면 높이): 시간 격자·일정 목록이 안쪽에서 스크롤되게
     <div className="flex min-h-0 flex-1">
-      {/* 넓은 화면: 왼쪽에 늘 보이는 사이드바. 좁은 화면: 툴바의 ☰로 여는 왼쪽 서랍 (바깥을 누르거나 Esc로 닫는다) */}
+      {/* lg 이상: 왼쪽에 늘 보이는 사이드바. lg 미만(태블릿·모바일): 툴바의 ☰로 여는 왼쪽 서랍 (바깥을 누르거나 Esc로 닫는다) */}
       <div
-        className={cn("flex min-h-0", "max-md:fixed max-md:inset-0 max-md:z-40 max-md:bg-zinc-900/30", !sidebarOpen && "max-md:hidden")}
+        className={cn("flex min-h-0", "max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:bg-zinc-900/30", !sidebarOpen && "max-lg:hidden")}
         onClick={(event) => {
           if (event.target === event.currentTarget) setSidebarOpen(false);
         }}
@@ -138,11 +138,11 @@ export function CalendarScreen() {
           top={sidebarTop}
           hiddenCalendarIds={hiddenCalendarIds}
           onToggleCalendar={toggleCalendar}
-          className="max-md:max-w-[calc(100vw-56px)] max-md:bg-background max-md:shadow-dialog"
+          className="max-lg:max-w-[calc(100vw-56px)] max-lg:bg-background max-lg:shadow-dialog"
         />
       </div>
-      {/* 흰 카드 (디자인 기준): 툴바와 보기. 좁은 화면에서는 여백 없이 화면을 다 쓴다 */}
-      <main className="flex min-w-0 flex-1 flex-col md:py-3 md:pr-4">
+      {/* 흰 카드 (디자인 기준): 툴바와 보기. 좁은 화면에서는 여백 없이 화면을 다 쓴다. 사이드바가 서랍인 태블릿에서는 왼쪽 여백도 둔다 */}
+      <main className="flex min-w-0 flex-1 flex-col md:py-3 md:pr-4 md:max-lg:pl-4">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white md:rounded-card md:shadow-card">
         <CalendarToolbar
           view={view}
@@ -188,7 +188,8 @@ export function CalendarScreen() {
         )}
         </div>
       </main>
-      <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-30 md:hidden">
+      {/* 아래 탭 줄(md 미만) 위에 띄운다 */}
+      <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-30 md:bottom-6 md:right-6 lg:hidden">
         <MenuButton
           label={<Plus className="h-6 w-6" strokeWidth={2.4} aria-hidden />}
           ariaLabel="만들기"

@@ -12,8 +12,9 @@ export function YearView({ year, today, onDayClick }: Props) {
   const [focusDay, setFocusDay] = useState<Date | null>(null);
   const months = Array.from({ length: 12 }, (_, index) => new Date(year, index, 1));
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-6">
-      <div className="grid grid-cols-2 gap-x-8 gap-y-6 md:grid-cols-3 xl:grid-cols-4">
+    <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:px-4">
+      {/* 아주 좁은 화면(sm 미만)에서는 한 줄에 한 달 (두 달을 놓으면 날짜 칸이 겹친다) */}
+      <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
         {months.map((month) => (
           <MiniMonth
             key={month.getMonth()}

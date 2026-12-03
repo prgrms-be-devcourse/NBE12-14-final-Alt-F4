@@ -168,7 +168,9 @@ export function MonthView({ date, today, colorByCalendar, hiddenCalendarIds, onD
                   }}
                   className="mx-1 self-start rounded-md px-1.5 text-xs font-semibold leading-5 text-zinc-600 hover:bg-zinc-100"
                 >
-                  +{hiddenCount}개 더
+                  {/* 좁은 화면에서는 "+N"만 (칸이 좁아 "개 더"가 다음 줄로 넘어간다) */}
+                  +{hiddenCount}
+                  <span className="max-md:sr-only">개 더</span>
                 </button>
               )}
             </div>
