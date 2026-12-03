@@ -19,7 +19,18 @@ interface TagRepository : JpaRepository<Tag, Long> {
           and exists (
               select 1
               from ShareTagConnection c
-              where c.tag = t and (c.share.isPublic = true or c.share.user.id = :userId)
+              where c.tag = t
+                and (
+                    c.share.user.id = :userId
+                    or (
+                        c.share.isPublic = true
+                        and exists (
+                            select 1
+                            from ShareCalendarConnection connection
+                            where connection.share = c.share
+                        )
+                    )
+                )
           )
         order by t.name, t.id
         """,
