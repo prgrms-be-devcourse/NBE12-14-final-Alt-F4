@@ -82,7 +82,7 @@ export function ShareDetailScreen() {
             })}
           </div>
           <div className="flex flex-wrap items-start gap-5">
-            <div className="min-w-0 flex-[999_1_520px]">{calendarId !== null && <ShareMonthPreview shareId={share.data.shareId} calendarId={calendarId} />}</div>
+            <div className="min-w-0 flex-[999_1_520px]">{calendarId !== null && <ShareMonthPreview shareId={share.data.shareId} calendarId={calendarId} calendarName={calendars.find((calendar) => calendar.calendarId === calendarId)?.name ?? ""} />}</div>
             <div className="min-w-0 flex-[1_1_300px] lg:max-w-[360px]">
               <ShareSubscribeSection share={share.data} />
             </div>
