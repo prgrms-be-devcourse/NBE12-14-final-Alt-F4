@@ -5,8 +5,10 @@ import type {
   ShareCreateResponse,
   ShareDetail,
   SharePreview,
-  ShareSummary,
+  SharePage,
   ShareUpdateRequest,
+  ExploreHome,
+  ExploreHomeUpdateRequest,
   SubscribeFromShareRequest,
   SubscribeFromShareResponse,
 } from "./types";
@@ -34,8 +36,16 @@ export function deleteShare(shareId: string) {
   return api<void>(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: "DELETE" });
 }
 
-export function fetchPublicShares(keyword: string, tag: string) {
-  return api<ShareSummary[]>("/api/v1/shares", { query: { keyword: keyword || undefined, tag: tag || undefined } });
+export function fetchPublicShares(keyword: string, tag: string, page: number) {
+  return api<SharePage>("/api/v1/shares", { query: { keyword: keyword || undefined, tag: tag || undefined, page, size: 12 } });
+}
+
+export function fetchExploreHome() {
+  return api<ExploreHome>("/api/v1/explore-home");
+}
+
+export function updateExploreHome(body: ExploreHomeUpdateRequest) {
+  return api<ExploreHome>("/api/v1/admin/explore-home", { method: "PUT", body });
 }
 
 export function fetchMyShares(keyword: string) {

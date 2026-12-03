@@ -18,6 +18,10 @@ import com.team4.live_calendar.global.security.CurrentUserId
 import io.swagger.v3.oas.annotations.security.SecurityRequirements
 import jakarta.validation.Valid
 import org.springframework.format.annotation.DateTimeFormat
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Sort
+import org.springframework.data.web.PageableDefault
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -115,8 +119,9 @@ class ShareController(
     fun findPublicShares(
         @RequestParam(required = false) keyword: String?,
         @RequestParam(required = false) tag: String?,
-    ): List<ShareSummaryResponse> =
-        shareService.findPublicShares(keyword = keyword, tag = tag)
+        @PageableDefault(size = 12, sort = ["createdAt", "id"], direction = Sort.Direction.DESC) pageable: Pageable,
+    ): Page<ShareSummaryResponse> =
+        shareService.findPublicShares(keyword = keyword, tag = tag, pageable = pageable)
 
     @GetMapping("/mine")
     fun findMyShares(

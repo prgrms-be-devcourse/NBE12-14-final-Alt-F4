@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useRoomIdByCalendarId } from "@/features/room/hooks";
-import { ShareCreateSection } from "@/features/share/components/ShareCreateSection";
 import { errorMessage, fieldError } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
 import { Button, buttonClass } from "@/shared/ui/Button";
@@ -38,7 +37,7 @@ const roleNames: Record<string, string> = {
   SUBSCRIBER: "구독",
 };
 
-// /calendars/[calendarId]/settings: 기본 정보, 내 그룹 위치, 알림, 카테고리, 공유 페이지, 삭제·나가기
+// /calendars/[calendarId]/settings: 기본 정보, 내 그룹 위치, 알림, 카테고리, 삭제·나가기
 export function CalendarSettingsScreen() {
   const calendarId = Number(useParams<{ calendarId: string }>().calendarId);
   const validId = Number.isInteger(calendarId) && calendarId > 0;
@@ -51,7 +50,6 @@ export function CalendarSettingsScreen() {
   if (groups.isError) return <ErrorScreen text={errorMessage(groups.error)} onRetry={() => void groups.refetch()} />;
 
   const summary = groups.data.flatMap((group) => group.calendars).find((item) => item.id === calendarId);
-  const ownedCalendars = groups.data.flatMap((group) => group.calendars).filter((item) => isOwner(item.role));
   const owner = isOwner(calendar.data.role);
 
   return (
@@ -73,7 +71,6 @@ export function CalendarSettingsScreen() {
       <CategorySection calendarId={calendarId} categories={summary?.categories ?? []} editable={canEditEvents(calendar.data.role)} />
       {owner && (
         <>
-          <ShareCreateSection calendarId={calendarId} ownedCalendars={ownedCalendars} />
           <CalendarMemberInvitationSection key={`member-invite-${calendarId}`} calendarId={calendarId} />
           <CalendarInviteLinkSection key={`link-invite-${calendarId}`} calendarId={calendarId} />
         </>
