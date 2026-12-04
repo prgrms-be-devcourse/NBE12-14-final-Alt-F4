@@ -6,7 +6,8 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
 - 지금 들어 있는 것
   - PR 1: 실행 골격, REST 흐름 4개(auth·calendar·event·share), smoke·load 프로필
   - PR 2a: 캘린더 동기화 STOMP 흐름(sync)과 smoke 전용 probe
-- 다음 PR: 2b 채팅, 3 알림 SSE, 4 통합·대시보드·stress·spike
+  - PR 2b: 조율방 채팅 STOMP 흐름(chat)과 smoke 전용 probe
+- 다음 PR: 3 알림 SSE, 4 통합·대시보드·stress·spike
 
 ## 주의
 - **로컬 격리 환경에서만 돌린다.** 운영 서버(EC2 한 대)에 부하를 주면 실제 사용자에게 그대로 간다
@@ -24,8 +25,8 @@ load-test/
   config/env.js          BASE_URL, RUN_ID, 비밀번호 등 실행 값
   config/profiles.js     부하 유형별 규모·기준값, 흐름별 사용자 수
   config/user-counts.js  run.sh가 meta에 적을 흐름별 사용자 수를 계산 (요청 없음)
-  lib/                   http(요청·태그), auth, data(준비·정리), metrics, summary, stomp(STOMP 클라이언트), sync-probe
-  scenarios/             auth, calendar, event, share, sync, cleanup. 각 파일은 prepare(sizes)·run·cleanup(data)을 export한다
+  lib/                   http(요청·태그), auth, data(준비·정리), metrics, summary, stomp(STOMP 클라이언트), sync-probe, chat-probe
+  scenarios/             auth, calendar, event, share, sync, chat, cleanup. 각 파일은 prepare(sizes)·run·cleanup(data)을 export한다
   scripts/               build-k6, backend, run, cleanup, reset-db
   bin/ .build/ .run/ results/ .env   커밋하지 않음
 ```
@@ -62,7 +63,7 @@ cd load-test
 ```bash
 scripts/run.sh --flow event --type smoke
 ```
-- `--flow`: `auth`, `calendar`, `event`, `share`, `sync`
+- `--flow`: `auth`, `calendar`, `event`, `share`, `sync`, `chat`
 - `--type`: `smoke`(VU 2, 1분), `load`(30초 동안 VU 20까지, 5분 유지, 30초 동안 줄임)
 - `-e KEY=VALUE`로 덮어쓴다: `VUS`, `DURATION`, `THINK_SEC`(기본 1), `NOTIF_DRAIN_SEC`(정리 전 대기, 기본 5)
   - `BASE_URL`, `RUN_ID`, `TEST_TYPE`은 run.sh가 정하므로 `-e`로 바꿀 수 없다
@@ -116,6 +117,29 @@ scripts/run.sh --flow event --type smoke
 - 하트비트를 선언하고 보내지 않으면 서버가 끊는 시간 기록
 - RECEIPT가 오는지 기록 (판정하지 않음)
 
+### 조율방 채팅 (chat)
+- VU 하나가 방 하나를 맡는다. 참여자(smoke 3명, load 4명) 모두 STOMP로 `/topic/rooms/{방 코드}`를 구독하고, 돌아가며 `POST /rooms/{방 코드}/messages`로 보낸다
+  - setup: 방장이 방을 만들고 초대 링크 하나를 발급, 나머지가 수락. 사용자마다 `GET /users/me`의 `tag`를 받아 둔다
+  - 내용 `{실행 ID}|{VU}|{순번}|{보낸 시각 ms}`, `clientMessageId`는 메시지마다 UUID
+  - 같은 `clientMessageId`로 다시 보내면 서버가 신호를 다시 보내지 않으므로 다시 보내지 않는다
+- 메시지가 HTTP 응답보다 먼저 올 수 있어서(커밋 뒤 요청 스레드에서 보냄), 보내기 전에 기록하고 쌓아 둔 메시지를 마감 + 3초 뒤 `clientMessageId`로 대조한다
+  - 누락 `chat_missing`, 중복 `chat_dup`, 보내지 않았거나 실패한 메시지·다른 방 메시지 `chat_unexpected`, 내용·`senderTag` 불일치 `chat_corrupt`
+  - 지연 `chat_delivery_latency` = 받은 시각 − 보낸 시각. `role` 태그(보낸 사람 sender·받는 사람 receiver)로 나눈다
+  - 결과를 모르는 보내기(응답 없음·5xx·대조 때까지 응답 안 옴)는 `chat_sends_unknown`으로 세고 그 메시지는 대조에서 뺀다
+  - `type=CHAT_MESSAGE`만 센다. 다른 방 신호는 `chat_other_signals`(참여가 setup에서 끝나서 부하 중에는 0)
+- 덮어쓰기: `VUS`(방 수), `MEMBERS`(방마다 인원), `HOLD_SEC`(보내는 시간), `MSG_MS`(방마다 보내기 간격)
+  - smoke: VU 1(3명), 30초, 1초마다 + probe
+  - load: VU 20(방 20개 × 4명 = 연결 80개), 5분, 방마다 1초마다 (전체 약 20건/초)
+- 결과를 읽을 때
+  - 서버는 보낼 때마다 방 줄을 잠가서 같은 방의 채팅은 하나씩 처리한다 → 처리량은 방 수를 늘려야 오른다. 지연에는 HTTP 처리 시간도 들어간다
+  - 방 주소로 보낼 때 구독 세션마다 참여자인지 DB에서 다시 확인한다 (메시지 1개 × 세션 N개 = 쿼리 N번). 커넥션 풀(10개)은 `hikaricp_connections_pending`으로 본다
+
+### probe (chat smoke에서만)
+별도 방(방장, 나갈 참여자)과 참여하지 않은 사용자로 한 번만 확인한다. "0개"가 당연히 통과하지 않게 같은 메시지를 받는 대조군을 함께 본다.
+- 참여하지 않은 사용자의 구독 → 0개 (대조군: 방장·참여자는 받음)
+- 재연결 뒤 이력 채우기: 참여자가 연결을 끊은 동안 보낸 3개가 `GET /rooms/{방 코드}/messages`에 모두 있음
+- 방을 나간 뒤(`DELETE /rooms/{방 코드}/members/me`) 같은 연결로 0개 (대조군: 나가기 전에는 받음, 나간 뒤에도 방장은 받음)
+
 ## 결과 보기
 - 끝나면 한국어 요약이 나온다: kind별 실패율·p95·p99, 동시 수정 409 code별 수, 정리 결과, 기준값 통과 여부
 - `results/{실행 ID}.summary.txt`: 요약
@@ -135,7 +159,9 @@ scripts/run.sh --flow event --type smoke
 - `http_req_duration{kind:read}` p95 < 500ms, `{kind:write}` p95 < 800ms
 - `cleanup_failed` == 0: 정리하지 못한 사용자가 있으면 실패
 - sync: `sync_signal_latency` p95 < 1초, `sync_missing`·`sync_dup`·`sync_unexpected`·`stomp_errors` == 0
-  - `checks{scenario:probe}` == 100%: probe check가 하나라도 실패하면 실패. probe가 없는 load에서는 표본이 없어 판정하지 않는다
+- chat: `chat_delivery_latency` p95 < 1초, `chat_missing`·`chat_dup`·`chat_unexpected`·`chat_corrupt`·`stomp_errors` == 0
+- sync·chat 공통: `checks{scenario:probe}` == 100%. probe check가 하나라도 실패하면 실패. probe가 없는 load에서는 표본이 없어 판정하지 않는다
+  - chat probe는 중간에 멈추면 실패 check(`probe 끝까지 실행`)를 남긴다 (남은 check가 기록되지 않아 그냥 통과하는 것을 막음)
 - 검증 Counter(`stomp_errors`, `stomp_conn_closed`, `sync_missing` 등)는 시작할 때 0을 넣어 Prometheus 시계열을 먼저 만든다
 - `>=0` 꼴 기준값은 요약에 하위 지표를 보이려고 둔 것이라 판정에 쓰지 않는다
 
@@ -153,6 +179,8 @@ sum by (code) (k6_event_conflict_total{testid="<실행 ID>"})
 sum(k6_stomp_conn_opened_total{testid="<실행 ID>"}) - sum(k6_stomp_conn_closed_total{testid="<실행 ID>"})
 # 동기화 신호 지연 p95 (role별)
 histogram_quantile(0.95, sum by (role) (rate(k6_sync_signal_latency_seconds{testid="<실행 ID>"}[30s])))
+# 채팅 전달 지연 p95 (role별)
+histogram_quantile(0.95, sum by (role) (rate(k6_chat_delivery_latency_seconds{testid="<실행 ID>"}[30s])))
 ```
 
 - k6 지표 이름: `k6_` 접두어
@@ -255,3 +283,14 @@ histogram_quantile(0.95, sum by (role) (rate(k6_sync_signal_latency_seconds{test
   - `occurredAt` 형식: `2026-12-04T03:40:59.949128Z` (마이크로초 6자리) → 소수점 아래 3자리로 잘라 읽는다
 - 내가 연결을 닫을 때도 k6가 `error` 이벤트를 내서, 직접 닫은 연결의 오류는 세지 않는다
 - Prometheus 지표: `k6_stomp_conn_opened_total`·`_closed_total`, `k6_stomp_errors_total`, `k6_sync_signal_latency_seconds`(native histogram), `k6_sync_missing_total`·`_dup_total`·`_writes_unknown_total`, k6 기본 `k6_ws_sessions_total`·`k6_ws_msgs_received_total`
+
+## smoke에서 확인한 것 (PR 2b, 2026-12-04, develop `764d027`)
+- chat smoke: 성공 보내기 29 × 연결 3 = 메시지 87개 모두 받음, 누락·중복·불일치 0, 지연 p95 44ms
+- chat load(VU 20, 방 20개 × 4명 = 연결 80개, 40초): 성공 보내기 780, 메시지 3,120개 모두 받음, 지연 p95 97ms, 보내기 p95 45ms
+  - DB 커넥션 대기(`hikaricp_connections_pending`) 최대 0, 사용 중 최대 5
+- probe
+  - 참여하지 않은 사용자의 구독: 0개 (같은 메시지를 방장·참여자는 받음)
+  - 재연결 뒤 이력: 끊긴 동안 보낸 3개 모두 있음 (이력은 최신순, 채팅만 저장)
+  - 나가기 204 뒤 같은 연결로 0개. 서버가 구독을 끊지 않고 메시지마다 참여자인지 확인해 거른다. 나가면 방장 쪽에 `MEMBERS_CHANGED`가 온다
+- 정리: 방장·참여자를 함께 탈퇴시켜도 실패 0 (방장 탈퇴 = 방 삭제)
+- Prometheus 지표: `k6_chat_delivery_latency_seconds`(native histogram), `k6_chat_missing_total`·`_dup_total`·`_unexpected_total`·`_corrupt_total`·`_sends_unknown_total`
