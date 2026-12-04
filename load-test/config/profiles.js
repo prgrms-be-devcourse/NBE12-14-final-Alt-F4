@@ -407,7 +407,22 @@ function summaryOnly(metric, tagSets, expr = ['count>=0']) {
   return out;
 }
 
+// D5 지연 기준값 p95 (ms). 유형마다 목적이 달라 두 단계로 둔다 (2026-12-04 조정, README "기준값 (D5)")
+//   smoke·load: 회귀를 잡는다. 조용한 Mac에서 잰 load p95 최대(read 28, write 61, sync·chat 147)의 read 약 7배, write 약 5배, sync·chat 약 3.4배
+//   stress·spike: 한계를 본다. 사용자가 느끼는 한계(조회 0.5초, 쓰기 0.8초, 실시간 1초)
+//   알림 지연(3초)은 아웃박스 워커 주기(2초 쉼)가 바닥이라 두 단계로 나누지 않는다 (notifThresholds)
+export const LATENCY_LIMITS = {
+  regression: { read: 200, write: 300, sync: 500, chat: 500 },
+  limit: { read: 500, write: 800, sync: 1000, chat: 1000 },
+};
+
+// stress·spike가 아닌 유형은 모두 회귀 단계로 간다. 새 유형이 한계를 보는 것이면 여기에 추가한다
+export function latencyLimits(type = ENV.testType) {
+  return type === 'stress' || type === 'spike' ? LATENCY_LIMITS.limit : LATENCY_LIMITS.regression;
+}
+
 function baseOptions(scenarios) {
+  const lim = latencyLimits();
   return {
     scenarios,
     tags: { test_type: ENV.testType },
@@ -422,8 +437,8 @@ function baseOptions(scenarios) {
       // D5: 양수 태그로 거른 값에만 건다
       'http_req_failed{kind:read}': ['rate<0.01'],
       'http_req_failed{kind:write}': ['rate<0.01'],
-      'http_req_duration{kind:read}': ['p(95)<500'],
-      'http_req_duration{kind:write}': ['p(95)<800'],
+      'http_req_duration{kind:read}': [`p(95)<${lim.read}`],
+      'http_req_duration{kind:write}': [`p(95)<${lim.write}`],
       ...summaryOnly('http_req_duration', ['kind:auth', 'kind:setup', 'kind:probe', 'kind:verify'], ['max>=0']),
       ...summaryOnly('http_req_failed', ['kind:auth', 'kind:setup', 'kind:probe', 'kind:verify'], ['rate>=0']),
       checks: ['rate>=0'],
@@ -444,8 +459,8 @@ function restThresholds() {
 
 function syncThresholds() {
   return {
-    // D5: 동기화 신호 지연 p95 < 1초, 누락·중복·엉뚱한 신호 0
-    sync_signal_latency: ['p(95)<1000'],
+    // D5: 동기화 신호 지연 p95 (latencyLimits), 누락·중복·엉뚱한 신호 0
+    sync_signal_latency: [`p(95)<${latencyLimits().sync}`],
     sync_missing: ['count==0'],
     sync_dup: ['count==0'],
     sync_unexpected: ['count==0'],
@@ -458,8 +473,8 @@ function syncThresholds() {
 
 function chatThresholds() {
   return {
-    // D5: 채팅 전달 지연 p95 < 1초, 누락·중복·엉뚱한 메시지·내용 불일치 0
-    chat_delivery_latency: ['p(95)<1000'],
+    // D5: 채팅 전달 지연 p95 (latencyLimits), 누락·중복·엉뚱한 메시지·내용 불일치 0
+    chat_delivery_latency: [`p(95)<${latencyLimits().chat}`],
     chat_missing: ['count==0'],
     chat_dup: ['count==0'],
     chat_unexpected: ['count==0'],

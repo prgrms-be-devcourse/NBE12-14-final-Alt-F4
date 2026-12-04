@@ -214,7 +214,7 @@
           "range": true
         }
       ],
-      "description": "기준값 p95 < 1초",
+      "description": "기준값 p95 < 0.5초(smoke·load), 1초(stress·spike)",
       "id": 4,
       "gridPos": {
         "h": 8,
@@ -620,7 +620,7 @@
           "range": true
         }
       ],
-      "description": "기준값 p95 < 1초",
+      "description": "기준값 p95 < 0.5초(smoke·load), 1초(stress·spike)",
       "id": 11,
       "gridPos": {
         "h": 8,
