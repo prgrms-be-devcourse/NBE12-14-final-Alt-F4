@@ -1,0 +1,1360 @@
+{
+  "id": null,
+  "uid": "k6-realtime",
+  "title": "k6 실시간 (sync·chat·SSE)",
+  "description": "실시간 흐름별 연결 수·처리량·지연·대조 결과. 실행 ID 하나를 고르고 그 실행 시간대로 본다",
+  "tags": [
+    "k6",
+    "load-test"
+  ],
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "timezone": "",
+  "timepicker": {},
+  "annotations": {
+    "list": []
+  },
+  "links": [],
+  "templating": {
+    "list": [
+      {
+        "name": "testid",
+        "label": "실행 ID",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "k6prom"
+        },
+        "definition": "label_values(k6_http_reqs_total, testid)",
+        "query": {
+          "query": "label_values(k6_http_reqs_total, testid)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "description": "run.sh가 출력하는 실행 ID를 고른다",
+        "includeAll": false,
+        "multi": false,
+        "refresh": 2,
+        "sort": 0,
+        "hide": 0,
+        "current": {},
+        "options": [],
+        "regex": "",
+        "skipUrlSync": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "캘린더 동기화 (sync, STOMP)",
+      "id": 1,
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "열린 연결",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_stomp_conn_opened_total{testid=\"$testid\", flow=\"sync\"}[6h])) - sum(max_over_time(k6_stomp_conn_closed_total{testid=\"$testid\", flow=\"sync\"}[6h]))",
+          "legendFormat": "연결",
+          "range": true
+        }
+      ],
+      "id": 2,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "처리량",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(rate(k6_sync_writes_ok_total{testid=\"$testid\", flow=\"sync\"}[1m]))",
+          "legendFormat": "쓰기 성공",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "histogram_count(sum(rate(k6_sync_signal_latency_seconds{testid=\"$testid\", flow=\"sync\"}[1m])))",
+          "legendFormat": "받은 신호 (지연 기록)",
+          "range": true
+        }
+      ],
+      "description": "받은 신호는 성공한 쓰기와 짝지은 것만 센다. 받은 수는 받는 순간 기록되는 지연 표본 수다 (*_received Counter는 마감 뒤 한꺼번에 더해져 시간축에 쓰지 않는다)",
+      "id": 3,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "신호 지연 p95",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (role) (rate(k6_sync_signal_latency_seconds{testid=\"$testid\", flow=\"sync\"}[1m])))",
+          "legendFormat": "{{role}}",
+          "range": true
+        }
+      ],
+      "description": "기준값 p95 < 1초",
+      "id": 4,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "대조: 누락·중복·엉뚱한 것",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_sync_missing_total{testid=\"$testid\", flow=\"sync\"}[$__range]) or max_over_time(k6_sync_missing_total{testid=\"$testid\", flow=\"sync\"}[6h]))",
+          "legendFormat": "누락",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_sync_dup_total{testid=\"$testid\", flow=\"sync\"}[$__range]) or max_over_time(k6_sync_dup_total{testid=\"$testid\", flow=\"sync\"}[6h]))",
+          "legendFormat": "중복",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_sync_unexpected_total{testid=\"$testid\", flow=\"sync\"}[$__range]) or max_over_time(k6_sync_unexpected_total{testid=\"$testid\", flow=\"sync\"}[6h]))",
+          "legendFormat": "엉뚱한 것",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "마감 뒤 대조에서 더해진다 (실행이 끝날 때 채워짐). 0이 아니면 빨강",
+      "id": 5,
+      "gridPos": {
+        "h": 5,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      }
+    },
+    {
+      "type": "stat",
+      "title": "대조: 기대·받음",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_sync_signals_expected_total{testid=\"$testid\", flow=\"sync\"}[$__range]) or max_over_time(k6_sync_signals_expected_total{testid=\"$testid\", flow=\"sync\"}[6h]))",
+          "legendFormat": "기대",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_sync_signals_received_total{testid=\"$testid\", flow=\"sync\"}[$__range]) or max_over_time(k6_sync_signals_received_total{testid=\"$testid\", flow=\"sync\"}[6h]))",
+          "legendFormat": "받음",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "마감 뒤 대조 값",
+      "id": 6,
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 9
+      }
+    },
+    {
+      "type": "stat",
+      "title": "오류",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_stomp_errors_total{testid=\"$testid\", flow=\"sync\"}[$__range]) or max_over_time(k6_stomp_errors_total{testid=\"$testid\", flow=\"sync\"}[6h]))",
+          "legendFormat": "STOMP 오류",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_sync_not_subscribed_total{testid=\"$testid\", flow=\"sync\"}[$__range]) or max_over_time(k6_sync_not_subscribed_total{testid=\"$testid\", flow=\"sync\"}[6h]))",
+          "legendFormat": "구독 실패",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "id": 7,
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 9
+      }
+    },
+    {
+      "type": "row",
+      "title": "조율방 채팅 (chat, STOMP)",
+      "id": 8,
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "열린 연결",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_stomp_conn_opened_total{testid=\"$testid\", flow=\"chat\"}[6h])) - sum(max_over_time(k6_stomp_conn_closed_total{testid=\"$testid\", flow=\"chat\"}[6h]))",
+          "legendFormat": "연결",
+          "range": true
+        }
+      ],
+      "id": 9,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 15
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "처리량",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(rate(k6_chat_sends_ok_total{testid=\"$testid\", flow=\"chat\"}[1m]))",
+          "legendFormat": "보내기 성공",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "histogram_count(sum(rate(k6_chat_delivery_latency_seconds{testid=\"$testid\", flow=\"chat\"}[1m])))",
+          "legendFormat": "받은 메시지 (지연 기록)",
+          "range": true
+        }
+      ],
+      "description": "받은 메시지는 보내기 응답(201)이 온 것만 센다. 받은 수는 받는 순간 기록되는 지연 표본 수다 (*_received Counter는 마감 뒤 한꺼번에 더해져 시간축에 쓰지 않는다)",
+      "id": 10,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 15
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "전달 지연 p95",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (role) (rate(k6_chat_delivery_latency_seconds{testid=\"$testid\", flow=\"chat\"}[1m])))",
+          "legendFormat": "{{role}}",
+          "range": true
+        }
+      ],
+      "description": "기준값 p95 < 1초",
+      "id": 11,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 15
+      }
+    },
+    {
+      "type": "stat",
+      "title": "대조: 누락·중복·엉뚱한 것·깨짐",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_chat_missing_total{testid=\"$testid\", flow=\"chat\"}[$__range]) or max_over_time(k6_chat_missing_total{testid=\"$testid\", flow=\"chat\"}[6h]))",
+          "legendFormat": "누락",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_chat_dup_total{testid=\"$testid\", flow=\"chat\"}[$__range]) or max_over_time(k6_chat_dup_total{testid=\"$testid\", flow=\"chat\"}[6h]))",
+          "legendFormat": "중복",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_chat_unexpected_total{testid=\"$testid\", flow=\"chat\"}[$__range]) or max_over_time(k6_chat_unexpected_total{testid=\"$testid\", flow=\"chat\"}[6h]))",
+          "legendFormat": "엉뚱한 것",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_chat_corrupt_total{testid=\"$testid\", flow=\"chat\"}[$__range]) or max_over_time(k6_chat_corrupt_total{testid=\"$testid\", flow=\"chat\"}[6h]))",
+          "legendFormat": "깨짐",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "마감 뒤 대조에서 더해진다 (실행이 끝날 때 채워짐). 0이 아니면 빨강",
+      "id": 12,
+      "gridPos": {
+        "h": 5,
+        "w": 12,
+        "x": 0,
+        "y": 23
+      }
+    },
+    {
+      "type": "stat",
+      "title": "대조: 기대·받음",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_chat_messages_expected_total{testid=\"$testid\", flow=\"chat\"}[$__range]) or max_over_time(k6_chat_messages_expected_total{testid=\"$testid\", flow=\"chat\"}[6h]))",
+          "legendFormat": "기대",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_chat_messages_received_total{testid=\"$testid\", flow=\"chat\"}[$__range]) or max_over_time(k6_chat_messages_received_total{testid=\"$testid\", flow=\"chat\"}[6h]))",
+          "legendFormat": "받음",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "마감 뒤 대조 값",
+      "id": 13,
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 23
+      }
+    },
+    {
+      "type": "stat",
+      "title": "오류",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_stomp_errors_total{testid=\"$testid\", flow=\"chat\"}[$__range]) or max_over_time(k6_stomp_errors_total{testid=\"$testid\", flow=\"chat\"}[6h]))",
+          "legendFormat": "STOMP 오류",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_chat_not_subscribed_total{testid=\"$testid\", flow=\"chat\"}[$__range]) or max_over_time(k6_chat_not_subscribed_total{testid=\"$testid\", flow=\"chat\"}[6h]))",
+          "legendFormat": "구독 실패",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "id": 14,
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 23
+      }
+    },
+    {
+      "type": "row",
+      "title": "일정 알림 (notification, SSE)",
+      "id": 15,
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "열린 연결",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_sse_conn_opened_total{testid=\"$testid\", flow=\"notification\"}[6h])) - sum(max_over_time(k6_sse_conn_closed_total{testid=\"$testid\", flow=\"notification\"}[6h]))",
+          "legendFormat": "연결",
+          "range": true
+        }
+      ],
+      "id": 16,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 29
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "처리량",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(rate(k6_notif_writes_ok_total{testid=\"$testid\", flow=\"notification\"}[1m]))",
+          "legendFormat": "일정 쓰기 성공",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "histogram_count(sum(rate(k6_notif_latency_seconds{testid=\"$testid\", flow=\"notification\"}[1m])))",
+          "legendFormat": "받은 알림 (지연 기록)",
+          "range": true
+        }
+      ],
+      "description": "받은 알림은 켠 사용자가 받은 생성·수정 알림만 센다. 받은 수는 받는 순간 기록되는 지연 표본 수다 (*_received Counter는 마감 뒤 한꺼번에 더해져 시간축에 쓰지 않는다)",
+      "id": 17,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 29
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "알림 지연 p95",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (type) (rate(k6_notif_latency_seconds{testid=\"$testid\", flow=\"notification\"}[1m])))",
+          "legendFormat": "{{type}}",
+          "range": true
+        }
+      ],
+      "description": "아웃박스 워커를 거친다. 기준값 p95 < 3초는 일정 쓰기 합이 초당 12건 이하일 때만 건다",
+      "id": 18,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 29
+      }
+    },
+    {
+      "type": "stat",
+      "title": "대조: 누락·중복·마감 때 못 받음",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_notif_missing_total{testid=\"$testid\", flow=\"notification\"}[$__range]) or max_over_time(k6_notif_missing_total{testid=\"$testid\", flow=\"notification\"}[6h]))",
+          "legendFormat": "누락",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_notif_dup_total{testid=\"$testid\", flow=\"notification\"}[$__range]) or max_over_time(k6_notif_dup_total{testid=\"$testid\", flow=\"notification\"}[6h]))",
+          "legendFormat": "중복",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_notif_pending_at_close_total{testid=\"$testid\", flow=\"notification\"}[$__range]) or max_over_time(k6_notif_pending_at_close_total{testid=\"$testid\", flow=\"notification\"}[6h]))",
+          "legendFormat": "마감 때 못 받음",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "마감 뒤 대조에서 더해진다 (실행이 끝날 때 채워짐). 0이 아니면 빨강",
+      "id": 19,
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 0,
+        "y": 37
+      }
+    },
+    {
+      "type": "stat",
+      "title": "받으면 안 되는 알림",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum by (reason) (max_over_time(k6_notif_unexpected_total{testid=\"$testid\", flow=\"notification\"}[$__range]) or max_over_time(k6_notif_unexpected_total{testid=\"$testid\", flow=\"notification\"}[6h]))",
+          "legendFormat": "{{reason}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "disabled: 알림 끈 사용자가 받음, self: 본인이 받음, other_run: 다른 실행의 알림",
+      "id": 20,
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 8,
+        "y": 37
+      }
+    },
+    {
+      "type": "stat",
+      "title": "대조: 기대·받음",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_notif_expected_total{testid=\"$testid\", flow=\"notification\"}[$__range]) or max_over_time(k6_notif_expected_total{testid=\"$testid\", flow=\"notification\"}[6h]))",
+          "legendFormat": "기대",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_notif_received_total{testid=\"$testid\", flow=\"notification\"}[$__range]) or max_over_time(k6_notif_received_total{testid=\"$testid\", flow=\"notification\"}[6h]))",
+          "legendFormat": "받음",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "마감 뒤 대조 값",
+      "id": 21,
+      "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 14,
+        "y": 37
+      }
+    },
+    {
+      "type": "stat",
+      "title": "오류",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_sse_errors_total{testid=\"$testid\", flow=\"notification\"}[$__range]) or max_over_time(k6_sse_errors_total{testid=\"$testid\", flow=\"notification\"}[6h]))",
+          "legendFormat": "SSE 오류",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_notif_verify_failed_total{testid=\"$testid\", flow=\"notification\"}[$__range]) or max_over_time(k6_notif_verify_failed_total{testid=\"$testid\", flow=\"notification\"}[6h]))",
+          "legendFormat": "대조 조회 실패",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_notif_unparsed_total{testid=\"$testid\", flow=\"notification\"}[$__range]) or max_over_time(k6_notif_unparsed_total{testid=\"$testid\", flow=\"notification\"}[6h]))",
+          "legendFormat": "읽기 실패",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "id": 22,
+      "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 19,
+        "y": 37
+      }
+    }
+  ]
+}
