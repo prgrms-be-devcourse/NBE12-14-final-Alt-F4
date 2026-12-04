@@ -12,7 +12,8 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
   - PR 4b: Grafana 대시보드 3개, README 정리
   - 기준값 조정: 지연 기준값을 smoke·load(회귀 잡기)와 stress·spike(한계 보기) 두 단계로
   - soak: combined를 load 규모로 45분. 토큰 갱신, SSE 30분 재연결, 서버 지표 비교
-- 다음: 운영 Prometheus·Grafana 연동(팀 확인 뒤)
+  - 운영 smoke: `run.sh --prod`(smoke만, 직접 확인), 운영 Grafana에 가져올 서버 대시보드
+- 남은 것: k6 결과를 운영 Prometheus에 보내기 (EC2 접근 권한이 있어야 한다)
 
 ## 목차
 - [주의](#주의)
@@ -21,6 +22,7 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
 - [실행](#실행): [흐름별 내용](#흐름별-내용), [통합 (combined)](#통합-combined), [stress·spike](#stressspike), [soak](#soak)
 - [결과 보기](#결과-보기): [기준값](#기준값-d5), [Prometheus](#prometheus-httplocalhost19090), [Grafana](#grafana-httplocalhost13000), [대시보드 보는 법](#대시보드-보는-법), [실행끼리 비교하는 법](#실행끼리-비교하는-법)
 - [정리](#정리)
+- [운영 smoke](#운영-smoke): [운영 Grafana에 대시보드 넣기](#운영-grafana에-대시보드-넣기-한-번), [실행](#운영-smoke-실행)
 - [버전과 확장](#버전과-확장) (Prometheus remote write deprecated, OpenTelemetry 대안)
 - [로컬 백엔드가 운영과 다른 점](#로컬-백엔드가-운영과-다른-점)
 - [같은 Mac의 한계](#같은-mac의-한계)
@@ -28,19 +30,21 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
 - [확인 기록](#확인-기록)
 
 ## 주의
-- **로컬 격리 환경에서만 돌린다.** 운영 서버(EC2 한 대)에 부하를 주면 실제 사용자에게 그대로 간다
+- **부하는 로컬 격리 환경에서만 준다.** 운영 서버(EC2 한 대)에 부하를 주면 실제 사용자에게 그대로 간다
   - `run.sh`와 k6 스크립트는 `BASE_URL`이 `http://localhost:18080`·`http://127.0.0.1:18080`이 아니면 멈춘다 (평소 개발 백엔드 8080도 막는다)
+  - 예외는 [운영 smoke](#운영-smoke) 하나다. `--prod`로 smoke만, 사람이 터미널에서 확인해야 시작한다
 - 기존 로컬 환경(8080·3000·3306·9090)과 레포 루트 `docker-compose.yml`·`monitoring/`은 건드리지 않는다
   - 이 폴더는 포트 18080(백엔드)·13307(MySQL)·19090(Prometheus)·13000(Grafana)을 쓴다
   - compose 프로젝트 이름은 `live-calendar-k6`이다
 - 테스트 전용 백엔드 API는 없다. 실제 API로 만들고, 탈퇴와 k6 전용 DB 볼륨 삭제로 정리한다
-- 운영 Prometheus·Grafana 연동은 1차 범위 밖이다. 팀과 정한 뒤 SSH 터널로만 붙고, 대시보드는 새 폴더로 넣는다 (기존 것 덮어쓰기 금지)
+- 운영 Grafana에는 대시보드를 새 폴더로만 넣는다 (기존 것 덮어쓰기 금지). 운영 Prometheus에 붙을 때는 SSH 터널로만 붙는다
 
 ## 구조
 ```
 load-test/
   docker-compose.yml     MySQL 8.0.46, Prometheus v3.16.0, Grafana 12.4.16 (버전 고정)
   monitoring/            Prometheus 수집 설정, Grafana 데이터 소스(uid k6prom)·대시보드 3개(provisioning)
+                         grafana/prod/: 운영 Grafana에 손으로 가져올 서버 대시보드 (로컬 Grafana는 읽지 않는다)
   config/env.js          BASE_URL, RUN_ID, 비밀번호 등 실행 값
   config/profiles.js     부하 유형별 규모·기준값, 흐름별 사용자 수
   config/user-counts.js  run.sh가 meta에 적을 흐름별 사용자 수를 계산 (요청 없음)
@@ -428,6 +432,55 @@ sum(max_over_time(k6_sse_conn_opened_total{testid="<실행 ID>"}[1h])) - sum(max
   docker compose --env-file .env down
   ```
 
+## 운영 smoke
+운영(`https://dev-api.livecalendar.cc`)에는 단독 흐름 smoke만 보낸다. 운영 서버가 작은 부하에 어떻게 반응하는지 보는 용도다. 한계를 찾는 부하(load·stress·spike·soak)와 combined는 로컬에서만 돌린다
+
+### 운영 Grafana에 대시보드 넣기 (한 번)
+- 파일: `monitoring/grafana/prod/k6-server-prod.json`
+  - 로컬 "k6 서버와 함께 보기"에서 서버 패널만 남겼다. 운영 Prometheus에는 k6 지표가 없어서 k6 줄은 뺐다
+  - k6 쪽 결과(사용자 입장 응답 시간·실패·지연)는 로컬 Grafana(13000)와 `results/`에서 본다
+  - 데이터 소스와 백엔드 job은 대시보드 위 변수에서 고른다 (운영 수집 설정이 레포 밖이라 이름을 모른다)
+- 넣는 법: `https://dev-api.livecalendar.cc/grafana` → Dashboards → New → Import → JSON 파일 올리기
+  - 폴더는 "k6 부하 테스트"를 새로 만들어 고른다. 기존 대시보드는 건드리지 않는다
+  - Editor 이상 권한이 필요하다
+  - Grafana 12.4.16에서만 확인했다. 운영 Grafana가 9.x 이하로 오래됐으면 job 변수 쿼리를 못 읽을 수 있다. 그때는 변수 편집에서 `label_values(jvm_memory_used_bytes, job)`을 다시 넣는다
+- 비어 있을 수 있는 패널 (운영 백엔드 설정이 로컬과 달라서)
+  - 응답 시간 p95: `http.server.requests` 히스토그램이 기본값으로 꺼져 있다. 같은 패널의 평균·최대 줄로 본다
+  - Tomcat 스레드·연결: `server.tomcat.mbeanregistry.enabled`가 꺼져 있으면(기본값) 지표가 없다. 로컬은 `backend.sh`가 켠다
+- 다시 만들 때: 로컬 `k6-server.json`을 고친 뒤 같은 변환(k6 줄 빼기, `job`·데이터 소스를 변수로, 평균·최대 줄 추가)을 한다
+
+### 운영 smoke 실행
+1. 팀에 미리 알린다: 흐름, 부하량, 시간, 중단 방법(Ctrl-C), 만든 계정은 탈퇴로 정리
+   - REST 흐름(auth·calendar·event·share): VU 2, 1분
+   - sync는 probe의 하트비트 확인(75초) 때문에 약 2분, chat·notification은 연결 유지 30초 + 준비·정리
+2. 로컬 Prometheus·Grafana를 켜 둔다 (k6 결과를 받는다). 끄고 돌리려면 `--no-prom`
+3. 사람이 적은 시간에 터미널에서 직접 실행한다 (`load-test` 폴더에서). 흐름은 하나씩, auth부터
+   ```bash
+   scripts/run.sh --flow auth --type smoke --prod
+   ```
+   - 호스트 이름(`dev-api.livecalendar.cc`)을 입력해야 시작한다. 입력이 터미널이 아니면 멈춘다 (실수로 스크립트에서 돌리지 않게. pty를 만드는 도구로는 넘길 수 있으니 보안 장치는 아니다)
+   - 입력하기 전에는 운영에 요청을 보내지 않는다. 입력한 뒤 `/actuator/health`로 서버가 켜져 있는지 본다 (nginx가 막아 4xx가 와도 켜진 것으로 본다. 5xx·응답 없음이면 멈춘다)
+4. 보는 곳: k6 결과는 로컬 Grafana와 `results/`, 서버 쪽은 운영 Grafana의 "k6 부하 테스트 · 서버 (운영)"을 같은 시간대로
+5. 끝나면 요약의 정리 결과(`cleanup_failed` 0)를 본다. 남으면 `scripts/cleanup.sh <실행 ID>`
+   - meta의 `baseUrl`을 보고 운영에서 정리한다. 이때도 호스트 이름을 입력해야 하고, 단독 흐름 smoke meta(사용자 30명 이하)만 받는다
+
+- 막는 것
+  - `--prod`는 단독 흐름 smoke만 받는다. load·stress·spike·soak, combined, `-e`는 거절한다
+  - 셸·`.env`의 환경변수(`VUS`, `K6_VUS`, `K6_NO_TEARDOWN` 등)도 규모·정리를 바꿀 수 있어서, 운영이면 k6를 정해 둔 환경변수만 남기고 실행한다 (`_common.sh`의 `k6_run`)
+    - k6 설정 파일(`~/Library/Application Support/k6/config.json`)의 `vus`·`noTeardown`도 먹지 않게 빈 설정 파일(`-c`)을 준다
+    - readonly로 export된 변수나 export된 셸 함수는 지우지 못한다. 그때는 아래 env.js 검사가 멈추니 새 터미널에서 실행한다
+  - k6 스크립트(`config/env.js`)도 운영 주소는 `TEST_TYPE=smoke`가 명시돼 있을 때만 받고, 규모·k6 옵션 값이 `__ENV`에 있으면 멈춘다. `combined.js`는 운영 주소면 바로 멈춘다
+  - 주소는 `_common.sh`의 `PROD_BASE_URL` 하나만 받는다 (readonly)
+    - `.env`는 스크립트 맨 앞에서 읽는다. `.env`에 `BASE_URL`·`PROD` 같은 이름이 있어도 인자 처리가 덮어쓰고, 운영 상수를 바꾸려 하면 멈춘다
+- 알아 둘 것
+  - 응답 시간에 인터넷 왕복이 더해져 로컬 기준값(read p95 200ms 등)을 넘을 수 있다. 넘어도 결과는 유효하다 (종료 코드 99)
+  - share 흐름은 공개 공유(`isPublic`, 태그 `k6`)를 만든다. 실행하는 동안 실제 사용자의 공개 목록에 보일 수 있고, 탈퇴로 지워진다
+  - 운영 DB에는 탈퇴한 k6 회원 줄, 이력·아웃박스, 멱등성 키가 남는다 (로컬처럼 볼륨을 지울 수 없다). 이메일이 `k6-…@loadtest.example`이라 구분된다
+  - 실시간 흐름(sync·chat·notification)은 운영 nginx를 거친다. 로컬에서 통과하고 운영에서만 실패하면 nginx의 웹소켓 업그레이드·SSE 버퍼링·타임아웃 설정부터 본다
+    - sync probe는 운영이면 허용 Origin을 운영 프론트(`https://dev.livecalendar.cc`)로 바꿔 확인한다
+    - 하트비트를 멈췄을 때 끊기는 시간은 nginx 읽기 타임아웃이 더 짧으면 그 값으로 나온다
+  - k6 결과까지 운영 Grafana 한 화면에서 보려면 운영 Prometheus에 remote write 수신을 켜고 SSH 터널로만 붙어야 한다. EC2 접근 권한이 필요하다
+
 ## 버전과 확장
 - k6 **v2.3.0** + xk6-sse **v0.2.0**을 `grafana/xk6:1.5.1` Docker 이미지로 빌드한다 (`scripts/build-k6.sh`)
   - xk6-sse: https://github.com/phymbert/xk6-sse, 태그 v0.2.0 = 커밋 `6f12f6a6cd8cd7e0f6d1797dc31880ad89561284`
@@ -607,3 +660,16 @@ sum(max_over_time(k6_sse_conn_opened_total{testid="<실행 ID>"}[1h])) - sum(max
   - k6 메모리 최대 2.4GB, k6 CPU는 코어 수 대비 80% 아래
 - 백엔드 로그: 경고는 일정 삭제가 겹칠 때 나는 `Row changed or deleted by another request` 17건뿐 (이전 실행에도 있던 것)
 - 같이 고친 것: k6 STOMP DISCONNECT 프레임이 헤더 없을 때 빈 줄이 하나 더 들어가 서버가 `DISCONNECT shouldn't have a payload`로 거절했다 (그 전까지 백엔드 로그에 5,638건). 고친 뒤 0건
+
+### 운영 smoke 준비 (2026-12-04, develop `316682b`)
+- 운영 서버가 꺼져 있어 운영에는 요청을 보내지 않았다. 아래는 모두 로컬에서 확인한 것
+- `run.sh --prod` 거절: load·soak, combined(`--only` 포함), `-e VUS=5`, 입력이 터미널이 아님, 호스트 이름 틀림·입력 없음(EOF). 모두 운영에 요청을 보내기 전에 멈추고 meta도 만들지 않음
+- 환경변수: 셸에 `K6_VUS=200`이 있으면 로컬 k6는 정말 200 VU로 돈다 (그래서 막는다). `k6_run` 운영 모드에서는 `PATH`·`HOME`·`K6_USER_PASSWORD` 등 정해 둔 키만 남고 1 VU로 돈다
+- `config/env.js`: 운영은 `TEST_TYPE=smoke`가 명시될 때만 허용 (없음·load 거절). 운영 smoke에 `-e VUS=9`가 오거나 셸 환경이 그대로면 거절. 로컬 18080은 그대로 허용
+- `cleanup.sh` 운영 경로 (가짜 meta): load·combined·사용자 31명 meta 거절, 입력이 터미널이 아님·호스트 이름 틀림 거절
+- k6 설정 파일: 가짜 HOME에 `{"vus":50,"noTeardown":true}`를 두면 로컬은 teardown이 빠지고, 운영 모드(`-c` 빈 설정)는 teardown이 돈다
+- readonly 운영 상수를 바꾸면 멈춤. 깨끗한 환경에서 k6로 `combined.js`를 운영 주소로 직접 실행하면 init에서 멈춤
+- 회귀 (고친 뒤 다시): 로컬 auth·combined smoke 통과, cleanup 정상
+- 회귀: 로컬 auth·sync smoke 통과 (sync probe는 로컬에서 그대로 `localhost:3000`으로 연결), meta에 `baseUrl` 기록. 같은 실행 ID로 `cleanup.sh` 로컬 경로 확인
+- 운영 대시보드: 로컬 Grafana 12.4.16에 가져오기 API(화면의 Import와 같은 API)로 넣어 확인한 뒤 지움
+  - 데이터 소스·job 변수가 자동으로 잡히고, 20개 쿼리가 모두 값을 돌려줌 (로컬은 히스토그램·Tomcat 지표를 켜서 p95·Tomcat도 나옴)
