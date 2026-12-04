@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # 부하 테스트 한 번 실행: 사전 확인 → 실행 ID·meta → k6(준비·실행·정리) → 요약·결과 저장
-#   사용법: scripts/run.sh --flow auth|calendar|event|share|sync|chat|notification|combined --type smoke|load|stress|spike
+#   사용법: scripts/run.sh --flow auth|calendar|event|share|sync|chat|notification|combined --type smoke|load|stress|spike|soak
 #                          [--only 흐름,흐름] [--no-prom] [-e KEY=VALUE ...]
 #   --only: combined에서 일부 흐름만 돌린다 (디버그용, 예: --only sync,notification)
+#   soak: combined만. load 규모로 SOAK_SEC초(기본 2700 = 45분) 돌린다
 source "$(dirname "$0")/_common.sh"
 
 FLOW="" TYPE="" ONLY="" PROM=1 EXTRA=()
@@ -18,8 +19,15 @@ while [[ $# -gt 0 ]]; do
     *) die "알 수 없는 인자: $1" ;;
   esac
 done
-[[ -n "$FLOW" && -n "$TYPE" ]] || die "사용법: $0 --flow <흐름> --type <smoke|load|stress|spike> [--only 흐름,흐름] [--no-prom] [-e KEY=VALUE]"
-case "$TYPE" in smoke|load|stress|spike) ;; *) die "부하 유형은 smoke·load·stress·spike: $TYPE" ;; esac
+[[ -n "$FLOW" && -n "$TYPE" ]] || die "사용법: $0 --flow <흐름> --type <smoke|load|stress|spike|soak> [--only 흐름,흐름] [--no-prom] [-e KEY=VALUE]"
+case "$TYPE" in smoke|load|stress|spike|soak) ;; *) die "부하 유형은 smoke·load·stress·spike·soak: $TYPE" ;; esac
+# soak는 combined만 (단독 흐름은 토큰 갱신·SSE 재연결이 combined 기준으로만 맞춰져 있다)
+[[ "$TYPE" != "soak" || "$FLOW" == "combined" ]] || die "soak는 combined에서만 돌립니다 (--flow combined --type soak, 일부만은 --only)"
+SOAK=""
+for kv in "${EXTRA[@]+"${EXTRA[@]}"}"; do
+  if [[ "$kv" == SOAK_SEC=* ]]; then SOAK="${kv#SOAK_SEC=}"; fi
+done
+[[ -z "$SOAK" || "$SOAK" =~ ^[1-9][0-9]*$ ]] || die "SOAK_SEC는 1 이상의 정수(초)로 줍니다: $SOAK"
 if [[ -n "$ONLY" ]]; then
   [[ "$FLOW" == "combined" ]] || die "--only는 combined에서만 씁니다"
   EXTRA+=("ONLY=$ONLY")
@@ -71,6 +79,9 @@ PY
 
 info "실행 ID $RUN_ID (흐름 $FLOW, 유형 $TYPE, 백엔드 ${BACKEND_SHA:0:7})"
 info "ulimit -n: $(ulimit -n), launchctl maxfiles: $(launchctl limit maxfiles 2>/dev/null | awk '{print $2, $3}')"
+if [[ "$TYPE" == "soak" ]]; then
+  info "soak: 약 $(( (${SOAK:-2700} + 300) / 60 ))분 걸립니다 (준비·드레인·정리 포함, 시작 $(date +%H:%M)). 부하 평균: $(sysctl -n vm.loadavg)"
+fi
 
 # ── 5초마다 k6·백엔드 자원 기록 ──
 BACKEND_PID="$(cat "$RUN_DIR/backend.pid" 2>/dev/null || true)"
@@ -119,4 +130,6 @@ case $CODE in
 esac
 info "결과: results/$RUN_ID.json, 요약 results/$RUN_ID.summary.txt, 로그 results/$RUN_ID.log, 자원 results/$RUN_ID.host.csv"
 awk -F, -v c="$CORES" 'NR>1 && $2!="" { if ($2/c > 80) hot++ } END { if (hot) print "[k6] 주의: k6 CPU가 코어 수 대비 80%를 넘은 표본 " hot "개 → 결과를 믿기 어렵습니다" }' "$HOST_CSV"
+# k6 메모리 최대 (soak처럼 긴 실행에서 받은 메시지 배열이 커진다). 4GB를 넘으면 알린다
+awk -F, 'NR>1 && $3!="" { if ($3 > m) m = $3 } END { if (m) printf "[k6] 메모리 최대 %.0fMB%s\n", m/1024, (m > 4194304 ? " → 주의: 4GB를 넘었습니다" : "") }' "$HOST_CSV"
 exit $CODE

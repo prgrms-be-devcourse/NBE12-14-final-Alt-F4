@@ -7,6 +7,7 @@ import { restOptions, flowSizes } from '../config/profiles.js';
 import { api, json } from '../lib/http.js';
 import { emails, prepareUsers, cleanupUsers } from '../lib/data.js';
 import { writeSummary } from '../lib/summary.js';
+import { tok } from '../lib/token.js';
 
 const FLOW = 'share';
 assertEnv();
@@ -21,10 +22,13 @@ export function run(data) {
   const i = (exec.vu.idInTest - 1) % n;
   const owner = data.users[i];
   const subscriber = data.users[(i + 1) % n];
+  // soak: 이웃 VU와 사용자를 같이 써서 VU마다 다시 로그인한다 (lib/token.js)
+  const ownerT = tok(owner);
+  const subscriberT = tok(subscriber);
   const title = `k6 ${SHORT} share v${exec.vu.idInTest} i${exec.vu.iterationInScenario}`;
 
   const cal = api('POST', '/calendars', {
-    token: owner.t, kind: 'write', idem: true, name: 'POST /calendars',
+    token: ownerT, kind: 'write', idem: true, name: 'POST /calendars',
     body: { name: title, timezone: 'UTC', groupId: owner.g },
   });
   const calendarId = json(cal, 'id');
@@ -32,7 +36,7 @@ export function run(data) {
   if (!calendarId) return sleep(ENV.thinkSec);
 
   const share = api('POST', '/shares', {
-    token: owner.t, kind: 'write', name: 'POST /shares',
+    token: ownerT, kind: 'write', name: 'POST /shares',
     body: { title, calendarIds: [calendarId], isPublic: true, tags: ['k6'] },
   });
   const shareId = json(share, 'shareId');
@@ -43,7 +47,7 @@ export function run(data) {
     check(detail, { '공유 상세 200(로그인 없이)': (r) => r.status === 200 && json(r, 'title') === title });
 
     const sub = api('POST', `/shares/${shareId}/subscriptions`, {
-      token: subscriber.t, kind: 'write', name: 'POST /shares/{id}/subscriptions',
+      token: subscriberT, kind: 'write', name: 'POST /shares/{id}/subscriptions',
       body: { groupName: `k6 ${SHORT} 구독`, calendarIds: [calendarId] },
     });
     check(sub, { '공유 구독 201': (r) => r.status === 201 });
@@ -53,10 +57,10 @@ export function run(data) {
   check(home, { '탐색 홈 200(로그인 없이)': (r) => r.status === 200 });
 
   if (shareId) {
-    const delShare = api('DELETE', `/shares/${shareId}`, { token: owner.t, kind: 'write', name: 'DELETE /shares/{id}' });
+    const delShare = api('DELETE', `/shares/${shareId}`, { token: ownerT, kind: 'write', name: 'DELETE /shares/{id}' });
     check(delShare, { '공유 삭제 204': (r) => r.status === 204 });
   }
-  const delCal = api('DELETE', `/calendars/${calendarId}`, { token: owner.t, kind: 'write', name: 'DELETE /calendars/{id}' });
+  const delCal = api('DELETE', `/calendars/${calendarId}`, { token: ownerT, kind: 'write', name: 'DELETE /calendars/{id}' });
   check(delCal, { '캘린더 삭제 204': (r) => r.status === 204 });
   sleep(ENV.thinkSec);
 }

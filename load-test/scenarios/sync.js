@@ -14,6 +14,7 @@ import { emails, prepareUsers, prepareSharedCalendars, cleanupUsers } from '../l
 import { writeSummary } from '../lib/summary.js';
 import { runProbe, probeLines } from '../lib/sync-probe.js';
 import { groupIndex, spreadDelayMs } from '../lib/stage.js';
+import { TOKEN_RENEWAL, current, renewDue } from '../lib/token.js';
 
 const FLOW = 'sync';
 const HOUR = 3600 * 1000;
@@ -100,6 +101,7 @@ function runNow(data) {
   let stopped = false;
   let finished = false;
   let writeTimer = null;
+  let tokenTimer = null;
   let formatChecked = false;
 
   // D5: 검증 지표는 먼저 add(0)
@@ -140,6 +142,7 @@ function runNow(data) {
     if (finished) return;
     finished = true;
     if (writeTimer) clearInterval(writeTimer);
+    if (tokenTimer) clearInterval(tokenTimer);
     timers.forEach((t) => clearTimeout(t));
     conns.forEach((x) => x.stomp.close());
   };
@@ -224,7 +227,7 @@ function runNow(data) {
     if (live.length < LIVE_EVENTS) {
       live.push({ id: null, busy: true, updates: 0 });
       const slot = live[live.length - 1];
-      call(req('POST', '/events', { token: writer.t, kind: 'write', idem: true, name: 'POST /events', tags, body: { calendarId: cal, ...body(title) } }), (res) => {
+      call(req('POST', '/events', { token: current(writer), kind: 'write', idem: true, name: 'POST /events', tags, body: { calendarId: cal, ...body(title) } }), (res) => {
         if (res.status === 201) {
           Object.assign(slot, { id: json(res, 'id'), version: json(res, 'version'), busy: false });
           recordWrite(slot.id, start);
@@ -235,14 +238,14 @@ function runNow(data) {
       }, { id: null });
     } else if (toDelete) {
       toDelete.busy = true;
-      call(req('DELETE', `/events/${toDelete.id}`, { token: writer.t, kind: 'write', name: 'DELETE /events/{id}', tags, query: { version: toDelete.version } }), (res) => {
+      call(req('DELETE', `/events/${toDelete.id}`, { token: current(writer), kind: 'write', name: 'DELETE /events/{id}', tags, query: { version: toDelete.version } }), (res) => {
         if (res.status === 204) recordWrite(toDelete.id, start);
         else if (isUnknown(res)) markUnknown(toDelete.id);
         drop(toDelete);
       }, { id: toDelete.id });
     } else if (toUpdate) {
       toUpdate.busy = true;
-      call(req('PATCH', `/events/${toUpdate.id}`, { token: writer.t, kind: 'write', idem: true, name: 'PATCH /events/{id}', tags, body: body(`${title} 수정`, toUpdate.version) }), (res) => {
+      call(req('PATCH', `/events/${toUpdate.id}`, { token: current(writer), kind: 'write', idem: true, name: 'PATCH /events/{id}', tags, body: body(`${title} 수정`, toUpdate.version) }), (res) => {
         if (res.status === 200) {
           toUpdate.version = json(res, 'version');
           toUpdate.updates += 1;
@@ -276,7 +279,7 @@ function runNow(data) {
 
   for (const x of conns) {
     x.stomp = new StompConnection({
-      token: x.user.t,
+      token: current(x.user),
       role: x.role,
       tags,
       onConnected: () => {
@@ -300,7 +303,7 @@ function runNow(data) {
         }
         // 프론트처럼 받는 사람 B의 첫 연결은 신호를 받으면 다시 불러온다 (삭제 뒤 404는 기대값)
         if (x === refetcher && sig.eventId) {
-          call(req('GET', `/events/${sig.eventId}`, { token: x.user.t, name: 'GET /events/{id} (신호 뒤)', tags, expected: expect(404) }), (res) => {
+          call(req('GET', `/events/${sig.eventId}`, { token: current(x.user), name: 'GET /events/{id} (신호 뒤)', tags, expected: expect(404) }), (res) => {
             check(res, { '신호 뒤 다시 불러오기 200·404': (r) => r.status === 200 || r.status === 404 });
           });
         }
@@ -315,6 +318,9 @@ function runNow(data) {
       },
     }).open();
   }
+
+  // soak: 토큰을 비동기로 갱신한다 (연결은 CONNECT 때 토큰만 보고 그대로 유지, 쓰기·다시 불러오기는 새 토큰). 이 캘린더 사용자는 이 VU만 쓴다
+  if (TOKEN_RENEWAL) tokenTimer = setInterval(() => renewDue(u, { own: true }), 10000);
 
   // 안전장치: 무슨 일이 있어도 iteration이 끝나게 한다
   timers.push(setTimeout(closeAll, (s.holdSec + 60) * 1000));
