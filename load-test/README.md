@@ -1,0 +1,204 @@
+# Live Calendar k6 부하 테스트
+
+REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 실제 사용자 흐름대로 부하를 준다.
+결과는 Prometheus에 모아서 Grafana에서 백엔드 지표와 같은 시간축으로 본다.
+
+- 지금 들어 있는 것 (PR 1): 실행 골격, REST 흐름 4개(auth·calendar·event·share), smoke·load 프로필
+- 다음 PR: 2a 캘린더 동기화, 2b 채팅, 3 알림 SSE, 4 통합·대시보드·stress·spike
+
+## 주의
+- **로컬 격리 환경에서만 돌린다.** 운영 서버(EC2 한 대)에 부하를 주면 실제 사용자에게 그대로 간다
+  - `run.sh`와 k6 스크립트는 `BASE_URL`이 `http://localhost:18080`·`http://127.0.0.1:18080`이 아니면 멈춘다 (평소 개발 백엔드 8080도 막는다)
+- 기존 로컬 환경(8080·3000·3306·9090)과 레포 루트 `docker-compose.yml`·`monitoring/`은 건드리지 않는다
+  - 이 폴더는 포트 18080(백엔드)·13307(MySQL)·19090(Prometheus)·13000(Grafana)을 쓴다
+  - compose 프로젝트 이름은 `live-calendar-k6`이다
+- 테스트 전용 백엔드 API는 없다. 실제 API로 만들고, 탈퇴와 k6 전용 DB 볼륨 삭제로 정리한다
+
+## 구조
+```
+load-test/
+  docker-compose.yml     MySQL 8.0.46, Prometheus v3.16.0, Grafana 12.4.16 (버전 고정)
+  monitoring/            Prometheus 수집 설정, Grafana 데이터 소스(uid k6prom)
+  config/env.js          BASE_URL, RUN_ID, 비밀번호 등 실행 값
+  config/profiles.js     부하 유형별 규모·기준값, 흐름별 사용자 수
+  config/user-counts.js  run.sh가 meta에 적을 흐름별 사용자 수를 계산 (요청 없음)
+  lib/                   http(요청·태그), auth, data(준비·정리), metrics, summary
+  scenarios/             auth, calendar, event, share, cleanup. 각 파일은 prepare(sizes)·run·cleanup(data)을 export한다
+  scripts/               build-k6, backend, run, cleanup, reset-db
+  bin/ .build/ .run/ results/ .env   커밋하지 않음
+```
+
+## 처음 한 번
+**아래 명령은 모두 `load-test` 폴더에서 실행한다.** 특히 `docker compose`를 레포 루트에서 치면 루트 `docker-compose.yml`(3306·9090·3000)이 움직인다.
+```bash
+cd load-test
+```
+
+1. `.env`를 만든다. 값은 모두 로컬 전용이다
+   ```bash
+   cp .env.example .env
+   ```
+   - `K6_USER_PASSWORD`는 회원가입 규칙을 따른다 (8~64자, 영문·숫자·특수문자 각 1개 이상, 공백 없음)
+   - `K6_JWT_SECRET`은 32바이트 이상
+2. k6를 빌드한다 (Go 설치 필요 없음, Docker 필요)
+   ```bash
+   scripts/build-k6.sh
+   ```
+3. MySQL·Prometheus·Grafana를 띄운다
+   ```bash
+   docker compose --env-file .env up -d --wait
+   ```
+4. 백엔드를 띄운다 (Java 25 필요)
+   ```bash
+   scripts/backend.sh start
+   ```
+   - 지금 작업 트리가 아니라 `origin/develop`(또는 넘긴 ref)을 `.build/<커밋>`에 따로 풀어서 빌드한다
+   - 다른 커밋을 시험하려면 `scripts/backend.sh stop` 뒤 `scripts/backend.sh start <ref>`
+   - `status`, `logs`, `stop`도 있다
+
+## 실행
+```bash
+scripts/run.sh --flow event --type smoke
+```
+- `--flow`: `auth`, `calendar`, `event`, `share`
+- `--type`: `smoke`(VU 2, 1분), `load`(30초 동안 VU 20까지, 5분 유지, 30초 동안 줄임)
+- `-e KEY=VALUE`로 덮어쓴다: `VUS`, `DURATION`, `THINK_SEC`(기본 1), `NOTIF_DRAIN_SEC`(정리 전 대기, 기본 5)
+  - `BASE_URL`, `RUN_ID`, `TEST_TYPE`은 run.sh가 정하므로 `-e`로 바꿀 수 없다
+- 중간에 멈추려면 Ctrl-C를 한 번 누른다. k6가 teardown(탈퇴)과 요약 저장까지 하고 끝난다
+- `--no-prom`: Prometheus 없이 돌린다
+
+한 번 실행하면 다음 순서로 돈다.
+1. 사전 확인: `bin/k6`, Java 25, Docker, MySQL(13307), 백엔드 health, Prometheus(Grafana는 없으면 경고만), `K6_USER_PASSWORD`, BASE_URL
+2. 실행 ID(UUID)를 만들고 `results/{실행 ID}.meta.json`을 먼저 쓴다. 흐름별 사용자 수도 적는다 (프로필 기본값이 나중에 바뀌어도 `cleanup.sh`가 그대로 찾게)
+3. k6 setup: 가입 → 로그인 → 그룹 만들기 → (event만) 캘린더 만들기·초대 링크·수락
+4. 부하 실행
+5. teardown: 사용자마다 다시 로그인해서 탈퇴한다 (401이면 이미 정리됨, 409면 최대 3번 다시)
+
+### 흐름별 내용
+| 흐름 | 한 반복 |
+|---|---|
+| auth | 로그인(`kind:auth`) → `GET /users/me`. 첫 반복만 토큰 없는 요청 401 |
+| calendar | 그룹 목록 → 캘린더 만들기 → 상세 → 수정 → 초대 링크(EDITOR) → 다른 사용자 수락 → 알림 끄기 → 삭제 → 404 |
+| event | 만들기 → 상세 → 기간 조회(±1일) → 수정 → 같은 version 동시 수정 5개(1개 성공, 4개 409) → 삭제 → 404. 첫 반복만 401·403 |
+| share | 캘린더 만들기 → 공개 공유 → 공유 상세(로그인 없이) → 다른 사용자 구독 → 탐색 홈 → 공유·캘린더 삭제 |
+
+- event는 두 명(OWNER·EDITOR)이 캘린더 하나를 같이 쓰고, 관계 없는 사용자 1명이 403을 확인한다
+- share는 일정을 쓰지 않는 별도 캘린더에서 한다. 이미지 업로드는 하지 않는다 (실제 S3)
+
+## 결과 보기
+- 끝나면 한국어 요약이 나온다: kind별 실패율·p95·p99, 동시 수정 409 code별 수, 정리 결과, 기준값 통과 여부
+- `results/{실행 ID}.summary.txt`: 요약
+- `results/{실행 ID}.json`: 전체 데이터 (setup 데이터는 액세스 토큰이 있어서 뺀다)
+- `results/{실행 ID}.log`: k6 출력
+- `results/{실행 ID}.host.csv`: 5초마다 k6·백엔드 %cpu·RSS, 백엔드 열린 파일 수
+- k6 종료 코드
+  - 0 통과, 99 기준값 넘음 (결과는 유효. 정리 실패도 99로 끝난다)
+  - 100 setup 시간 초과, 101 teardown 시간 초과, 105 외부 중단(신호), 107 스크립트 오류(준비 실패 포함)
+  - 0·99가 아니면 정리가 안 됐을 수 있으니 `cleanup.sh`를 돌린다
+
+### 기준값 (D5 초기값)
+- 양수 태그로 거른 값에만 건다
+  - 가입·로그인·탈퇴(`kind:setup`)와 auth 흐름 로그인(`kind:auth`)은 비밀번호 해시라 무거워서 뺀다
+  - 기대한 401·403·404(`kind:probe`)도 뺀다
+- `http_req_failed{kind:read}`, `{kind:write}` < 1%. 동시 수정의 409는 기대값이라 실패에서 뺀다
+- `http_req_duration{kind:read}` p95 < 500ms, `{kind:write}` p95 < 800ms
+- `cleanup_failed` == 0: 정리하지 못한 사용자가 있으면 실패
+- `>=0` 꼴 기준값은 요약에 하위 지표를 보이려고 둔 것이라 판정에 쓰지 않는다
+
+### Prometheus (http://localhost:19090)
+k6는 remote write로 보내고 지연은 native histogram이다 (`K6_FEATURES=native-histograms`, run.sh가 넣는다). 실행끼리는 `testid` 라벨로 나눈다.
+
+```promql
+# 쓰기 p95 (30초 창)
+histogram_quantile(0.95, sum(rate(k6_http_req_duration_seconds{testid="<실행 ID>", kind="write"}[30s])))
+# 초당 요청 수
+sum(rate(k6_http_reqs_total{testid="<실행 ID>"}[30s]))
+# 동시 수정 409 code별
+sum by (code) (k6_event_conflict_total{testid="<실행 ID>"})
+```
+
+- k6 지표 이름: `k6_` 접두어
+  - Counter는 `_total`: `k6_http_reqs_total`, `k6_event_conflict_total`
+  - Rate는 `_rate`: `k6_http_req_failed_rate`, `k6_checks_rate`
+  - 시간 Trend는 `_seconds` native histogram: `k6_http_req_duration_seconds`. 라벨 `k6_feature_native_histograms`가 붙는다
+- 라벨: `testid`, `test_type`, `flow`, `kind`, `name`, `method`, `status`, `expected_response`, `scenario`
+  - `url`은 빼서 시계열이 늘지 않게 했다
+- 백엔드 지표: `/actuator/prometheus`를 5초마다 수집한다 (job `live-calendar-k6-backend`)
+  - `http_server_requests_seconds_bucket`, `jvm_memory_used_bytes`, `jvm_gc_pause_seconds_*`, `process_cpu_usage`
+  - `hikaricp_connections_active`·`_pending`·`_max`(10)
+  - `tomcat_threads_busy_threads`·`_config_max_threads`(200), `tomcat_connections_current_connections`·`_config_max_connections`(8192)
+
+### Grafana (http://localhost:13000)
+- 익명 Viewer로 볼 수 있다. admin 비밀번호는 `.env`의 `K6_GRAFANA_PASSWORD`
+- 데이터 소스는 `k6-prometheus`(uid `k6prom`)로 미리 들어 있다. 대시보드는 PR 4에서 넣는다
+
+## 정리
+- **수동 정리**: setup이 도중에 실패하면 teardown이 돌지 않는다. meta 파일로 사용자를 찾아 같은 판정으로 정리한다
+  ```bash
+  scripts/cleanup.sh <실행 ID>
+  ```
+- **DB 비우기**: 탈퇴로 지워지지 않는 것은 k6 전용 MySQL 볼륨을 지워서 비운다
+  - 남는 것: 회원 줄, 이력·아웃박스, 태그, 멱등성 키 등
+  ```bash
+  scripts/reset-db.sh
+  ```
+  - 백엔드 중지 → MySQL 컨테이너·`live-calendar-k6_mysql_data` 볼륨 삭제 → 다시 올림 → 백엔드 재시작(Flyway)
+  - Prometheus·Grafana 볼륨은 남는다. `docker compose down -v`는 쓰지 않는다
+- 모두 내리기 (`load-test` 폴더에서)
+  ```bash
+  scripts/backend.sh stop
+  ```
+  ```bash
+  docker compose --env-file .env down
+  ```
+
+## 버전과 확장
+- k6 **v2.3.0** + xk6-sse **v0.2.0**을 `grafana/xk6:1.5.1` Docker 이미지로 빌드한다 (`scripts/build-k6.sh`)
+  - xk6-sse: https://github.com/phymbert/xk6-sse, 태그 v0.2.0 = 커밋 `6f12f6a6cd8cd7e0f6d1797dc31880ad89561284`
+    - Grafana가 감사하지 않은 커뮤니티 확장이다
+    - 빌드한 모듈 캐시의 Origin 해시로 커밋을 확인했다
+  - k6 v2.4.0은 쓰지 않는다. xk6-sse와 맞지 않는다 (xk6-sse issue #90 `Object has no member 'on'`)
+  - 실행할 때 `K6_AUTO_EXTENSION_RESOLUTION=false` (스크립트가 넣는다)
+- `experimental-prometheus-rw` 출력은 k6 v2.4.0에서 deprecated(v3에서 제거)다
+  - v2.3.0에서는 그대로 쓴다
+  - 나중에 옮길 곳은 OpenTelemetry 출력(`-o opentelemetry`)이다
+- 원격 jslib(jslib.k6.io)은 import하지 않는다 (실행 중 코드 내려받기)
+
+## 로컬 백엔드가 운영과 다른 점
+- `SPRING_PROFILES_ACTIVE=local`이고, DB는 13307 k6 전용 MySQL이다
+- 명령줄 인자 (환경변수로는 대소문자 때문에 먹지 않는다)
+  - `--logging.level.org.hibernate.SQL=info`: 로컬 프로필이 모든 SQL을 debug로 찍는 것을 끈다
+  - `--management.metrics.distribution.percentiles-histogram.http.server.requests=true`: 서버 p95용 버킷
+  - `--server.tomcat.mbeanregistry.enabled=true`: Tomcat 스레드 지표
+- 가짜 AWS 자격증명(`k6-dummy`), `AWS_PROFILE` 해제, 설정 파일 `/dev/null`
+  - S3 설정이 기본 자격증명 체인을 써서, 막지 않으면 이 Mac의 실제 자격증명으로 버킷에 붙는다
+- 기본 한도: Hikari 커넥션 10개, Tomcat 스레드 200, 최대 연결 8192 (설정 없음)
+  - 결과를 해석할 때 적는다
+
+## 같은 Mac의 한계
+- k6와 백엔드·MySQL이 CPU·메모리를 나눠 쓴다. 절대값보다 실행끼리 비교하는 데 쓴다
+- `host.csv`에서 k6 %cpu ÷ 코어 수가 80%를 넘으면 결과를 믿지 않는다 (run.sh가 끝에 알려 준다)
+- 임시 포트 약 16,000개, 파일 수 한도가 있다. 실행 전에 `ulimit -n`, `launchctl limit maxfiles`를 출력한다
+- 사용자는 1,000명 이하로 둔다. setup 데이터가 VU마다 복사된다
+
+## 자주 나는 오류
+| 증상 | 원인·대응 |
+|---|---|
+| `load-test/.env가 없습니다` | `.env.example`을 복사해 채운다 |
+| `백엔드가 응답하지 않습니다` | `scripts/backend.sh start`. 실패하면 `.run/backend.log` |
+| `Java 25가 필요합니다` | `brew install --cask temurin@25` |
+| `18080 포트를 다른 프로세스가 쓰고 있습니다` | `lsof -nP -iTCP:18080 -sTCP:LISTEN`으로 확인 |
+| setup에서 `가입 실패 … 409 DUPLICATE_EMAIL` | 같은 실행 ID를 다시 쓴 경우. run.sh로 실행하면 매번 새 ID |
+| 종료 코드 105 또는 setup 오류 | `scripts/cleanup.sh <실행 ID>` |
+| `RUN_ID가 없습니다` | `bin/k6 run`을 직접 부르지 말고 `scripts/run.sh`로 실행한다 |
+| `BASE_URL은 http://localhost:18080 … 만 허용합니다` | 셸에 다른 `BASE_URL`이 남아 있다. `unset BASE_URL` |
+| `backend.sh status`가 "실행 중이 아님"인데 18080이 쓰이고 있다 | 다른 방법으로 띄운 백엔드다. PID 파일은 `.build`의 jar를 실행하는 프로세스만 우리 것으로 본다 |
+
+## smoke에서 확인한 것 (PR 1, 2026-12-04, develop `764d027`)
+- 4개 흐름 smoke(20초): check 100%, 실패 0%, 정리 실패 0
+- event load(VU 20, 30초 유지): 약 127 요청/초
+  - 쓰기 p95 37ms, 조회 p95 17ms
+  - 동시 수정 5개 묶음은 매번 성공 1개, 나머지 409는 모두 `EVENT_VERSION_CONFLICT`
+- Prometheus에 k6 지표가 remote write로 들어오고, `k6_http_req_duration_seconds`가 native histogram으로 저장된다
+  - `histogram_quantile` p95가 k6 요약과 맞는다
+- `cleanup.sh`를 이미 정리된 실행에 다시 돌리면 "이미 정리됨"으로 끝난다

@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# 부하 테스트 한 번 실행: 사전 확인 → 실행 ID·meta → k6(준비·실행·정리) → 요약·결과 저장
+#   사용법: scripts/run.sh --flow auth|calendar|event|share --type smoke|load [--no-prom] [-e KEY=VALUE ...]
+source "$(dirname "$0")/_common.sh"
+
+FLOW="" TYPE="" PROM=1 EXTRA=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --flow) FLOW="$2"; shift 2 ;;
+    --type) TYPE="$2"; shift 2 ;;
+    --no-prom) PROM=0; shift ;;
+    -e)
+      case "$2" in BASE_URL=*|RUN_ID=*|TEST_TYPE=*) die "-e로 $2를 바꿀 수 없습니다 (run.sh가 정한다)" ;; esac
+      EXTRA+=("$2"); shift 2 ;;
+    *) die "알 수 없는 인자: $1" ;;
+  esac
+done
+[[ -n "$FLOW" && -n "$TYPE" ]] || die "사용법: $0 --flow <흐름> --type <smoke|load> [--no-prom] [-e KEY=VALUE]"
+SCRIPT="scenarios/$FLOW.js"
+[[ -f "$LT_DIR/$SCRIPT" && "$FLOW" != "cleanup" ]] || die "흐름 파일이 없습니다: $SCRIPT"
+
+# ── 사전 확인 ──
+load_env
+require_env K6_USER_PASSWORD
+require_local_base_url
+[[ -x "$K6_BIN" ]] || die "bin/k6가 없습니다. scripts/build-k6.sh를 먼저 실행하세요"
+/usr/libexec/java_home -v 25 >/dev/null 2>&1 || die "Java 25가 없습니다 (백엔드 실행에 필요)"
+docker info >/dev/null 2>&1 || die "Docker가 실행 중이 아닙니다"
+port_open() { nc -z -G 2 127.0.0.1 "$1" >/dev/null 2>&1; }
+port_open "$MYSQL_PORT" || die "k6 MySQL($MYSQL_PORT)이 없습니다. load-test 폴더에서 docker compose --env-file .env up -d --wait"
+backend_healthy || die "백엔드가 응답하지 않습니다 ($BASE_URL/actuator/health). scripts/backend.sh start"
+if [[ $PROM -eq 1 ]]; then
+  curl -fsS -m 2 "http://localhost:$PROMETHEUS_PORT/-/ready" >/dev/null || die "Prometheus($PROMETHEUS_PORT)가 없습니다. docker compose up 또는 --no-prom"
+  port_open "$GRAFANA_PORT" || info "주의: Grafana($GRAFANA_PORT)가 없습니다. 결과는 Prometheus에만 쌓입니다"
+fi
+
+RUN_ID="$(uuidgen | tr 'A-Z' 'a-z')"
+SHORT="${RUN_ID:0:8}"
+BACKEND_SHA="$(cat "$RUN_DIR/backend.sha" 2>/dev/null || echo unknown)"
+META="$RESULTS_DIR/$RUN_ID.meta.json"
+HOST_CSV="$RESULTS_DIR/$RUN_ID.host.csv"
+LOG="$RESULTS_DIR/$RUN_ID.log"
+
+# 흐름별 사용자 수는 profiles.js로 계산해 meta에 적는다 (기본값이 나중에 바뀌어도 cleanup.sh가 그대로 찾게)
+E_COUNT=(-e FLOW="$FLOW" -e TEST_TYPE="$TYPE")
+for kv in "${EXTRA[@]+"${EXTRA[@]}"}"; do E_COUNT+=(-e "$kv"); done
+COUNTS="$(cd "$LT_DIR" && K6_AUTO_EXTENSION_RESOLUTION=false "$K6_BIN" run -q --summary-mode disabled --log-format raw \
+  "${E_COUNT[@]}" config/user-counts.js 2>&1 | sed -n 's/^USER_COUNTS //p' | tail -1)"
+[[ -n "$COUNTS" ]] || die "흐름별 사용자 수를 계산하지 못했습니다 (config/user-counts.js)"
+
+# meta는 k6 시작 전에 쓴다 (setup이 도중에 죽어도 cleanup.sh가 사용자를 찾을 수 있게)
+python3 - "$META" "$RUN_ID" "$SHORT" "$FLOW" "$TYPE" "$BACKEND_SHA" "$COUNTS" "${EXTRA[@]+"${EXTRA[@]}"}" <<'PY'
+import json, sys, datetime
+path, run_id, short, flow, typ, sha, counts, *extra = sys.argv[1:]
+json.dump({
+    "runId": run_id, "short": short, "flow": flow, "type": typ, "backendSha": sha,
+    "userCounts": json.loads(counts),
+    "overrides": dict(e.split("=", 1) for e in extra),
+    "emailPattern": f"k6-{short}-<흐름 코드><번호>@loadtest.example",
+    "startedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+}, open(path, "w"), ensure_ascii=False, indent=2)
+PY
+
+info "실행 ID $RUN_ID (흐름 $FLOW, 유형 $TYPE, 백엔드 ${BACKEND_SHA:0:7})"
+info "ulimit -n: $(ulimit -n), launchctl maxfiles: $(launchctl limit maxfiles 2>/dev/null | awk '{print $2, $3}')"
+
+# ── 5초마다 k6·백엔드 자원 기록 ──
+BACKEND_PID="$(cat "$RUN_DIR/backend.pid" 2>/dev/null || true)"
+echo "time,k6_cpu,k6_rss_kb,backend_cpu,backend_rss_kb,backend_open_files,cores" > "$HOST_CSV"
+CORES="$(sysctl -n hw.ncpu)"
+(
+  while sleep 5; do
+    k6pid="$(pgrep -f "$K6_BIN run" | head -1 || true)"
+    k6s="$( [[ -n "$k6pid" ]] && ps -o %cpu=,rss= -p "$k6pid" | awk '{print $1","$2}' || echo ",")"
+    bes="$( [[ -n "$BACKEND_PID" ]] && ps -o %cpu=,rss= -p "$BACKEND_PID" | awk '{print $1","$2}' || echo ",")"
+    files="$( [[ -n "$BACKEND_PID" ]] && lsof -p "$BACKEND_PID" 2>/dev/null | wc -l | tr -d ' ' || echo "")"
+    echo "$(date -u +%FT%TZ),$k6s,$bes,$files,$CORES" >> "$HOST_CSV"
+  done
+) &
+SAMPLER=$!
+trap 'kill $SAMPLER 2>/dev/null || true' EXIT
+
+# ── k6 실행 ──
+OUT_ARGS=()
+if [[ $PROM -eq 1 ]]; then
+  OUT_ARGS=(-o experimental-prometheus-rw)
+  export K6_PROMETHEUS_RW_SERVER_URL="http://localhost:$PROMETHEUS_PORT/api/v1/write"
+  export K6_FEATURES=native-histograms
+  export K6_PROMETHEUS_RW_STALE_MARKERS=true
+fi
+E_ARGS=(-e RUN_ID="$RUN_ID" -e TEST_TYPE="$TYPE" -e BASE_URL="$BASE_URL")
+for kv in "${EXTRA[@]+"${EXTRA[@]}"}"; do E_ARGS+=(-e "$kv"); done
+
+# Ctrl-C를 받아도 run.sh는 k6가 끝날 때까지 기다렸다가 안내를 출력한다 (핸들러라서 k6는 그대로 SIGINT를 받는다)
+trap 'info "중단 요청을 받았습니다. k6 정리를 기다립니다"' INT
+set +e
+(cd "$LT_DIR" && K6_AUTO_EXTENSION_RESOLUTION=false "$K6_BIN" run "${OUT_ARGS[@]+"${OUT_ARGS[@]}"}" \
+  --tag testid="$RUN_ID" "${E_ARGS[@]}" "$SCRIPT") 2>&1 | tee -i "$LOG"
+CODE=${PIPESTATUS[0]}
+# tee -i: Ctrl-C에 tee가 같이 죽으면 k6가 SIGPIPE로 끝나 teardown(탈퇴)과 요약 저장을 못 한다
+set -e
+
+case $CODE in
+  0) info "끝: 기준값 통과" ;;
+  99) info "끝: 기준값을 넘었습니다 (결과는 유효, 요약 확인)" ;;
+  100) info "실패: setup 시간 초과. 정리가 안 됐을 수 있습니다 → scripts/cleanup.sh $RUN_ID" ;;
+  101) info "실패: teardown 시간 초과. 정리가 덜 됐을 수 있습니다 → scripts/cleanup.sh $RUN_ID" ;;
+  105) info "중단: 외부 신호(Ctrl-C 등). 정리가 안 됐을 수 있습니다 → scripts/cleanup.sh $RUN_ID" ;;
+  107) info "실패: 스크립트 오류(준비 단계 실패 포함). 정리가 안 됐을 수 있습니다 → scripts/cleanup.sh $RUN_ID" ;;
+  *) info "실패: k6 종료 코드 $CODE. 정리가 안 됐을 수 있습니다 → scripts/cleanup.sh $RUN_ID" ;;
+esac
+info "결과: results/$RUN_ID.json, 요약 results/$RUN_ID.summary.txt, 로그 results/$RUN_ID.log, 자원 results/$RUN_ID.host.csv"
+awk -F, -v c="$CORES" 'NR>1 && $2!="" { if ($2/c > 80) hot++ } END { if (hot) print "[k6] 주의: k6 CPU가 코어 수 대비 80%를 넘은 표본 " hot "개 → 결과를 믿기 어렵습니다" }' "$HOST_CSV"
+exit $CODE
