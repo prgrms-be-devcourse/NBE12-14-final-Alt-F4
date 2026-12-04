@@ -1,0 +1,10 @@
+# k6는 remote write로 넣고(--web.enable-remote-write-receiver), 백엔드 지표는 여기서 수집한다
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: live-calendar-k6-backend
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:18080"]

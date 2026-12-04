@@ -1,6 +1,6 @@
 "use client";
 
-import { ImagePlus, Search, Tag } from "lucide-react";
+import { ImagePlus, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, type FormEvent } from "react";
@@ -11,7 +11,6 @@ import { Button } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
 import { Spinner } from "@/shared/ui/Spinner";
 import { usePublicShares } from "../hooks";
-import { MAX_SHARE_TAG_LENGTH } from "../tags";
 import { ExploreHome } from "./ExploreHome";
 import { ShareCoverImage } from "./ShareCoverImage";
 
@@ -23,9 +22,8 @@ export function ExploreScreen() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const keyword = (searchParams.get("q") ?? "").trim();
-  const tag = (searchParams.get("tag") ?? "").trim();
-  const isSearching = Boolean(keyword || tag);
-  const shares = usePublicShares(keyword, tag, isSearching);
+  const isSearching = Boolean(keyword);
+  const shares = usePublicShares(keyword, "", isSearching);
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = shares;
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
@@ -43,10 +41,8 @@ export function ExploreScreen() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const nextKeyword = String(form.get("q") ?? "").trim();
-    const nextTag = String(form.get("tag") ?? "").trim();
     const params = new URLSearchParams();
     if (nextKeyword) params.set("q", nextKeyword);
-    if (nextTag) params.set("tag", nextTag);
     const query = params.toString();
     router.push(query ? `${pathname}?${query}` : pathname);
   }
@@ -60,18 +56,13 @@ export function ExploreScreen() {
           <h1 className="text-[22px] font-semibold sm:text-[26px]">공개 캘린더 둘러보기</h1>
           <p className="text-sm text-muted">다른 사람이 공개한 캘린더를 찾아보고, 마음에 들면 내 목록에 구독해요.</p>
         </div>
-        <form key={searchParams.toString()} role="search" onSubmit={handleSubmit} className="flex w-full max-w-xl flex-col gap-2 sm:w-[min(32rem,44vw)] sm:shrink-0 sm:flex-row">
-          <label className={searchFieldClass}>
+        <form key={searchParams.toString()} role="search" onSubmit={handleSubmit} className="flex w-full max-w-xl flex-row gap-2 sm:w-[min(28rem,40vw)] sm:shrink-0">
+          <label className={cn(searchFieldClass, "flex-1")}>
             <Search className="h-[18px] w-[18px] shrink-0 text-muted" aria-hidden />
             <span className="sr-only">검색어</span>
-            <input type="search" name="q" defaultValue={keyword} placeholder="제목이나 설명으로 찾기" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-zinc-400" />
+            <input type="search" name="q" defaultValue={keyword} placeholder="제목·설명·태그로 찾기" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-zinc-400" />
           </label>
-          <label className={searchFieldClass}>
-            <Tag className="h-[18px] w-[18px] shrink-0 text-muted" aria-hidden />
-            <span className="sr-only">태그</span>
-            <input type="search" name="tag" defaultValue={tag} maxLength={MAX_SHARE_TAG_LENGTH} placeholder="태그 이름으로 찾기" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-zinc-400" />
-          </label>
-          <Button type="submit" className="self-end sm:self-auto">검색</Button>
+          <Button type="submit">검색</Button>
         </form>
       </header>
 
@@ -86,7 +77,6 @@ export function ExploreScreen() {
         <>
           <p className="text-[13px] text-muted">
             {keyword && <>검색어 &apos;{keyword}&apos; · </>}
-            {tag && <>태그 &apos;{tag}&apos; · </>}
             검색 결과 {shares.data?.pages[0]?.totalElements ?? results.length}개
           </p>
           <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">

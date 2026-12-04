@@ -5,6 +5,7 @@ import { ko } from "date-fns/locale";
 import { useEffectEvent, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 import { MIN_VISIBLE_MINUTES } from "../lib/layoutDay";
+import { useSlideOnChange } from "./useSlideOnChange";
 
 export const HOUR_HEIGHT = 48; // 한 시간 높이(px)
 export const LANE_HEIGHT = 22; // 종일 줄 한 줄 높이(px)
@@ -33,19 +34,6 @@ type Props = {
   // 보이는 날이 바뀌면 날짜 열을 부드럽게 바꾼다: 앞뒤 이동은 그쪽에서 밀려 들어오고, 날 수가 바뀌면(주↔일) 흐렸다 나타난다
   slideOnChange?: boolean;
 };
-
-const SLIDE_PX = 40;
-const SLIDE_OPTIONS: KeyframeAnimationOptions = { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" };
-
-// 옮긴 만큼 반대쪽을 잘라서 원래 열 자리 밖(왼쪽 시각 줄 위)에는 그리지 않는다
-function slideFrames(direction: 1 | -1): Keyframe[] {
-  const clip = direction > 0 ? `inset(0 ${SLIDE_PX}px 0 0)` : `inset(0 0 0 ${SLIDE_PX}px)`;
-  return [
-    { opacity: 0, transform: `translateX(${direction * SLIDE_PX}px)`, clipPath: clip },
-    { opacity: 1, transform: "none", clipPath: "inset(0)" },
-  ];
-}
-const FADE_FRAMES: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }];
 
 // 주·일 시간 격자 뼈대: 날짜 머리, 종일 줄, 0~24시 시간 줄, 지금 선, 처음 스크롤 위치
 // 무엇을 그릴지(일정·공유 일정)와 조회는 쓰는 쪽이 정한다 (메인 달력 TimeGridView, 조율방 달력)
@@ -76,15 +64,8 @@ export function TimeGrid({
   const headerColumns = useRef<HTMLDivElement>(null);
   const allDayColumns = useRef<HTMLDivElement>(null);
   const timeColumns = useRef<HTMLDivElement>(null);
-  const shown = useRef({ first: firstKey, count: dayCount });
-  useLayoutEffect(() => {
-    const before = shown.current;
-    shown.current = { first: firstKey, count: dayCount };
-    if (!slideOnChange || (before.first === firstKey && before.count === dayCount)) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const frames = before.count === dayCount ? slideFrames(firstKey > before.first ? 1 : -1) : FADE_FRAMES;
-    for (const element of [headerColumns.current, allDayColumns.current, timeColumns.current]) element?.animate(frames, SLIDE_OPTIONS);
-  }, [firstKey, dayCount, slideOnChange]);
+  const slideTargets = useMemo(() => [headerColumns, allDayColumns, timeColumns], []);
+  useSlideOnChange(slideOnChange, firstKey, dayCount, slideTargets);
 
   const scrollToStart = useEffectEvent(() => {
     const container = scrollRef.current;
@@ -114,8 +95,9 @@ export function TimeGrid({
       {/* 날짜 머리 */}
       {/* 머리·종일 줄도 스크롤 막대 자리를 비워 둔다 (막대가 자리를 차지하는 OS에서 열이 어긋나지 않게) */}
       {/* 가로도 숨긴다: 열이 옆에서 밀려 들어오는 동안 가로 스크롤 막대가 잠깐 생기지 않게 */}
-      <div className="flex overflow-hidden pr-3 [scrollbar-gutter:stable]">
-        <div className="w-16 shrink-0" />
+      {/* 좁은 화면(md 미만): 시간 눈금 칸과 오른쪽 여백을 줄여 날짜 칸을 넓힌다 (스크롤 막대가 자리를 차지하지 않는 기기) */}
+      <div className="flex overflow-hidden pr-3 [scrollbar-gutter:stable] max-md:pr-0">
+        <div className="w-16 shrink-0 max-md:w-12" />
         <div ref={headerColumns} className="grid flex-1" style={columns}>
           {days.map((day) => {
             const isToday = isSameDay(day, now);
@@ -151,8 +133,8 @@ export function TimeGrid({
       </div>
 
       {/* 종일 줄 */}
-      <div className="flex overflow-hidden border-y border-line pr-3 [scrollbar-gutter:stable]">
-        <div className="flex w-16 shrink-0 items-start justify-end pr-2.5 pt-2 text-[11px] text-muted">{offsetLabel}</div>
+      <div className="flex overflow-hidden border-y border-line pr-3 [scrollbar-gutter:stable] max-md:pr-0">
+        <div className="flex w-16 shrink-0 items-start justify-end pr-2.5 pt-2 text-[11px] text-muted max-md:w-12 max-md:pr-1.5 max-md:text-[10px]">{offsetLabel}</div>
         <div ref={allDayColumns} className="relative flex-1" style={{ height: allDayHeight }}>
           <div className="absolute inset-0 grid" style={columns}>
             {days.map((day, index) => (
@@ -174,12 +156,12 @@ export function TimeGrid({
       </div>
 
       {/* 시간 격자 */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pr-3 [scrollbar-gutter:stable]">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pr-3 [scrollbar-gutter:stable] max-md:pr-0">
         <div className="relative overflow-clip" style={{ height: (endMinute - startMinute) * HOUR_HEIGHT / 60 }}>
         <div className="absolute inset-x-0 flex" style={{ height: 24 * HOUR_HEIGHT, top: -startMinute * HOUR_HEIGHT / 60 }}>
-          <div className="relative w-16 shrink-0">
+          <div className="relative w-16 shrink-0 max-md:w-12">
             {Array.from({ length: 23 }, (_, index) => index + 1).map((hour) => (
-              <span key={hour} className={cn("absolute right-2.5 whitespace-nowrap text-[11px] text-muted", hour * 60 === endMinute ? "-translate-y-full" : hour * 60 !== startMinute && "-translate-y-1/2")} style={{ top: hour * HOUR_HEIGHT }}>
+              <span key={hour} className={cn("absolute right-2.5 whitespace-nowrap text-[11px] text-muted max-md:right-1.5 max-md:text-[10px]", hour * 60 === endMinute ? "-translate-y-full" : hour * 60 !== startMinute && "-translate-y-1/2")} style={{ top: hour * HOUR_HEIGHT }}>
                 {hour < 12 ? `오전 ${hour}시` : hour === 12 ? "오후 12시" : `오후 ${hour - 12}시`}
               </span>
             ))}

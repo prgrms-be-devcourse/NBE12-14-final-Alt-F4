@@ -190,6 +190,7 @@ function TrashRow({ item, now, onAction }: { item: TrashedEvent; now: Date; onAc
         <span className="flex items-center justify-end gap-1">
           <IconButton
             label={`'${item.title}' 복원`}
+            tooltipSide="left"
             disabled={busy}
             onClick={() => {
               onAction(false);
@@ -200,6 +201,7 @@ function TrashRow({ item, now, onAction }: { item: TrashedEvent; now: Date; onAc
           </IconButton>
           <IconButton
             label={`'${item.title}' 영구 삭제`}
+            tooltipSide="left"
             disabled={busy}
             onClick={() => {
               onAction(false);

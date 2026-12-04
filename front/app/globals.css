@@ -34,3 +34,24 @@ body {
   /* 날짜·시간 숫자 폭을 맞춘다 */
   font-feature-settings: "tnum" 1;
 }
+
+/* 맞춤 색 선택(react-colorful) 모양을 우리 화면에 맞춘다: 둥근 사각형, 떨어진 얇은 색상 막대, 큰 손잡이
+   (Tailwind의 [&_…] 문법은 밑줄을 공백으로 바꿔 react-colorful__ 클래스를 가리킬 수 없어 여기 둔다) */
+.color-picker .react-colorful {
+  width: 100%;
+  height: 220px;
+}
+.color-picker .react-colorful__saturation {
+  border-bottom: none;
+  border-radius: 12px;
+}
+.color-picker .react-colorful__hue {
+  height: 12px;
+  margin-top: 16px;
+  border-radius: 9999px;
+}
+.color-picker .react-colorful__pointer {
+  width: 20px;
+  height: 20px;
+  border-width: 3px;
+}

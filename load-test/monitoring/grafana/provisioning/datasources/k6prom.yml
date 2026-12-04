@@ -1,0 +1,10 @@
+# 대시보드 JSON은 uid k6prom을 가리킨다 (PR 4에서 대시보드 추가)
+apiVersion: 1
+datasources:
+  - name: k6-prometheus
+    uid: k6prom
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

@@ -1,0 +1,6 @@
+# 빌드한 k6, 백엔드 빌드 폴더, 실행 중 PID·로그, 결과, 로컬 비밀값
+bin/
+.build/
+.run/
+results/
+.env

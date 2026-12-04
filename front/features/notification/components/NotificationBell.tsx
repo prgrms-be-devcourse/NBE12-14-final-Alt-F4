@@ -46,6 +46,8 @@ export function NotificationBell() {
       <div className="relative">
         <IconButton
           label={label}
+          // 왼쪽 레일 맨 아래라 말풍선은 오른쪽에
+          tooltipSide="right"
           onClick={() => setOpen(true)}
           aria-expanded={open}
           className="text-zinc-500 hover:bg-brand-soft hover:text-brand-ink"

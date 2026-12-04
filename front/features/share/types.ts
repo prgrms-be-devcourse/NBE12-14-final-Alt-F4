@@ -21,7 +21,7 @@ export type ShareUpdateRequest = {
   tags?: string[];
 };
 
-// GET /api/v1/shares?keyword=&tag=: 공개 공유 목록 (제목·설명 검색과 태그 필터)
+// GET /api/v1/shares?keyword=&tag=: 공개 공유 목록 (제목·설명·태그 검색과 태그 필터)
 export type ShareSummary = { shareId: string; title: string; content: string | null; imageUrl: string | null };
 export type SharePage = {
   content: ShareSummary[];

@@ -1,6 +1,7 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { hasCode } from "@/shared/api/errors";
 import { browserTimeZone } from "@/shared/lib/date";
 import { invalidateRoomShares } from "@/features/room/invalidate";
@@ -26,16 +27,33 @@ export const eventQueryKeys = {
   trash: (calendarId: number) => ["event", "trash", calendarId] as const, // 일정 삭제·복원 뒤와 실시간 신호(EVENTS_CHANGED)로 같이 다시 조회된다
 };
 
-// 화면에 보이는 기간의 일정 (반복 일정은 서버가 회차로 펼쳐 준다)
-export function useEventsInRange(from: Date, to: Date) {
+// 기간 조회의 키와 함수 (화면 조회와 미리 받기가 같은 캐시를 쓰게)
+function eventRangeQuery(from: Date, to: Date) {
   const fromIso = from.toISOString();
   const toIso = to.toISOString();
-  return useQuery({
+  return queryOptions({
     queryKey: eventQueryKeys.range(fromIso, toIso),
     queryFn: () => fetchEvents({ from: fromIso, to: toIso, timezone: browserTimeZone() }),
+  });
+}
+
+// 화면에 보이는 기간의 일정 (반복 일정은 서버가 회차로 펼쳐 준다)
+export function useEventsInRange(from: Date, to: Date) {
+  return useQuery({
+    ...eventRangeQuery(from, to),
     // 달을 바꾸는 동안 이전 화면을 그대로 둔다 (빈 격자로 깜빡이지 않게)
     placeholderData: keepPreviousData,
   });
+}
+
+// 앞뒤 기간을 미리 받아 둔다: 넘기자마자 일정이 보이게
+// 지금 기간을 받은 뒤에(ready) 부르고, 1분 안에 받은 기간은 다시 받지 않는다. ranges는 쓰는 쪽에서 useMemo로 고정한다
+export function usePrefetchEventRanges(ranges: readonly { from: Date; to: Date }[], ready: boolean) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!ready) return;
+    for (const { from, to } of ranges) void queryClient.prefetchQuery({ ...eventRangeQuery(from, to), staleTime: 60_000 });
+  }, [ranges, ready, queryClient]);
 }
 
 // 수정 폼의 원본이라 열 때마다 다시 조회한다 (캐시에 남은 옛 상세로 폼을 열지 않게)

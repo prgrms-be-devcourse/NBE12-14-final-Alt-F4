@@ -93,7 +93,7 @@ export function ShareManagementScreen() {
           <label className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-xl bg-white px-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.06),0_0_0_1px_var(--color-line)] focus-within:shadow-[0_0_0_2px_var(--color-brand)]">
             <Search className="h-[18px] w-[18px] shrink-0 text-muted" aria-hidden />
             <span className="sr-only">공유 페이지 검색어</span>
-            <input key={keyword} type="search" name="q" defaultValue={keyword} placeholder="제목이나 설명 검색" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-zinc-400" />
+            <input key={keyword} type="search" name="q" defaultValue={keyword} placeholder="제목·설명·태그 검색" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-zinc-400" />
           </label>
           <Button type="submit" variant="secondary">검색</Button>
         </form>

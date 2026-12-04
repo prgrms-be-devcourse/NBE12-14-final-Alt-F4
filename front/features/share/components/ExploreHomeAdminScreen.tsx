@@ -275,7 +275,7 @@ function SharePickerDialog({ onSelect, onClose }: { onSelect: (share: ShareSumma
   const shares = usePublicShares(keyword, "", Boolean(keyword));
   return <Modal title="공유페이지 검색" onClose={onClose}>
     <form className="mb-4 flex gap-2" onSubmit={(event) => { event.preventDefault(); setKeyword(input.trim()); }}>
-      <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line-strong px-3"><Search className="h-4 w-4 shrink-0 text-muted" aria-hidden /><span className="sr-only">공유페이지 검색어</span><input autoFocus data-autofocus value={input} onChange={(event) => setInput(event.target.value)} placeholder="제목이나 설명 검색" className="min-w-0 flex-1 bg-transparent text-sm outline-none" /></label>
+      <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line-strong px-3"><Search className="h-4 w-4 shrink-0 text-muted" aria-hidden /><span className="sr-only">공유페이지 검색어</span><input autoFocus data-autofocus value={input} onChange={(event) => setInput(event.target.value)} placeholder="제목·설명·태그 검색" className="min-w-0 flex-1 bg-transparent text-sm outline-none" /></label>
       <Button type="submit" variant="secondary">검색</Button>
     </form>
     {!keyword ? <p className="py-8 text-center text-sm text-muted">검색어를 입력해 공개 공유 페이지를 찾아보세요.</p> : shares.isPending ? <Spinner /> : shares.isError ? <p role="alert" className="py-5 text-sm text-zinc-800">공유 페이지를 불러오지 못했어요.</p> : (

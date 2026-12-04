@@ -1,12 +1,12 @@
 "use client";
 
-import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useSessionStatus } from "@/features/auth/hooks";
 import { errorMessage, hasCode } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
+import { BackLink } from "@/shared/ui/BackLink";
 import { Button, buttonClass } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
 import { Spinner } from "@/shared/ui/Spinner";
@@ -48,10 +48,7 @@ export function ShareDetailScreen() {
 
   return (
     <main className="mx-auto flex w-full max-w-[1160px] flex-col gap-4 px-4 py-6 sm:px-8 sm:py-8">
-      <Link href="/explore" className="flex items-center gap-0.5 self-start text-sm text-brand hover:text-brand-hover">
-        <ChevronLeft className="h-4 w-4" aria-hidden />
-        둘러보기로
-      </Link>
+      <BackLink href="/explore" label="둘러보기로" className="self-start" />
       {share.data.imageUrl && <ShareCoverImage src={share.data.imageUrl} className="aspect-video max-h-72" />}
       <div className="flex flex-col gap-1.5">
         <h1 className="text-[22px] font-semibold sm:text-[26px]">{share.data.title}</h1>
@@ -82,7 +79,7 @@ export function ShareDetailScreen() {
             })}
           </div>
           <div className="flex flex-wrap items-start gap-5">
-            <div className="min-w-0 flex-[999_1_520px]">{calendarId !== null && <ShareMonthPreview shareId={share.data.shareId} calendarId={calendarId} />}</div>
+            <div className="min-w-0 flex-[999_1_520px]">{calendarId !== null && <ShareMonthPreview shareId={share.data.shareId} calendarId={calendarId} calendarName={calendars.find((calendar) => calendar.calendarId === calendarId)?.name ?? ""} />}</div>
             <div className="min-w-0 flex-[1_1_300px] lg:max-w-[360px]">
               <ShareSubscribeSection share={share.data} />
             </div>
