@@ -5,7 +5,8 @@ export const ENV = {
   testType: __ENV.TEST_TYPE || 'smoke',
   password: __ENV.K6_USER_PASSWORD || '',
   // 정리 전에 알림 아웃박스가 처리되기를 기다리는 시간 (워커 2초 주기)
-  drainSec: Number(__ENV.NOTIF_DRAIN_SEC || 5),
+  //   stress·spike는 적체가 생길 수 있어 기본 30초
+  drainSec: Number(__ENV.NOTIF_DRAIN_SEC || (['stress', 'spike'].includes(__ENV.TEST_TYPE) ? 30 : 5)),
   thinkSec: Number(__ENV.THINK_SEC || 1),
 };
 

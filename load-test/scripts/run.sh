@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
 # 부하 테스트 한 번 실행: 사전 확인 → 실행 ID·meta → k6(준비·실행·정리) → 요약·결과 저장
-#   사용법: scripts/run.sh --flow auth|calendar|event|share|sync|chat|notification --type smoke|load [--no-prom] [-e KEY=VALUE ...]
+#   사용법: scripts/run.sh --flow auth|calendar|event|share|sync|chat|notification|combined --type smoke|load|stress|spike
+#                          [--only 흐름,흐름] [--no-prom] [-e KEY=VALUE ...]
+#   --only: combined에서 일부 흐름만 돌린다 (디버그용, 예: --only sync,notification)
 source "$(dirname "$0")/_common.sh"
 
-FLOW="" TYPE="" PROM=1 EXTRA=()
+FLOW="" TYPE="" ONLY="" PROM=1 EXTRA=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --flow) FLOW="$2"; shift 2 ;;
     --type) TYPE="$2"; shift 2 ;;
+    --only) ONLY="$2"; shift 2 ;;
     --no-prom) PROM=0; shift ;;
     -e)
-      case "$2" in BASE_URL=*|RUN_ID=*|TEST_TYPE=*) die "-e로 $2를 바꿀 수 없습니다 (run.sh가 정한다)" ;; esac
+      case "$2" in BASE_URL=*|RUN_ID=*|TEST_TYPE=*|ONLY=*) die "-e로 $2를 바꿀 수 없습니다 (run.sh가 정한다)" ;; esac
       EXTRA+=("$2"); shift 2 ;;
     *) die "알 수 없는 인자: $1" ;;
   esac
 done
-[[ -n "$FLOW" && -n "$TYPE" ]] || die "사용법: $0 --flow <흐름> --type <smoke|load> [--no-prom] [-e KEY=VALUE]"
+[[ -n "$FLOW" && -n "$TYPE" ]] || die "사용법: $0 --flow <흐름> --type <smoke|load|stress|spike> [--only 흐름,흐름] [--no-prom] [-e KEY=VALUE]"
+case "$TYPE" in smoke|load|stress|spike) ;; *) die "부하 유형은 smoke·load·stress·spike: $TYPE" ;; esac
+if [[ -n "$ONLY" ]]; then
+  [[ "$FLOW" == "combined" ]] || die "--only는 combined에서만 씁니다"
+  EXTRA+=("ONLY=$ONLY")
+fi
 SCRIPT="scenarios/$FLOW.js"
 [[ -f "$LT_DIR/$SCRIPT" && "$FLOW" != "cleanup" ]] || die "흐름 파일이 없습니다: $SCRIPT"
 

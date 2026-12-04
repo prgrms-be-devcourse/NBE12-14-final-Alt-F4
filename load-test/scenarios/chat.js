@@ -1,6 +1,7 @@
 // chat 흐름 (PR 2b): 조율방 채팅 STOMP 메시지의 지연·누락·중복
 //   VU 하나가 방 하나를 통째로 맡는다: 참여자 모두 STOMP로 /topic/rooms/{방 코드}를 구독하고, 돌아가며 메시지를 보낸다
 //   메시지는 HTTP 응답보다 먼저 올 수 있어서(커밋 뒤 요청 스레드에서 보냄), 받은 메시지를 쌓아 두고 마감 뒤에 clientMessageId로 한 번에 대조한다
+//   지연은 시간축으로 보려고 받는 순간 기록한다 (연결마다 처음 받은 것만)
 //   같은 방의 채팅은 서버가 방 줄을 잠가 하나씩 처리한다 → 처리량은 방 수(VU)로 늘린다
 import { check } from 'k6';
 import exec from 'k6/execution';
@@ -12,6 +13,7 @@ import { StompConnection } from '../lib/stomp.js';
 import { emails, prepareUsers, prepareRooms, withTags, cleanupUsers } from '../lib/data.js';
 import { writeSummary } from '../lib/summary.js';
 import { runChatProbe, chatProbeLines } from '../lib/chat-probe.js';
+import { groupIndex, spreadDelayMs } from '../lib/stage.js';
 
 const FLOW = 'chat';
 const SETTLE_MS = Number(__ENV.SUBSCRIBE_SETTLE_MS || 1000);
@@ -52,13 +54,19 @@ export function prepare(sizes = flowSizes(FLOW)) {
 }
 
 export function run(data) {
+  const delay = spreadDelayMs();
+  if (delay > 0) setTimeout(() => runNow(data), delay);
+  else runNow(data);
+}
+
+function runNow(data) {
   const s = chatSize();
-  const { code, u } = data.rooms[exec.scenario.iterationInTest % data.rooms.length];
+  const { code, u } = data.rooms[groupIndex(data.rooms.length)];
   const topic = `/topic/rooms/${code}`;
   const tags = { flow: FLOW };
   const vu = exec.vu.idInTest;
 
-  const conns = u.map((user) => ({ user, msgs: [], subscribed: false }));
+  const conns = u.map((user) => ({ user, msgs: [], subscribed: false, seen: new Set() }));
   // clientMessageId → { sendMs, content, tag, state: inflight|ok|unknown|failed }
   // 같은 clientMessageId로 다시 보내면 서버는 저장된 메시지만 돌려주고 신호를 다시 보내지 않는다 → 다시 보내지 않는다 (누락으로 잘못 셈)
   const sends = {};
@@ -113,7 +121,6 @@ export function run(data) {
           continue;
         }
         dup.add(got.length - 1, t);
-        latency.add(got[0].at - sent.sendMs, t);
         // 중복으로 받은 것까지 모두 비교한다
         corrupt.add(got.filter((g) => g.content !== sent.content || g.senderTag !== sent.tag).length, t);
       }
@@ -142,7 +149,8 @@ export function run(data) {
     const sendMs = Date.now();
     const content = `${ENV.runId}|${vu}|${seq}|${sendMs}`;
     // 메시지가 응답보다 먼저 올 수 있어서 보내기 전에 기록한다
-    const m = { sendMs, content, tag: sender.tag, state: 'inflight' };
+    // later: 응답 전에 받은 메시지의 지연 (201이 오면 기록, 결과를 모르거나 실패면 버린다)
+    const m = { sendMs, content, tag: sender.tag, state: 'inflight', later: [] };
     sends[cmid] = m;
     pending += 1;
     const done = (res) => {
@@ -151,6 +159,7 @@ export function run(data) {
       if (res.status === 201) {
         m.state = 'ok';
         sendsOk.add(1, tags);
+        m.later.forEach(([ms, t]) => latency.add(ms, t));
       } else if (!res.status || res.status >= 500) {
         // 응답이 없거나 5xx면 저장됐는지 알 수 없다. 4xx는 저장 안 됨으로 본다
         m.state = 'unknown';
@@ -206,6 +215,13 @@ export function run(data) {
         }
         const msg = sig.message;
         x.msgs.push({ cmid: msg.clientMessageId, roomId: sig.roomId, content: msg.content, senderTag: msg.senderTag, at });
+        const sent = sends[msg.clientMessageId];
+        if (!reconciled && sig.roomId === code && sent && !x.seen.has(msg.clientMessageId)) {
+          x.seen.add(msg.clientMessageId);
+          const sample = [at - sent.sendMs, { ...tags, role: sent.tag === x.user.tag ? 'sender' : 'receiver' }];
+          if (sent.state === 'ok') latency.add(...sample);
+          else if (sent.state === 'inflight') sent.later.push(sample);
+        }
         if (!formatChecked) {
           formatChecked = true;
           check(sig, {
@@ -247,12 +263,14 @@ function v(data, key, stat) {
   return m && m.values ? m.values[stat] : undefined;
 }
 
-function chatLines(data) {
+// scope: combined에서는 sync와 STOMP 지표를 나누려고 '{flow:chat}'을 넘긴다
+export function chatLines(data, scope = '') {
   const ms = (x) => (x === undefined ? '-' : `${x.toFixed(0)}ms`);
   const c = (key) => v(data, key, 'count') ?? 0;
+  const st = (name) => c(`${name}${scope}`);
   return [
     '',
-    `STOMP 연결   열림 ${c('stomp_conn_opened')}, 닫힘 ${c('stomp_conn_closed')}, 오류 ${c('stomp_errors')}, 바이너리 프레임 ${c('stomp_binary_frames')}`,
+    `STOMP 연결   열림 ${st('stomp_conn_opened')}, 닫힘 ${st('stomp_conn_closed')}, 오류 ${st('stomp_errors')}, 바이너리 프레임 ${st('stomp_binary_frames')}`,
     `채팅         성공 보내기 ${c('chat_sends_ok')}, 기대 ${c('chat_messages_expected')}, 받음 ${c('chat_messages_received')}`,
     `             누락 ${c('chat_missing')}, 중복 ${c('chat_dup')}, 엉뚱한 메시지 ${c('chat_unexpected')}, 내용·보낸 사람 불일치 ${c('chat_corrupt')}, 구독 못 한 연결 ${c('chat_not_subscribed')}`,
     `             결과 모르는 보내기 ${c('chat_sends_unknown')} (대조에서 뺌), 채팅이 아닌 방 신호 ${c('chat_other_signals')}`,

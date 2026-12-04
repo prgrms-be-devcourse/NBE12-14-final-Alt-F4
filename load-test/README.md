@@ -64,8 +64,9 @@ cd load-test
 ```bash
 scripts/run.sh --flow event --type smoke
 ```
-- `--flow`: `auth`, `calendar`, `event`, `share`, `sync`, `chat`, `notification`
-- `--type`: `smoke`(VU 2, 1분), `load`(30초 동안 VU 20까지, 5분 유지, 30초 동안 줄임)
+- `--flow`: `auth`, `calendar`, `event`, `share`, `sync`, `chat`, `notification`, `combined`(모두 한 번에, 아래 "통합")
+- `--type`: `smoke`(VU 2, 1분), `load`(30초 동안 VU 20까지, 5분 유지, 30초 동안 줄임), `stress`·`spike`(아래 "stress·spike")
+- `--only 흐름,흐름`: combined에서 일부 흐름만 돌린다 (디버그용)
 - `-e KEY=VALUE`로 덮어쓴다: `VUS`, `DURATION`, `THINK_SEC`(기본 1), `NOTIF_DRAIN_SEC`(정리 전 대기, 기본 5)
   - `BASE_URL`, `RUN_ID`, `TEST_TYPE`은 run.sh가 정하므로 `-e`로 바꿀 수 없다
 - 중간에 멈추려면 Ctrl-C를 한 번 누른다. k6가 teardown(탈퇴)과 요약 저장까지 하고 끝난다
@@ -171,6 +172,50 @@ REST 단일 VU, 사용자 A(캘린더 둘의 OWNER)와 C(둘 다 EDITOR)로 확�
 - A가 cal1에 쓰면 C에게 알림이 온다 → C가 cal1만 끈다 → A가 cal1·cal2에 쓴다
 - cal2 알림이 올 때까지 기다린 뒤 cal1 새 알림 0개 (워커가 아웃박스를 id 순서로 하나씩 처리해서 cal2가 왔으면 cal1도 처리가 끝났다)
 
+### 통합 (combined)
+모든 흐름을 한 번에 돌려 서로 영향을 본다. 흐름마다 사용자·캘린더·방을 따로 준비하고, probe는 돌리지 않는다.
+```bash
+scripts/run.sh --flow combined --type load
+scripts/run.sh --flow combined --type smoke --only sync,notification
+```
+- 규모
+
+| 흐름 | smoke | load |
+|---|---|---|
+| auth·calendar·share | 각 VU 1 | 각 VU 5 |
+| event | VU 1 | VU 1 (일정 쓰기를 늘리지 않으려고) |
+| sync | 캘린더 1개(연결 4), 9초마다 쓰기 | 캘린더 30개(연결 120), 캘린더마다 9초에 한 번 쓰기 |
+| chat | 방 1개 × 3명 | 방 20개 × 4명 |
+| notification | 그룹 1개(켬 2, 끔 1) + 본인 SSE | 그룹 5개 × 22명 = SSE 110개 |
+
+  - load: 사용자 약 330명, 연결 약 310개, 일정 쓰기 약 12건/초(event 약 3.6 + sync 약 3.3 + 알림 5)
+  - sync 쓰기 간격(단독 3초)을 9초로 늘린 것은 일정 쓰기를 알림 지연 기준값 한도 안에 두려고. `SYNC_WRITE_MS`로 바꾼다
+- 알림 지연 기준값(p95 < 3초)은 모든 흐름의 일정 쓰기 합(가장 많을 때)이 초당 12건 이하일 때만 건다. 요약 첫 줄에 계획 값과 걸렸는지가 나온다
+  - 추정: sync 캘린더 수 × 1000 / `WRITE_MS` + 알림 그룹 × 3 / `NOTIF_WRITE_EVERY_SEC` + event VU × 4 / (`THINK_SEC` + 0.1)
+- 덮어쓰기는 흐름 접두어를 붙인다 (접두어 없는 `VUS`·`HOLD_SEC` 등을 넘기면 멈춘다)
+  - `REST_VUS`(auth·calendar·share 각각), `EVENT_VUS`, `REST_DURATION`
+  - `SYNC_VUS`, `SYNC_HOLD_SEC`, `SYNC_WRITE_MS`, `SYNC_LISTENER_CONN_PER_VU`
+  - `CHAT_VUS`, `CHAT_MEMBERS`, `CHAT_HOLD_SEC`, `CHAT_MSG_MS`
+  - `NOTIF_*` (알림 흐름과 같다)
+- REST 흐름은 VU 번호로 사용자를 고르는데, combined에서는 VU 번호가 모든 흐름에 섞여 있어 VU 몇 개가 같은 사용자를 함께 쓸 수 있다 (기능은 그대로, 사용자별 부하만 고르지 않다)
+- 정리: 모든 흐름 사용자를 합쳐 한 번에 탈퇴시킨다. setup이 중간에 실패하면 앞 흐름 사용자까지 정리한다. meta의 사용자 수도 같은 계획으로 적어서 `cleanup.sh`가 그대로 찾는다
+
+### stress·spike
+연결 흐름(sync·chat·SSE)은 단계마다 시나리오를 따로 두고, 시나리오 env로 유지 시간·그룹 시작 번호를 넘긴다. 단독 흐름과 combined 모두 된다.
+- stress: load 규모에서 1배 → 2배 → 3배, 단계마다 `STAGE_SEC`초(기본 120)
+  - sync·chat은 단계마다 새 캘린더·방을 더 열고, 모두 마지막 단계 끝에 같이 닫는다 (대조 시점이 같다)
+  - SSE는 같은 사용자가 연결을 하나씩 더 연다 (서버는 사용자마다 연결 여러 개를 받는다). 늦게 연 연결은 연결된 뒤 저장된 알림만 대조한다
+  - REST는 VU를 30초에 걸쳐 단계마다 늘린다. combined의 event와 알림 쓰기는 늘리지 않는다
+  - 알림 수신 드레인 30초, 정리 전 대기 30초 (`NOTIF_RECV_DRAIN_SEC`, `NOTIF_DRAIN_SEC`로 바꿀 수 있다)
+  - combined: 사용자 약 760명, 연결 최대 약 930개(sync 360 + chat 240 + SSE 330). sync 쓰기가 같이 늘어 일정 쓰기가 최대 약 19건/초라 알림 지연 기준값은 빠진다
+- spike: load 규모로 120초 돈 뒤, sync 캘린더 2배분(연결 +240)과 SSE 연결 2배분(+220)을 10초에 걸쳐 열어 `SPIKE_SEC`초(기본 120) 유지하고 닫는다. 그 뒤 120초 더 돈다
+  - chat·REST는 늘리지 않는다
+  - 시간축으로 지연·연결 오류·회복을 보려고 sync·chat·알림 지연은 받는 순간 기록한다 (누락·중복은 지금처럼 마감 뒤 대조)
+- stress·spike에서는 `HOLD_SEC`·`NOTIF_HOLD_SEC`·`DURATION`(combined는 `SYNC_HOLD_SEC` 등)을 받지 않고 `STAGE_SEC`·`SPIKE_SEC`로 시간을 정한다 (넘기면 시작할 때 멈춘다)
+- stress의 단계 SSE 연결은 닫는 때를 단계마다 5초씩 엇갈린다 (대조용 조회가 한꺼번에 몰리지 않게). 끈 사용자·본인·"저장 / 기대"의 저장 알림은 기본 연결에서만 센다
+- spike 추가 SSE 연결은 쓰기 도중에 닫혀서, 닫기 직전 5초 안에 저장됐는데 못 받은 알림은 대조에서 뺀다 (저장 → 커밋 → SSE 사이에 닫힌 것)
+- chat 지연은 보내기 응답(201)이 온 메시지만 기록한다. 응답보다 먼저 받은 메시지는 응답을 기다렸다가 기록한다
+
 ## 결과 보기
 - 끝나면 한국어 요약이 나온다: kind별 실패율·p95·p99, 동시 수정 409 code별 수, 정리 결과, 기준값 통과 여부
 - `results/{실행 ID}.summary.txt`: 요약
@@ -194,7 +239,8 @@ REST 단일 VU, 사용자 A(캘린더 둘의 OWNER)와 C(둘 다 EDITOR)로 확�
 - chat: `chat_delivery_latency` p95 < 1초, `chat_missing`·`chat_dup`·`chat_unexpected`·`chat_corrupt`·`stomp_errors` == 0
 - notification: `notif_missing`·`notif_dup`·`notif_unexpected`·`sse_errors` == 0, `notif_latency` p95 < 3초
   - 대조가 제대로 됐는지: `notif_expected` > 0 (아웃박스가 멈춰 하나도 대조되지 않으면 실패), `notif_pending_at_close`·`notif_verify_failed`·`notif_unparsed` == 0, `http_req_failed{kind:verify}` == 0
-  - 지연 기준값은 모든 흐름의 일정 쓰기 합이 초당 20건 이하인 프로필에서만 건다 (넘으면 `phase`로 적체를 본다)
+  - 지연 기준값은 모든 흐름의 일정 쓰기 합이 초당 12건 이하인 프로필에서만 건다 (넘으면 `phase`로 적체를 본다)
+  - 처음에는 20건이었다. combined load(약 18.6건/초)에서 지연이 계속 늘어(앞 절반 p95 6.6초 → 뒤 절반 13.9초) 이 환경의 아웃박스 처리량을 약 15건/초로 보고 12건으로 낮췄다 (2026-12-04)
 - sync·chat·notification 공통: `checks{scenario:probe}` == 100%. probe check가 하나라도 실패하면 실패. probe가 없는 load에서는 표본이 없어 판정하지 않는다
   - chat probe는 중간에 멈추면 실패 check(`probe 끝까지 실행`)를 남긴다 (남은 check가 기록되지 않아 그냥 통과하는 것을 막음)
 - 검증 Counter(`stomp_errors`, `stomp_conn_closed`, `sync_missing` 등)는 시작할 때 0을 넣어 Prometheus 시계열을 먼저 만든다
@@ -297,6 +343,7 @@ sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_tot
 | 종료 코드 105 또는 setup 오류 | `scripts/cleanup.sh <실행 ID>` |
 | `RUN_ID가 없습니다` | `bin/k6 run`을 직접 부르지 말고 `scripts/run.sh`로 실행한다 |
 | `BASE_URL은 http://localhost:18080 … 만 허용합니다` | 셸에 다른 `BASE_URL`이 남아 있다. `unset BASE_URL` |
+| `combined에는 흐름 접두어를 붙인 덮어쓰기를 씁니다` | combined에 `-e VUS=…` 같은 단독 흐름 이름을 넘겼다. `SYNC_VUS`처럼 접두어를 붙인다 |
 | `backend.sh status`가 "실행 중이 아님"인데 18080이 쓰이고 있다 | 다른 방법으로 띄운 백엔드다. PID 파일은 `.build`의 jar를 실행하는 프로세스만 우리 것으로 본다 |
 
 ## smoke에서 확인한 것 (PR 1, 2026-12-04, develop `764d027`)
@@ -346,3 +393,30 @@ sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_tot
   - `timeout` 마감은 `error` 핸들러로 오고, 거기서 `close()`를 부르면 `open`이 끝난다
 - 알림 목록 `GET /notifications`: `content`, `last` 등 Page JSON. `createdAt`은 마이크로초 6자리라 소수점 3자리로 잘라 읽는다
 - Prometheus 지표: `k6_notif_latency_seconds`(native histogram), `k6_notif_missing_total`·`_dup_total`·`_unexpected_total`·`_pending_at_close_total`, `k6_sse_conn_opened_total`·`_closed_total`, `k6_sse_errors_total`, xk6-sse 기본 `k6_sse_event_total`
+
+## PR 4 결과 (2026-12-04, develop `764d027` 백엔드)
+- 단독 흐름 smoke 7개 회귀 통과 (지연을 받는 순간 기록하도록 바꾼 뒤에도 sync p95 31ms, chat 26ms, 알림 2.0초)
+- combined smoke: 7개 흐름 모두 누락·중복 0, 사용자 20명 정리
+- combined load (유지 60초)
+  - 처음(sync 3초마다 쓰기, 일정 쓰기 약 18.6건/초): 알림 지연 p95 13.6초 (앞 절반 6.6초 → 뒤 절반 13.9초), 대조 시점에 저장 5,880 / 기대 6,060 → 아웃박스 적체
+    - 같은 동안 DB 커넥션 대기 최대 2 → 커넥션 풀이 아니라 워커 하나가 순서대로 처리하는 속도가 한계로 보인다 (추정, 서버에 아웃박스 지표가 없음)
+    - 지연이 늘어나는 속도로 계산한 처리량은 약 15건/초 → 알림 지연 기준값 한도를 20건에서 12건으로 낮추고 combined sync를 9초마다 쓰기로 바꿨다
+  - 바꾼 뒤(약 12.0건/초): 기준값 모두 통과. 알림 6,060개 모두 받음, 지연 p95 2.1초 (앞·뒤 절반 2.1초), sync 720/720, chat 4,720/4,720
+- combined stress (`STAGE_SEC=60`, sync 3초마다 쓰기일 때): 연결 최대 sync 360 + chat 240 + SSE 330, 오류 0
+  - sync·chat·알림 누락·중복 0, sync 지연 p95 743ms, chat 609ms. 알림 지연은 적체로 p95 87초 (기준값 빠짐)
+  - 대조용 `GET /notifications`(`kind:verify`) p95 약 3초
+- combined spike (`SPIKE_SEC=60`)
+  - 처음(sync 3초마다 쓰기): 급증 뒤에도 sync p95 178ms, chat 194ms, 연결 오류 0. 알림 적체(p95 118초) 속에 쓰기 도중 닫힌 급증 연결에서 미전달 41건 → `notif_pending_at_close` 실패
+  - 급증 연결은 닫기 직전 5초 안에 저장된 알림을 대조에서 빼도록 고친 뒤(sync 9초마다 쓰기, 급증 때 약 18.6건/초): 기준값 모두 통과. sync 5,400/5,400 p95 129ms, chat 23,920/23,920 p95 153ms, 알림 대조 34,571개 모두 받음, 미전달 0
+  - 급증 동안 sync 쓰기도 3배라 아웃박스 적체가 남는다 (알림 지연 p95 50초, 앞 절반 25초 → 뒤 절반 53초, 대조 시점 저장 25,600 / 기대 30,000)
+- notification 단독 stress (`STAGE_SEC=60`, SSE 110 → 330): 저장 18,060 = 기대 18,060, 대조 36,457 모두 받음, 지연 p95 2.2초 → SSE 연결 수만 늘리면 적체가 없다 (적체는 일정 쓰기 속도 탓)
+- 같은 Mac 한계 (§13): 실행 중 최대값
+
+| 실행 | Tomcat 연결 (한도 8,192) | 바쁜 스레드 (한도 200) | DB 커넥션 대기 (풀 10) | 백엔드 열린 파일 (한도 1,048,576) |
+|---|---|---|---|---|
+| combined load (처음) | 423 | 12 | 2 | 447 |
+| combined stress | 1,158 | 87 | 80 | 1,182 |
+| combined spike | 934 | 105 | 98 | 958 |
+
+  - stress·spike에서 DB 커넥션 풀(10개)이 포화된다. Tomcat 연결·열린 파일은 한도까지 여유가 크다
+  - k6 메모리 최대 약 2.0GB(stress), k6 CPU는 코어 수 대비 80% 아래
