@@ -47,6 +47,7 @@ interface ShareInfoRepository : JpaRepository<ShareInfo, Long> {
     )
     fun unpublishEmptyShares(shareIds: List<Long>): Int
 
+    // 검색어는 제목·설명·태그 이름 중 하나에 들어 있으면 찾는다
     @Query(
         """
         select s
@@ -56,6 +57,12 @@ interface ShareInfoRepository : JpaRepository<ShareInfo, Long> {
               :keyword is null
               or locate(lower(:keyword), lower(s.title)) > 0
               or locate(lower(:keyword), lower(coalesce(s.content, ''))) > 0
+              or exists (
+                  select 1
+                  from ShareTagConnection kc
+                  where kc.share = s
+                    and locate(lower(:keyword), lower(kc.tag.name)) > 0
+              )
           )
         order by s.createdAt desc, s.id desc
         """,
@@ -65,6 +72,7 @@ interface ShareInfoRepository : JpaRepository<ShareInfo, Long> {
         @Param("keyword") keyword: String?,
     ): List<ShareInfo>
 
+    // 검색어는 제목·설명·태그 이름 중 하나에 들어 있으면 찾는다
     @Query(
         """
         select s
@@ -79,6 +87,12 @@ interface ShareInfoRepository : JpaRepository<ShareInfo, Long> {
               :keyword is null
               or locate(lower(:keyword), lower(s.title)) > 0
               or locate(lower(:keyword), lower(coalesce(s.content, ''))) > 0
+              or exists (
+                  select 1
+                  from ShareTagConnection kc
+                  where kc.share = s
+                    and locate(lower(:keyword), lower(kc.tag.name)) > 0
+              )
           )
           and (
               :tag is null
