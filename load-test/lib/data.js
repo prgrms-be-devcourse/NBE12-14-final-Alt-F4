@@ -79,6 +79,46 @@ export function prepareSharedCalendars(flow, groups) {
   return ids;
 }
 
+// 방장이 조율방을 만들고 초대 링크 하나를 발급해 나머지가 수락한다 (다시 발급하면 이전 링크가 폐기되므로 방마다 한 번)
+// groups: [[owner, member, member, ...], ...] → [방 코드]
+export function prepareRooms(flow, groups) {
+  const tags = { flow };
+  const today = new Date().toISOString().slice(0, 10);
+  const codes = [];
+  for (const part of chunks(groups, CHUNK)) {
+    const created = batch(part.map(([owner], i) => req('POST', '/rooms', {
+      token: owner.t, kind: 'setup', idem: true, tags, name: 'POST /rooms',
+      body: { name: `k6 ${SHORT} ${flow} ${codes.length + i}`, startDate: today, dailyStartTime: '09:00',
+        dailyEndTime: '18:00', timezone: 'UTC', groupId: owner.g },
+    })));
+    mustAll(created, 201, '방 만들기');
+    const roomCodes = created.map((r) => json(r, 'id'));
+    const links = batch(part.map(([owner], i) => req('POST', `/rooms/${roomCodes[i]}/invite-links`, {
+      token: owner.t, kind: 'setup', tags, name: 'POST /rooms/{id}/invite-links',
+    })));
+    mustAll(links, 201, '방 초대 링크 만들기');
+    const accepts = [];
+    part.forEach(([, ...members], i) => members.forEach((m) => accepts.push(
+      req('POST', `/invite-links/${json(links[i], 'token')}/accept`, {
+        token: m.t, body: { groupId: m.g }, kind: 'setup', tags, name: 'POST /invite-links/{token}/accept',
+      }),
+    )));
+    for (const c of chunks(accepts, CHUNK)) mustAll(batch(c), 200, '방 초대 수락');
+    codes.push(...roomCodes);
+  }
+  return codes;
+}
+
+// 사용자마다 GET /users/me의 tag를 붙인다 (채팅 senderTag와 비교)
+export function withTags(flow, users) {
+  for (const part of chunks(users, CHUNK)) {
+    const res = batch(part.map((u) => req('GET', '/users/me', { token: u.t, kind: 'setup', tags: { flow }, name: 'GET /users/me' })));
+    mustAll(res, 200, '내 정보');
+    res.forEach((r, i) => { part[i].tag = json(r, 'tag'); });
+  }
+  return users;
+}
+
 // 사용자마다 다시 로그인해서 판정한다: 401이면 이미 정리됨, 성공하면 탈퇴(204). 409면 최대 3번 다시
 export function cleanupUsers(emailList, { drain = true } = {}) {
   touchCleanupCounters();

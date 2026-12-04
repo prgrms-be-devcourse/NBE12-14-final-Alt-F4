@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 부하 테스트 한 번 실행: 사전 확인 → 실행 ID·meta → k6(준비·실행·정리) → 요약·결과 저장
-#   사용법: scripts/run.sh --flow auth|calendar|event|share --type smoke|load [--no-prom] [-e KEY=VALUE ...]
+#   사용법: scripts/run.sh --flow auth|calendar|event|share|sync|chat --type smoke|load [--no-prom] [-e KEY=VALUE ...]
 source "$(dirname "$0")/_common.sh"
 
 FLOW="" TYPE="" PROM=1 EXTRA=()
