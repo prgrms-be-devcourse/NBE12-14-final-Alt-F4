@@ -30,6 +30,11 @@ export function send([method, url, body, params]) {
   return http.request(method, url, body, params);
 }
 
+// 연결을 들고 있는 VU에서 쓴다 (동기 http는 이벤트 루프를 멈춘다)
+export function sendAsync([method, url, body, params]) {
+  return http.asyncRequest(method, url, body, params);
+}
+
 export function api(method, path, opts) {
   return send(req(method, path, opts));
 }

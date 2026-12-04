@@ -51,12 +51,12 @@ export function prepareUsers(flow, count) {
   return users;
 }
 
-// OWNER가 캘린더를 만들고 초대 링크 하나를 만들어 EDITOR가 수락한다 (새 링크는 이전 링크를 폐기하므로 캘린더마다 한 번)
-// pairs: [[owner, editor], ...] → [캘린더 id]
-export function prepareSharedCalendars(flow, pairs) {
+// OWNER가 캘린더를 만들고 초대 링크 하나를 만들어 나머지가 EDITOR로 수락한다 (새 링크는 이전 링크를 폐기하므로 캘린더마다 한 번)
+// groups: [[owner, editor, editor, ...], ...] → [캘린더 id]
+export function prepareSharedCalendars(flow, groups) {
   const tags = { flow };
   const ids = [];
-  for (const part of chunks(pairs, CHUNK)) {
+  for (const part of chunks(groups, CHUNK)) {
     const created = batch(part.map(([owner], i) => req('POST', '/calendars', {
       token: owner.t, body: { name: `k6 ${SHORT} ${flow} ${ids.length + i}`, timezone: 'UTC', groupId: owner.g },
       kind: 'setup', idem: true, tags, name: 'POST /calendars',
@@ -67,10 +67,13 @@ export function prepareSharedCalendars(flow, pairs) {
       token: owner.t, body: { role: 'EDITOR' }, kind: 'setup', tags, name: 'POST /calendars/{id}/invite-links',
     })));
     mustAll(links, 201, '초대 링크 만들기');
-    const accepted = batch(part.map(([, editor], i) => req('POST', `/calendar-invite-links/${json(links[i], 'token')}/accept`, {
-      token: editor.t, body: { groupId: editor.g }, kind: 'setup', tags, name: 'POST /calendar-invite-links/{token}/accept',
-    })));
-    mustAll(accepted, 200, '초대 수락');
+    const accepts = [];
+    part.forEach(([, ...editors], i) => editors.forEach((editor) => accepts.push(
+      req('POST', `/calendar-invite-links/${json(links[i], 'token')}/accept`, {
+        token: editor.t, body: { groupId: editor.g }, kind: 'setup', tags, name: 'POST /calendar-invite-links/{token}/accept',
+      }),
+    )));
+    for (const c of chunks(accepts, CHUNK)) mustAll(batch(c), 200, '초대 수락');
     ids.push(...calIds);
   }
   return ids;
