@@ -4,7 +4,7 @@
 //     닫은 뒤 같은 VU가 GET /notifications로 서버에 저장된 이번 실행의 알림을 모아 SSE로 받은 것과 대조한다
 //   쓰는 VU: warmupSec 뒤 일정한 속도로 W가 자기 캘린더에 일정 하나를 만들기 → 수정 → 삭제
 //   흐름: 일정 쓰기 → 이력 → 아웃박스 → 워커(2초 쉬고 최대 100건, 하나씩) → 알림 저장 → 커밋 뒤 SSE. 서버는 놓친 알림을 다시 보내지 않는다
-import { check } from 'k6';
+import { check, sleep } from 'k6';
 import exec from 'k6/execution';
 import sse from 'k6/x/sse';
 import { Counter, Trend } from 'k6/metrics';
@@ -14,6 +14,7 @@ import { req, send, api, batch, json } from '../lib/http.js';
 import { emails, prepareUsers, prepareSharedCalendars, cleanupUsers } from '../lib/data.js';
 import { writeSummary } from '../lib/summary.js';
 import { runNotifProbe } from '../lib/notif-probe.js';
+import { spreadDelayMs } from '../lib/stage.js';
 
 const FLOW = 'notification';
 const HOUR = 3600 * 1000;
@@ -21,6 +22,9 @@ const DAY = 24 * HOUR;
 // 닫기 직전 이 시간 안에 저장된 알림은 아직 전달 중일 수 있어 누락에 넣지 않는다
 //   받는 사람이 많거나 DB가 느리면(저장 → 커밋 → SSE) 늘린다
 const CLOSE_MARGIN_MS = Number(__ENV.NOTIF_CLOSE_MARGIN_MS || 1000);
+// 쓰기가 아직 이어지는 중에 닫는 연결(spike 추가 연결)은 닫기 직전 이 시간 안에 저장된 알림을 대조에서 뺀다
+//   저장 → 커밋 → SSE 사이에 닫혀 못 받은 것은 서버 탓이 아니다 (드레인 뒤에 닫는 연결은 CLOSE_MARGIN_MS로 미전달을 센다)
+const MID_WRITE_SKIP_MS = 5000;
 const PAGE_SIZE = 2000;
 
 assertEnv();
@@ -119,8 +123,17 @@ export function receive(data) {
   for (const reason of ['disabled', 'self', 'other_run']) unexpected.add(0, { ...tags, reason });
   for (const reason of ['connect', 'stream', 'late_connect', 'early_close']) sseErrors.add(0, { ...tags, reason });
 
-  const writeStart = exec.scenario.startTime + s.warmupSec * 1000;
-  const deadline = writeStart + (s.holdSec + s.drainSec) * 1000;
+  // 시간은 시험 시작 기준이다: 쓰기 시작 = warmupSec. 단계·급증 시나리오는 늦게 시작해서 env로 자기 시작·연결 기한·닫는 때를 받는다
+  const t0 = exec.scenario.startTime - Number(__ENV.STAGE_START_SEC || 0) * 1000;
+  const writeStart = t0 + s.warmupSec * 1000;
+  const deadline = t0 + Number(__ENV.NOTIF_CLOSE_SEC || s.warmupSec + s.holdSec + s.drainSec) * 1000;
+  const connectBy = t0 + Number(__ENV.NOTIF_CONNECT_BY_SEC || s.warmupSec) * 1000;
+  const midWrite = deadline < writeStart + s.holdSec * 1000;
+  // 단계·급증 추가 연결은 같은 사용자의 연결을 더 연 것이다 (사용자 단위로 세는 값은 기본 연결에서만)
+  const baseConn = Number(__ENV.STAGE_START_SEC || 0) === 0;
+  // 급증 시나리오는 연결을 SPREAD_MS에 걸쳐 나눠 연다 (아직 연결 전이라 sleep을 써도 된다)
+  const delay = spreadDelayMs();
+  if (delay > 0) sleep(delay / 1000);
   // sse.open의 timeout은 Go duration 문자열이어야 한다 (숫자면 예외)
   const timeoutSec = Math.max(1, Math.ceil((deadline - Date.now()) / 1000));
   const got = []; // { id, type, title, at }
@@ -129,6 +142,7 @@ export function receive(data) {
   let opened = false;
   let closed = false;
   let formatChecked = false;
+  const latSeen = new Set();
 
   const res = sse.open(`${ENV.baseUrl}/api/v1/notifications/stream`, {
     headers: { Authorization: `Bearer ${me.t}` },
@@ -161,6 +175,16 @@ export function receive(data) {
         return;
       }
       got.push({ id: String(n.id), type: n.type, title: n.eventTitle, at });
+      // 지연은 받는 순간 기록한다: 만들기·수정 알림만 (삭제 알림 제목은 삭제 전 제목이라 보낸 시각을 모른다), 처음 받은 것만
+      if (me.role === 'on' && (n.type === 'EVENT_CREATED' || n.type === 'EVENT_UPDATED') && !latSeen.has(String(n.id))
+        && String(n.eventTitle || '').includes(ENV.runId)) {
+        latSeen.add(String(n.id));
+        const sendMs = sendMsOf(n.eventTitle);
+        if (!Number.isNaN(sendMs)) {
+          const phase = sendMs - writeStart < (s.holdSec * 1000) / 2 ? 'early' : 'late';
+          latency.add(at - sendMs, { ...tags, type: n.type, phase });
+        }
+      }
       if (!formatChecked) {
         formatChecked = true;
         check(ev, {
@@ -185,8 +209,8 @@ export function receive(data) {
   } else if (streamError) {
     sseErrors.add(1, { ...tags, reason: 'stream' });
     console.warn(`[notification] SSE 오류: ${streamError}`);
-  } else if (!connectedAt || connectedAt > writeStart) {
-    // 서버가 다시 보내 주지 않아서 쓰기 시작 전에 연결돼 있어야 한다
+  } else if (!connectedAt || connectedAt > connectBy) {
+    // 서버가 다시 보내 주지 않아서 쓰기 시작 전(단계·급증은 자기 연결 기한 전)에 연결돼 있어야 한다
     sseErrors.add(1, { ...tags, reason: 'late_connect' });
   } else if (closeAt < deadline - 1000) {
     sseErrors.add(1, { ...tags, reason: 'early_close' });
@@ -210,14 +234,14 @@ export function receive(data) {
   });
 
   if (me.role !== 'on') {
-    // 끈 사용자·본인: SSE로 받았거나 저장된 이번 실행 알림이 하나라도 있으면 안 된다
-    const ids = new Set([...Object.keys(receivedIds), ...all.map((n) => String(n.id))]);
+    // 끈 사용자·본인: SSE로 받았거나 저장된 이번 실행 알림이 하나라도 있으면 안 된다 (저장된 것은 사용자마다 한 번만 센다)
+    const ids = new Set([...Object.keys(receivedIds), ...(baseConn ? all.map((n) => String(n.id)) : [])]);
     unexpected.add(ids.size, { ...tags, reason: me.role === 'off' ? 'disabled' : 'self' });
     return;
   }
 
-  stored.add(all.length, tags);
-  const storedIds = new Set(all.map((n) => String(n.id)));
+  // "저장 / 기대"는 사용자마다 한 번만 센다 (stress·spike의 추가 연결은 같은 사용자라 빼야 쓰기 × 켠 사용자 수와 맞는다)
+  if (baseConn) stored.add(all.length, tags);
   // 다른 실행이나 알 수 없는 알림이 SSE로 왔는가 (이번 실행 알림은 닫은 뒤 모두 저장돼 있어야 한다)
   got.filter((g) => !String(g.title || '').includes(ENV.runId)).forEach(() => unexpected.add(1, { ...tags, reason: 'other_run' }));
 
@@ -229,6 +253,7 @@ export function receive(data) {
       continue;
     }
     const count = receivedIds[String(n.id)] || 0;
+    if (midWrite && created >= closeAt - MID_WRITE_SKIP_MS && !count) continue;
     if (created >= closeAt - CLOSE_MARGIN_MS) {
       if (!count) pendingAtClose.add(1, tags);
       continue;
@@ -239,18 +264,6 @@ export function receive(data) {
     receivedNotifs.add(Math.min(count, 1), tags);
     if (!count) missing.add(1, tags);
     if (count > 1) dup.add(count - 1, tags);
-  }
-
-  // 지연: 만들기·수정 알림만 (삭제 알림 제목은 삭제 전 제목이라 보낸 시각을 모른다). 처음 받은 것으로 잰다
-  const seen = new Set();
-  for (const g of got) {
-    if (seen.has(g.id) || !storedIds.has(g.id)) continue;
-    seen.add(g.id);
-    if (g.type !== 'EVENT_CREATED' && g.type !== 'EVENT_UPDATED') continue;
-    const sendMs = sendMsOf(g.title);
-    if (Number.isNaN(sendMs)) continue;
-    const phase = sendMs - writeStart < (s.holdSec * 1000) / 2 ? 'early' : 'late';
-    latency.add(g.at - sendMs, { ...tags, type: g.type, phase });
   }
 }
 
@@ -302,7 +315,7 @@ function v(data, key, stat) {
   return m && m.values ? m.values[stat] : undefined;
 }
 
-function notifLines(data) {
+export function notifLines(data) {
   const s = notifSize();
   const ms = (x) => (x === undefined ? '-' : `${x.toFixed(0)}ms`);
   const c = (key) => v(data, key, 'count') ?? 0;

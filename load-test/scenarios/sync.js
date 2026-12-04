@@ -2,6 +2,7 @@
 //   VU 하나가 캘린더 하나를 통째로 맡는다: 쓰는 사용자 A1(OWNER)·A2(EDITOR), 받는 사용자 B·C(EDITOR)
 //   네 명 모두 STOMP로 구독하고, A1·A2가 번갈아 일정을 만들기·수정·삭제한다
 //   신호가 HTTP 응답보다 먼저 올 수 있어서, 받은 신호를 전부 쌓아 두고 마감 뒤에 eventId마다 한 번에 대조한다
+//   지연은 시간축으로 보려고 대조를 기다리지 않고, 성공한 쓰기와 그 신호가 둘 다 모이는 순간 기록한다
 import { check } from 'k6';
 import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
@@ -12,6 +13,7 @@ import { StompConnection } from '../lib/stomp.js';
 import { emails, prepareUsers, prepareSharedCalendars, cleanupUsers } from '../lib/data.js';
 import { writeSummary } from '../lib/summary.js';
 import { runProbe, probeLines } from '../lib/sync-probe.js';
+import { groupIndex, spreadDelayMs } from '../lib/stage.js';
 
 const FLOW = 'sync';
 const HOUR = 3600 * 1000;
@@ -60,9 +62,16 @@ export function parseInstant(s) {
   return Date.parse(String(s).replace(/(\.\d{3})\d+/, '$1'));
 }
 
+// 급증 시나리오는 연결을 SPREAD_MS에 걸쳐 나눠 연다 (타이머로 미루면 iteration이 그만큼 기다린다)
 export function run(data) {
+  const delay = spreadDelayMs();
+  if (delay > 0) setTimeout(() => runNow(data), delay);
+  else runNow(data);
+}
+
+function runNow(data) {
   const s = syncSize();
-  const k = exec.scenario.iterationInTest % data.groups.length;
+  const k = groupIndex(data.groups.length);
   const { cal, u } = data.groups[k];
   const [a1, a2, b, c] = u;
   const topic = `/topic/calendars/${cal}`;
@@ -77,7 +86,8 @@ export function run(data) {
   ];
   for (let i = 0; i < s.listenerConn; i += 1) members.push({ user: b, role: 'listener' });
 
-  const conns = members.map((m) => ({ ...m, signals: [], subscribed: false }));
+  // valid: eventId → 이 캘린더의 EVENTS_CHANGED 신호 받은 시각들, paired: eventId → 지연을 기록한 수
+  const conns = members.map((m) => ({ ...m, signals: [], subscribed: false, valid: {}, paired: {} }));
   const refetcher = conns[2];
   const writes = {}; // eventId → [쓰기 시작 시각] (성공한 쓰기만, 순서대로)
   const unknownIds = new Set(); // 결과를 모르는 쓰기가 있었던 eventId
@@ -95,10 +105,24 @@ export function run(data) {
   // D5: 검증 지표는 먼저 add(0)
   [missing, dup, unexpected, notSubscribed, writesUnknown, unattributed].forEach((m) => m.add(0, tags));
 
+  // 같은 일정의 신호는 커밋 순서로 온다고 보고 k번째 신호를 k번째 성공 쓰기와 짝짓는다
+  //   한 일정에는 쓰기가 하나씩만 날아가서(busy) k번째 신호가 k번째 쓰기보다 먼저 시작될 수 없다
+  const pair = (x, id) => {
+    if (unknownIds.has(id)) return;
+    const starts = writes[id];
+    const got = x.valid[id];
+    if (!starts || !got) return;
+    let n = x.paired[id] || 0;
+    for (; n < starts.length && n < got.length; n += 1) latency.add(got[n] - starts[n], { ...tags, role: x.role });
+    x.paired[id] = n;
+  };
+
   const recordWrite = (id, start) => {
     if (reconciled) return;
-    (writes[id] = writes[id] || []).push(start);
+    const key = String(id);
+    (writes[key] = writes[key] || []).push(start);
     writesOk.add(1, tags);
+    conns.forEach((x) => pair(x, key));
   };
 
   // 응답이 없거나(0) 5xx면 서버에 반영됐는지 알 수 없다. 4xx는 반영 안 됨으로 본다
@@ -143,13 +167,11 @@ export function run(data) {
       }
       for (const [id, starts] of Object.entries(writes)) {
         if (unknownIds.has(id)) continue;
-        const got = (byEvent[id] || []).sort((p, q) => p - q);
+        const got = byEvent[id] || [];
         expectedSignals.add(starts.length, t);
         receivedSignals.add(got.length, t);
         missing.add(Math.max(0, starts.length - got.length), t);
         dup.add(Math.max(0, got.length - starts.length), t);
-        // 같은 일정의 신호는 커밋 순서로 온다고 보고 k번째 신호를 k번째 성공 쓰기와 짝짓는다
-        for (let i = 0; i < Math.min(starts.length, got.length); i += 1) latency.add(got[i] - starts[i], t);
       }
     }
     closeAll();
@@ -271,6 +293,11 @@ export function run(data) {
           return;
         }
         x.signals.push({ type: sig.type, calendarId: sig.calendarId, eventId: sig.eventId, at });
+        if (!reconciled && sig.type === 'EVENTS_CHANGED' && sig.calendarId === cal && sig.eventId) {
+          const id = String(sig.eventId);
+          (x.valid[id] = x.valid[id] || []).push(at);
+          pair(x, id);
+        }
         // 프론트처럼 받는 사람 B의 첫 연결은 신호를 받으면 다시 불러온다 (삭제 뒤 404는 기대값)
         if (x === refetcher && sig.eventId) {
           call(req('GET', `/events/${sig.eventId}`, { token: x.user.t, name: 'GET /events/{id} (신호 뒤)', tags, expected: expect(404) }), (res) => {
@@ -318,11 +345,13 @@ function v(data, key, stat) {
   return m && m.values ? m.values[stat] : undefined;
 }
 
-function syncLines(data) {
+// scope: combined에서는 chat과 STOMP 지표를 나누려고 '{flow:sync}'를 넘긴다
+export function syncLines(data, scope = '') {
   const ms = (x) => (x === undefined ? '-' : `${x.toFixed(0)}ms`);
+  const st = (name) => v(data, `${name}${scope}`, 'count') ?? 0;
   return [
     '',
-    `STOMP 연결   열림 ${v(data, 'stomp_conn_opened', 'count') ?? 0}, 닫힘 ${v(data, 'stomp_conn_closed', 'count') ?? 0}, 오류 ${v(data, 'stomp_errors', 'count') ?? 0}, 바이너리 프레임 ${v(data, 'stomp_binary_frames', 'count') ?? 0}`,
+    `STOMP 연결   열림 ${st('stomp_conn_opened')}, 닫힘 ${st('stomp_conn_closed')}, 오류 ${st('stomp_errors')}, 바이너리 프레임 ${st('stomp_binary_frames')}`,
     `신호         성공 쓰기 ${v(data, 'sync_writes_ok', 'count') ?? 0}, 기대 ${v(data, 'sync_signals_expected', 'count') ?? 0}, 받음 ${v(data, 'sync_signals_received', 'count') ?? 0}`,
     `             누락 ${v(data, 'sync_missing', 'count') ?? 0}, 중복 ${v(data, 'sync_dup', 'count') ?? 0}, 엉뚱한 신호 ${v(data, 'sync_unexpected', 'count') ?? 0}, 구독 못 한 연결 ${v(data, 'sync_not_subscribed', 'count') ?? 0}`,
     `             결과 모르는 쓰기 ${v(data, 'sync_writes_unknown', 'count') ?? 0} (대조에서 뺌), 출처 모를 신호 ${v(data, 'sync_signals_unattributed', 'count') ?? 0}`,
