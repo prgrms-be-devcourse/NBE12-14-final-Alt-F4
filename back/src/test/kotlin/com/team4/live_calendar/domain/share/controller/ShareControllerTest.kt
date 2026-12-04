@@ -963,8 +963,94 @@ class ShareControllerTest(
         }
     }
 
+    @Test
+    fun `키워드는 공개 공유 항목의 태그 이름 일부에서도 찾는다`() {
+        // given
+        val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
+        val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
+        val study = persist(Tag.create("스터디그룹"))
+        val tagged = persistShareWithCalendar(owner, "알고리즘 모임", "매주 문제 풀이")
+        persistShareWithCalendar(owner, "독서 모임", "한 달에 한 권")
+        val privateShare = persistShareWithCalendar(owner, "개인 공부", isPublic = false)
+        persist(ShareTagConnection.create(tagged, study))
+        persist(ShareTagConnection.create(privateShare, study))
+
+        // when & then
+        getShareList(reader, keyword = " 스터디 ").andExpect {
+            status { isOk() }
+            jsonPath("$.content.length()") { value(1) }
+            jsonPath("$.content[0].title") { value("알고리즘 모임") }
+        }
+    }
+
+    @Test
+    fun `키워드가 여러 태그와 맞아도 공개 공유 항목을 한 번만 반환한다`() {
+        // given
+        val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
+        val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
+        val share = persistShareWithCalendar(owner, "주말 경기", "응원 일정")
+        persist(ShareTagConnection.create(share, persist(Tag.create("야구"))))
+        persist(ShareTagConnection.create(share, persist(Tag.create("야구장"))))
+
+        // when & then
+        // 결과가 한 페이지보다 적으면 개수 쿼리를 생략하므로 크기 1로 개수 쿼리까지 확인한다
+        getShareList(reader, keyword = "야구", size = 1).andExpect {
+            status { isOk() }
+            jsonPath("$.content.length()") { value(1) }
+            jsonPath("$.totalElements") { value(1) }
+            jsonPath("$.content[0].title") { value("주말 경기") }
+        }
+    }
+
+    @Test
+    fun `키워드가 제목과 태그에 함께 맞아도 한 번만 반환한다`() {
+        // given
+        val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
+        val reader = persist(User.signUp("reader@mail.com", "{bcrypt}hash", "조회자"))
+        val share = persistShareWithCalendar(owner, "야구 일정")
+        persist(ShareTagConnection.create(share, persist(Tag.create("야구"))))
+
+        // when & then
+        getShareList(reader, keyword = "야구").andExpect {
+            status { isOk() }
+            jsonPath("$.content.length()") { value(1) }
+            jsonPath("$.totalElements") { value(1) }
+            jsonPath("$.content[0].title") { value("야구 일정") }
+        }
+    }
+
+    @Test
+    fun `내 공유 검색은 태그 이름 일부에서도 찾는다`() {
+        // given
+        val owner = persist(User.signUp("owner@mail.com", "{bcrypt}hash", "공유자"))
+        val other = persist(User.signUp("other@mail.com", "{bcrypt}hash", "다른 사람"))
+        val study = persist(Tag.create("스터디그룹"))
+        val myPublic = persistShareWithCalendar(owner, "알고리즘 모임", "매주 문제 풀이")
+        val myPrivate = persistShareWithCalendar(owner, "개인 공부", isPublic = false)
+        persistShareWithCalendar(owner, "독서 모임", "한 달에 한 권")
+        val othersPublic = persistShareWithCalendar(other, "영어 회화 모임")
+        persist(ShareTagConnection.create(myPublic, study))
+        persist(ShareTagConnection.create(myPrivate, study))
+        persist(ShareTagConnection.create(othersPublic, study))
+
+        // when
+        val response = mockMvc.get("/api/v1/shares/mine") {
+            with(authentication(
+                UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
+            ))
+            param("keyword", "스터디")
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(2) }
+        }.andReturn().response
+
+        // then
+        val titles = JsonPath.read<List<String>>(response.contentAsString, "$[*].title")
+        assertEquals(setOf("알고리즘 모임", "개인 공부"), titles.toSet())
+    }
+
     // user가 null이면 로그인하지 않은 요청
-    private fun getShareList(user: User?, keyword: String? = null, tag: String? = null) =
+    private fun getShareList(user: User?, keyword: String? = null, tag: String? = null, size: Int? = null) =
         mockMvc.get("/api/v1/shares") {
             if (user != null) {
                 with(authentication(
@@ -973,6 +1059,7 @@ class ShareControllerTest(
             }
             keyword?.let { param("keyword", it) }
             tag?.let { param("tag", it) }
+            size?.let { param("size", it.toString()) }
         }
 
     private fun setShareCreatedAt(share: ShareInfo, createdAt: Instant) {

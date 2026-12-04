@@ -4,8 +4,9 @@ import { addDays, addHours, format, isSameDay, max as maxDate, min as minDate, s
 import { useMemo, useState } from "react";
 import { colorOf, inkOf, tintOf } from "@/features/calendar/color";
 import { errorMessage } from "@/shared/api/errors";
+import { useFloatingTooltip } from "@/shared/ui/useFloatingTooltip";
 import { Button } from "@/shared/ui/Button";
-import { useEventsInRange } from "../hooks";
+import { useEventsInRange, usePrefetchEventRanges } from "../hooks";
 import { compareEvents, eventDays, occurrenceKey } from "../lib/eventDays";
 import { layoutAllDay, layoutDay, type Bar, type Segment } from "../lib/layoutDay";
 import { timeRangeLabel } from "../lib/timeText";
@@ -36,9 +37,17 @@ export function TimeGridView({ view, days, now, colorByCalendar, hiddenCalendarI
   const end = addDays(days[days.length - 1], 1);
   const events = useEventsInRange(first, end);
   const [moreDay, setMoreDay] = useState<number | null>(null);
+  // 종일 막대에 마우스를 올리면 뜨는 말풍선 (막대가 잘린 제목 전체. 종일 칸 밖으로 띄워야 해서 화면 기준)
+  const { tooltip, bubble } = useFloatingTooltip();
   const dayCount = days.length;
   const firstKey = first.getTime();
   const endKey = end.getTime();
+  // 앞뒤 주(일)를 미리 받아 넘기자마자 일정이 보이게 한다
+  const neighbors = useMemo(
+    () => [-dayCount, dayCount].map((offset) => ({ from: addDays(new Date(firstKey), offset), to: addDays(new Date(endKey), offset) })),
+    [firstKey, endKey, dayCount],
+  );
+  usePrefetchEventRanges(neighbors, events.isSuccess && !events.isPlaceholderData);
 
   const { allDay, timedByDay } = useMemo(() => {
     const visible = (events.data ?? []).filter((event) => !hiddenCalendarIds.has(event.calendarId)).sort(compareEvents);
@@ -98,6 +107,7 @@ export function TimeGridView({ view, days, now, colorByCalendar, hiddenCalendarI
         now={now}
         scrollKey={view}
         onDayClick={onDayClick}
+        slideOnChange
         allDayLanes={allDay.lanes}
         allDayHasMore={allDay.hiddenPerDay.some(Boolean)}
         onAllDayClick={(day) => onCreate({ day, allDay: true })}
@@ -124,7 +134,10 @@ export function TimeGridView({ view, days, now, colorByCalendar, hiddenCalendarI
                 <button
                   key={bar.key}
                   type="button"
-                  title={bar.item.title}
+                  onPointerEnter={(pointer) => {
+                    if (pointer.pointerType === "mouse") tooltip.show(pointer.currentTarget, bar.item.title);
+                  }}
+                  onPointerLeave={tooltip.hide}
                   onClick={() => onEventClick(bar.item)}
                   className="absolute truncate rounded-md px-2 text-left text-xs font-semibold leading-5 hover:brightness-95 focus-visible:outline-2 focus-visible:outline-brand"
                   style={{
@@ -182,6 +195,7 @@ export function TimeGridView({ view, days, now, colorByCalendar, hiddenCalendarI
           onClose={() => setMoreDay(null)}
         />
       )}
+      {bubble}
     </div>
   );
 }

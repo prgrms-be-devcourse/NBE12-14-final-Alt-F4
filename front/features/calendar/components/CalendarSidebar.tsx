@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useRoomIdByCalendarId } from "@/features/room/hooks";
 import { errorMessage } from "@/shared/api/errors";
+import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
 import { Spinner } from "@/shared/ui/Spinner";
 import { colorOf } from "../color";
@@ -16,6 +17,7 @@ type Props = {
   top?: ReactNode; // 맨 위 칸 (캘린더 화면이 만들기 메뉴·미니 달력을 넣는다)
   hiddenCalendarIds: ReadonlySet<number>;
   onToggleCalendar: (calendarId: number) => void;
+  className?: string;
 };
 
 const roleLabels: Record<string, string> = {
@@ -26,7 +28,7 @@ const roleLabels: Record<string, string> = {
 };
 
 // 내 그룹 → 캘린더 목록. 끈 캘린더는 서버에 사람별로 저장한다 (PATCH /calendars/{id}/display)
-export function CalendarSidebar({ top, hiddenCalendarIds, onToggleCalendar }: Props) {
+export function CalendarSidebar({ top, hiddenCalendarIds, onToggleCalendar, className }: Props) {
   const groups = useGroups();
   // 조율방 캘린더 표시: 방 목록이 오기 전에 그리면 역할 글자가 방 아이콘으로 바뀌며 깜빡이므로 둘 다 온 뒤에 그린다
   const rooms = useRoomIdByCalendarId();
@@ -34,7 +36,8 @@ export function CalendarSidebar({ top, hiddenCalendarIds, onToggleCalendar }: Pr
   const [createTarget, setCreateTarget] = useState<{ groupId: number | null } | null>(null);
 
   return (
-    <aside className="flex w-[264px] shrink-0 flex-col gap-6 overflow-y-auto px-4 pb-4 pt-[18px]">
+    // relative: 안쪽의 숨긴 체크박스(sr-only = absolute)가 이 스크롤 상자 밖 기준으로 놓여 화면 전체를 길게 만들지 않게
+    <aside className={cn("relative flex w-[264px] shrink-0 flex-col gap-6 overflow-y-auto px-4 pb-4 pt-[18px]", className)}>
       {top}
       {(groups.isPending || (groups.isSuccess && !rooms.ready)) && <Spinner />}
       {groups.isError && (

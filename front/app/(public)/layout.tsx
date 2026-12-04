@@ -8,9 +8,10 @@ import { AppRail } from "../_components/AppRail";
 export default function PublicLayout({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={<Spinner fullScreen />}>
-      <div className="flex h-dvh">
+      {/* 좁은 화면(md 미만)에서는 메뉴 줄이 화면 아래로 간다 */}
+      <div className="flex h-dvh max-md:flex-col-reverse">
         <AppRail />
-        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">{children}</div>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">{children}</div>
       </div>
     </Suspense>
   );

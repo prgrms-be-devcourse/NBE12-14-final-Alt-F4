@@ -29,7 +29,8 @@ export function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold">다시 오신 걸 환영해요</h1>
+      {/* 화면에는 제목 없이 칸부터 보인다. 화면 읽기에는 이 화면 이름을 알려 준다 */}
+      <h1 className="sr-only">로그인</h1>
       {joined && <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">가입했어요. 로그인해 주세요.</p>}
       <TextField label="이메일" name="email" type="email" autoComplete="email" maxLength={255} required onChange={() => mutation.reset()} />
       <PasswordField label="비밀번호" name="password" autoComplete="current-password" required onChange={() => mutation.reset()} />
