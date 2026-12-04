@@ -1,0 +1,782 @@
+{
+  "id": null,
+  "uid": "k6-server",
+  "title": "k6 서버와 함께 보기",
+  "description": "백엔드(18080) 지표를 k6 부하와 같은 시간축으로 본다. 서버 지표에는 실행 ID가 없어 시간 범위로 맞춘다",
+  "tags": [
+    "k6",
+    "load-test"
+  ],
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "timezone": "",
+  "timepicker": {},
+  "annotations": {
+    "list": []
+  },
+  "links": [],
+  "templating": {
+    "list": [
+      {
+        "name": "testid",
+        "label": "실행 ID",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "k6prom"
+        },
+        "definition": "label_values(k6_http_reqs_total, testid)",
+        "query": {
+          "query": "label_values(k6_http_reqs_total, testid)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "description": "run.sh가 출력하는 실행 ID를 고른다",
+        "includeAll": false,
+        "multi": false,
+        "refresh": 2,
+        "sort": 0,
+        "hide": 0,
+        "current": {},
+        "options": [],
+        "regex": "",
+        "skipUrlSync": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "k6 부하 (고른 실행)",
+      "id": 1,
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "VU",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(k6_vus{testid=\"$testid\"})",
+          "legendFormat": "VU",
+          "range": true
+        }
+      ],
+      "id": 2,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "k6 요청 수",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(rate(k6_http_reqs_total{testid=\"$testid\"}[1m]))",
+          "legendFormat": "전체",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(rate(k6_http_reqs_total{testid=\"$testid\", kind=~\"read|write\"}[1m]))",
+          "legendFormat": "read·write",
+          "range": true
+        }
+      ],
+      "id": 3,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "k6 연결 수",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_stomp_conn_opened_total{testid=\"$testid\"}[6h])) - sum(max_over_time(k6_stomp_conn_closed_total{testid=\"$testid\"}[6h]))",
+          "legendFormat": "STOMP",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(max_over_time(k6_sse_conn_opened_total{testid=\"$testid\"}[6h])) - sum(max_over_time(k6_sse_conn_closed_total{testid=\"$testid\"}[6h]))",
+          "legendFormat": "SSE (k6)",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(http_server_requests_active_seconds_gcount{job=\"live-calendar-k6-backend\"})",
+          "legendFormat": "서버 진행 중 요청",
+          "range": true
+        }
+      ],
+      "description": "서버 진행 중 요청은 서버가 아직 끝내지 않은 HTTP 요청 수(대부분 SSE). 서버 지표는 uri를 몰라 SSE만 따로 셀 수 없다",
+      "id": 4,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "서버 HTTP",
+      "id": 5,
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 9
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "서버 요청 수",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"live-calendar-k6-backend\", uri!~\"/actuator/.*\"}[1m]))",
+          "legendFormat": "전체",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum by (status) (rate(http_server_requests_seconds_count{job=\"live-calendar-k6-backend\", uri!~\"/actuator/.*\"}[1m]))",
+          "legendFormat": "{{status}}",
+          "range": true
+        }
+      ],
+      "description": "서버 지표에는 실행 ID가 없다. 시간 범위를 실행 시간대로 맞춰 본다",
+      "id": 6,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 10
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "서버 응답 시간 p95",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"live-calendar-k6-backend\", uri!~\"/api/v1/notifications/stream|/error|/ws|/actuator/.*\"}[1m])))",
+          "legendFormat": "p95",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"live-calendar-k6-backend\", uri!~\"/api/v1/notifications/stream|/error|/ws|/actuator/.*\"}[1m])))",
+          "legendFormat": "{{uri}}",
+          "range": true
+        }
+      ],
+      "description": "SSE 스트림과 /error(SSE 비동기 종료)는 연결 유지 시간이라 빼고, /ws(웹소켓 업그레이드)·/actuator(지표 수집)는 사용자 요청이 아니라 뺀다. 서버 지표에는 실행 ID가 없다. 시간 범위를 실행 시간대로 맞춰 본다",
+      "id": 7,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 10
+      }
+    },
+    {
+      "type": "row",
+      "title": "서버 자원",
+      "id": 8,
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "process_cpu_usage{job=\"live-calendar-k6-backend\"}",
+          "legendFormat": "백엔드 프로세스",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "system_cpu_usage{job=\"live-calendar-k6-backend\"}",
+          "legendFormat": "시스템 전체",
+          "range": true
+        }
+      ],
+      "description": "서버 지표에는 실행 ID가 없다. 시간 범위를 실행 시간대로 맞춰 본다",
+      "id": 9,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 19
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "JVM 메모리",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(jvm_memory_used_bytes{job=\"live-calendar-k6-backend\", area=\"heap\"})",
+          "legendFormat": "힙 사용",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(jvm_memory_max_bytes{job=\"live-calendar-k6-backend\", area=\"heap\"} > 0)",
+          "legendFormat": "힙 최대",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(jvm_memory_used_bytes{job=\"live-calendar-k6-backend\", area=\"nonheap\"})",
+          "legendFormat": "논힙 사용",
+          "range": true
+        }
+      ],
+      "id": 10,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 19
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "GC 멈춤",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum by (gc) (rate(jvm_gc_pause_seconds_sum{job=\"live-calendar-k6-backend\"}[1m]))",
+          "legendFormat": "{{gc}} 초/초",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(rate(jvm_gc_pause_seconds_count{job=\"live-calendar-k6-backend\"}[1m]))",
+          "legendFormat": "횟수/초",
+          "range": true
+        }
+      ],
+      "description": "1초 동안 GC로 멈춘 시간(초)과 GC 횟수",
+      "id": 11,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 19
+      }
+    },
+    {
+      "type": "row",
+      "title": "커넥션 풀·Tomcat",
+      "id": 12,
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "DB 커넥션 풀 (Hikari)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(hikaricp_connections_active{job=\"live-calendar-k6-backend\"})",
+          "legendFormat": "사용 중",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(hikaricp_connections_pending{job=\"live-calendar-k6-backend\"})",
+          "legendFormat": "대기",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(hikaricp_connections_max{job=\"live-calendar-k6-backend\"})",
+          "legendFormat": "최대",
+          "range": true
+        }
+      ],
+      "description": "대기가 0보다 크면 풀이 포화된 것",
+      "id": 13,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 28
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Tomcat 스레드",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(tomcat_threads_busy_threads{job=\"live-calendar-k6-backend\"})",
+          "legendFormat": "바쁜 스레드",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(tomcat_threads_config_max_threads{job=\"live-calendar-k6-backend\"})",
+          "legendFormat": "최대",
+          "range": true
+        }
+      ],
+      "id": 14,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 28
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Tomcat 연결",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "k6prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(tomcat_connections_current_connections{job=\"live-calendar-k6-backend\"})",
+          "legendFormat": "현재 연결",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "k6prom"
+          },
+          "expr": "sum(tomcat_connections_config_max_connections{job=\"live-calendar-k6-backend\"})",
+          "legendFormat": "최대",
+          "range": true
+        }
+      ],
+      "id": 15,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 28
+      }
+    }
+  ]
+}

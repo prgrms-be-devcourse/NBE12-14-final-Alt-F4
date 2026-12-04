@@ -1,0 +1,13 @@
+# 대시보드 JSON은 json/ 아래에 둔다 (Grafana는 이 폴더의 .yml만 설정으로 읽는다)
+#   provider를 처음 넣을 때만 Grafana를 재시작하고, 그 뒤 JSON 수정은 10초 안에 반영된다
+apiVersion: 1
+providers:
+  - name: k6
+    folder: k6 부하 테스트
+    folderUid: k6
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    updateIntervalSeconds: 10
+    options:
+      path: /etc/grafana/provisioning/dashboards/json

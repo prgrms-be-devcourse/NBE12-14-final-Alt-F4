@@ -8,7 +8,22 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
   - PR 2a: 캘린더 동기화 STOMP 흐름(sync)과 smoke 전용 probe
   - PR 2b: 조율방 채팅 STOMP 흐름(chat)과 smoke 전용 probe
   - PR 3: 일정 알림 SSE 흐름(notification)과 smoke 전용 켜고 끄기 확인
-- 다음 PR: 4 통합·대시보드·stress·spike
+  - PR 4a: 모든 흐름을 한 번에 돌리는 combined, stress·spike 프로필
+  - PR 4b: Grafana 대시보드 3개, README 정리
+- 다음: 기준값 조정, soak, 운영 Prometheus·Grafana 연동(팀 확인 뒤)
+
+## 목차
+- [주의](#주의)
+- [구조](#구조)
+- [처음 한 번](#처음-한-번)
+- [실행](#실행): [흐름별 내용](#흐름별-내용), [통합 (combined)](#통합-combined), [stress·spike](#stressspike)
+- [결과 보기](#결과-보기): [기준값](#기준값-d5-초기값), [Prometheus](#prometheus-httplocalhost19090), [Grafana](#grafana-httplocalhost13000), [대시보드 보는 법](#대시보드-보는-법), [실행끼리 비교하는 법](#실행끼리-비교하는-법)
+- [정리](#정리)
+- [버전과 확장](#버전과-확장) (Prometheus remote write deprecated, OpenTelemetry 대안)
+- [로컬 백엔드가 운영과 다른 점](#로컬-백엔드가-운영과-다른-점)
+- [같은 Mac의 한계](#같은-mac의-한계)
+- [자주 나는 오류](#자주-나는-오류)
+- [확인 기록](#확인-기록)
 
 ## 주의
 - **로컬 격리 환경에서만 돌린다.** 운영 서버(EC2 한 대)에 부하를 주면 실제 사용자에게 그대로 간다
@@ -17,12 +32,13 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
   - 이 폴더는 포트 18080(백엔드)·13307(MySQL)·19090(Prometheus)·13000(Grafana)을 쓴다
   - compose 프로젝트 이름은 `live-calendar-k6`이다
 - 테스트 전용 백엔드 API는 없다. 실제 API로 만들고, 탈퇴와 k6 전용 DB 볼륨 삭제로 정리한다
+- 운영 Prometheus·Grafana 연동은 1차 범위 밖이다. 팀과 정한 뒤 SSH 터널로만 붙고, 대시보드는 새 폴더로 넣는다 (기존 것 덮어쓰기 금지)
 
 ## 구조
 ```
 load-test/
   docker-compose.yml     MySQL 8.0.46, Prometheus v3.16.0, Grafana 12.4.16 (버전 고정)
-  monitoring/            Prometheus 수집 설정, Grafana 데이터 소스(uid k6prom)
+  monitoring/            Prometheus 수집 설정, Grafana 데이터 소스(uid k6prom)·대시보드 3개(provisioning)
   config/env.js          BASE_URL, RUN_ID, 비밀번호 등 실행 값
   config/profiles.js     부하 유형별 규모·기준값, 흐름별 사용자 수
   config/user-counts.js  run.sh가 meta에 적을 흐름별 사용자 수를 계산 (요청 없음)
@@ -254,26 +270,35 @@ k6는 remote write로 보내고 지연은 native histogram이다 (`K6_FEATURES=n
 histogram_quantile(0.95, sum(rate(k6_http_req_duration_seconds{testid="<실행 ID>", kind="write"}[30s])))
 # 초당 요청 수
 sum(rate(k6_http_reqs_total{testid="<실행 ID>"}[30s]))
-# 동시 수정 409 code별
-sum by (code) (k6_event_conflict_total{testid="<실행 ID>"})
-# 지금 열려 있는 STOMP 연결 수
-sum(k6_stomp_conn_opened_total{testid="<실행 ID>"}) - sum(k6_stomp_conn_closed_total{testid="<실행 ID>"})
+# 동시 수정 409 code별 (누적 값, 아래 참고)
+sum by (code) (max_over_time(k6_event_conflict_total{testid="<실행 ID>"}[1h]))
+# 열려 있는 STOMP 연결 수 (Graph 탭)
+sum(max_over_time(k6_stomp_conn_opened_total{testid="<실행 ID>"}[1h])) - sum(max_over_time(k6_stomp_conn_closed_total{testid="<실행 ID>"}[1h]))
 # 동기화 신호 지연 p95 (role별)
 histogram_quantile(0.95, sum by (role) (rate(k6_sync_signal_latency_seconds{testid="<실행 ID>"}[30s])))
 # 채팅 전달 지연 p95 (role별)
 histogram_quantile(0.95, sum by (role) (rate(k6_chat_delivery_latency_seconds{testid="<실행 ID>"}[30s])))
 # 알림 지연 p95 (type별)
 histogram_quantile(0.95, sum by (type) (rate(k6_notif_latency_seconds{testid="<실행 ID>"}[1m])))
-# 지금 열려 있는 SSE 연결 수
-sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_total{testid="<실행 ID>"})
+# 열려 있는 SSE 연결 수 (Graph 탭)
+sum(max_over_time(k6_sse_conn_opened_total{testid="<실행 ID>"}[1h])) - sum(max_over_time(k6_sse_conn_closed_total{testid="<실행 ID>"}[1h]))
 ```
+
+- Counter 누적 값은 `max_over_time(...[창])`으로 본다
+  - 실행이 끝나면 stale marker로 시계열이 닫혀 "지금" 시점에서는 값이 없다
+  - k6는 그 사이 값이 바뀐 Counter만 보내서, 5분 넘게 그대로인 시계열(예: 처음에 연 연결 수)은 중간에 끊긴다
+  - 창은 평가 시점에서 그 시계열의 마지막 표본까지 닿아야 한다. 위 `[1h]`는 실행 직후용이라, 시간이 지나면 창을 늘리거나 평가 시점을 실행 끝으로 옮긴다
 
 - k6 지표 이름: `k6_` 접두어
   - Counter는 `_total`: `k6_http_reqs_total`, `k6_event_conflict_total`
   - Rate는 `_rate`: `k6_http_req_failed_rate`, `k6_checks_rate`
   - 시간 Trend는 `_seconds` native histogram: `k6_http_req_duration_seconds`. 라벨 `k6_feature_native_histograms`가 붙는다
-- 라벨: `testid`, `test_type`, `flow`, `kind`, `name`, `method`, `status`, `expected_response`, `scenario`
+- 라벨: `testid`, `flow`, `kind`, `name`, `method`, `status`, `expected_response`, `error_code`, `scenario`, `group`, `check`, 흐름별 `role`·`reason`·`type`·`phase`·`step`·`code`
   - `url`은 빼서 시계열이 늘지 않게 했다
+- 흐름별 주요 지표 (전체 목록은 Prometheus에서 `{__name__=~"k6_.*"}`)
+  - sync: `k6_stomp_conn_opened_total`·`_closed_total`, `k6_stomp_errors_total`, `k6_sync_signal_latency_seconds`(native histogram), `k6_sync_writes_ok_total`·`_writes_unknown_total`, `k6_sync_signals_expected_total`·`_received_total`, `k6_sync_missing_total`·`_dup_total`·`_unexpected_total`·`_not_subscribed_total`, k6 기본 `k6_ws_sessions_total`·`k6_ws_msgs_received_total`
+  - chat: `k6_chat_delivery_latency_seconds`(native histogram), `k6_chat_sends_ok_total`·`_sends_unknown_total`, `k6_chat_messages_expected_total`·`_received_total`, `k6_chat_missing_total`·`_dup_total`·`_unexpected_total`·`_corrupt_total`·`_not_subscribed_total`
+  - notification: `k6_notif_latency_seconds`(native histogram), `k6_notif_writes_ok_total`, `k6_notif_expected_total`·`_received_total`·`_stored_total`, `k6_notif_missing_total`·`_dup_total`·`_unexpected_total`·`_pending_at_close_total`·`_verify_failed_total`·`_unparsed_total`, `k6_sse_conn_opened_total`·`_closed_total`, `k6_sse_errors_total`, xk6-sse 기본 `k6_sse_event_total`
 - 백엔드 지표: `/actuator/prometheus`를 5초마다 수집한다 (job `live-calendar-k6-backend`)
   - `http_server_requests_seconds_bucket`, `jvm_memory_used_bytes`, `jvm_gc_pause_seconds_*`, `process_cpu_usage`
   - `hikaricp_connections_active`·`_pending`·`_max`(10)
@@ -281,7 +306,46 @@ sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_tot
 
 ### Grafana (http://localhost:13000)
 - 익명 Viewer로 볼 수 있다. admin 비밀번호는 `.env`의 `K6_GRAFANA_PASSWORD`
-- 데이터 소스는 `k6-prometheus`(uid `k6prom`)로 미리 들어 있다. 대시보드는 PR 4에서 넣는다
+- 데이터 소스 `k6-prometheus`(uid `k6prom`)와 대시보드 3개가 provisioning으로 들어 있다 ("k6 부하 테스트" 폴더)
+  - JSON: `monitoring/grafana/provisioning/dashboards/json/`. 화면에서는 저장할 수 없고, 파일을 고치면 10초 안에 반영된다
+  - provider(`monitoring/grafana/provisioning/dashboards/k6.yml`)를 처음 넣었거나 바꿨으면 Grafana를 재시작한다 (`load-test` 폴더에서)
+  ```bash
+  docker compose --env-file .env restart grafana
+  ```
+
+### 대시보드 보는 법
+- 맨 위 "실행 ID"에서 run.sh가 출력한 실행 ID를 하나 고르고, 시간 범위를 그 실행 시간대로 맞춘다
+  - 목록에는 고른 시간 범위 안에 있었던 실행만 나온다. 실행 ID는 무작위라 이름 순서와 실행 순서가 다르다
+
+| 대시보드 | 보는 것 |
+|---|---|
+| k6 기본 | VU, 요청 수·실패, p95, 요청 이름별 표, check. "흐름"으로 거른다 |
+| k6 실시간 (sync·chat·SSE) | 흐름마다 열린 연결, 처리량, 지연 p95, 대조(누락·중복·엉뚱한 것), 오류. 알림 줄에는 받으면 안 되는 알림 수(`reason`별: 끈 사용자, 본인, 다른 실행) |
+| k6 서버와 함께 보기 | VU·k6 요청·연결 수 옆에 서버 요청 수·p95, CPU, 힙·논힙, GC, DB 커넥션 풀, Tomcat 스레드·연결 |
+
+- 읽을 때 주의
+  - k6 기본의 HTTP 지표는 기준값과 같이 `kind=read|write`만 본다. 요청 이름별 표는 SSE 연결 유지 시간(`kind=sse`)만 빼고 setup·auth·verify·probe도 보인다
+  - stat과 요청 이름별 표는 실행 처음부터 시간 범위 끝까지의 누적이다 (k6 요약과 같은 값). 범위 안에 표본이 없는 시계열은 6시간 창으로 채운다
+  - 대조 stat은 마감 뒤에 더해져 실행이 끝나야 채워진다
+  - 처리량의 "받은 …"은 받는 순간 기록되는 지연 표본 수다 (sync는 성공한 쓰기와 짝지은 신호, chat은 201이 온 메시지, 알림은 켠 사용자의 생성·수정 알림)
+  - 서버 지표에는 실행 ID가 없어 시간 범위로만 맞춘다. 다른 실행과 겹치지 않게 한 번에 하나씩 돌린다
+  - 서버 p95는 SSE 스트림·`/error`(SSE 비동기 종료, 연결 유지 시간이 p95를 덮음)와 `/ws`(웹소켓 업그레이드)·`/actuator`(지표 수집)를 뺀 값이다
+  - 서버 "진행 중 요청"은 서버가 아직 끝내지 않은 요청 수다. 서버 지표가 uri를 몰라 SSE만 따로 셀 수 없다 (대부분 SSE)
+- k6 기본은 grafana.com 대시보드 [18030](https://grafana.com/grafana/dashboards/18030) "k6 Prometheus (Native Histograms)" rev 8(2023-10-06)을 바탕으로 고쳤다
+  - 원본 레포: [grafana/xk6-output-prometheus-remote](https://github.com/grafana/xk6-output-prometheus-remote) (AGPL-3.0, 보관됨)
+  - 고친 것
+    - 변수: 데이터 소스 `k6prom` 고정, 실행 ID 하나만 고름, "흐름" 변수 추가·adhoc 필터 삭제, 분위수 기본 0.95
+    - 거르기: HTTP 지표는 `kind=read|write`, 요청 표는 `kind!="sse"` (제목 "Requests by URL" → "Requests by name")
+    - 계산: `irate` → `rate` (수십 ms 간격으로 붙은 표본을 초당 수백 건으로 읽어 Peak RPS가 약 8배로 나옴), Peak RPS는 최댓값, Transfer Rate는 `avg` → `sum`·초당 바이트, checks·실패율의 `round(…, 0.1)` 삭제 (96%가 100%로 보임)
+    - 누적: stat과 요청 표는 즉시 쿼리로 실행 전체를 한 번에 계산, 요청 실패 stat은 실패가 없으면 0 (`or vector(0)`)
+    - 원본 오류: "HTTP Latency Stats"의 성공·오류 선을 `http_req_waiting`에서 `http_req_duration`으로
+    - 그 밖에: 화면에서 고칠 수 없게(provisioning), 영어 안내 패널 삭제, 문서 링크를 grafana.com/docs로
+
+### 실행끼리 비교하는 법
+- 대시보드에서는 실행 ID를 하나씩 바꿔 가며 각 실행 시간대로 본다
+  - 실행마다 시간대가 달라 한 화면에 겹쳐 볼 수 없다
+- 숫자 비교는 `results/{실행 ID}.summary.txt`(kind별 p95·p99, 대조 결과, 기준값)와 `host.csv`(k6·백엔드 CPU·메모리)로 한다
+- Prometheus에서는 위 쿼리의 `testid`만 바꾼다. 보존 기간은 기본 15일이다
 
 ## 정리
 - **수동 정리**: setup이 도중에 실패하면 teardown이 돌지 않는다. meta 파일로 사용자를 찾아 같은 판정으로 정리한다
@@ -345,8 +409,12 @@ sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_tot
 | `BASE_URL은 http://localhost:18080 … 만 허용합니다` | 셸에 다른 `BASE_URL`이 남아 있다. `unset BASE_URL` |
 | `combined에는 흐름 접두어를 붙인 덮어쓰기를 씁니다` | combined에 `-e VUS=…` 같은 단독 흐름 이름을 넘겼다. `SYNC_VUS`처럼 접두어를 붙인다 |
 | `backend.sh status`가 "실행 중이 아님"인데 18080이 쓰이고 있다 | 다른 방법으로 띄운 백엔드다. PID 파일은 `.build`의 jar를 실행하는 프로세스만 우리 것으로 본다 |
+| Grafana에 "k6 부하 테스트" 폴더가 없다 | provider를 넣은 뒤 재시작하지 않았다. `docker compose --env-file .env restart grafana` |
+| 대시보드 패널이 비어 있다 (No data) | 실행 ID를 고르지 않았거나 시간 범위가 그 실행 시간대가 아니다. 대조 stat은 실행이 끝난 뒤 채워진다 |
 
-## smoke에서 확인한 것 (PR 1, 2026-12-04, develop `764d027`)
+## 확인 기록
+
+### smoke에서 확인한 것 (PR 1, 2026-12-04, develop `764d027`)
 - 4개 흐름 smoke(20초): check 100%, 실패 0%, 정리 실패 0
 - event load(VU 20, 30초 유지): 약 127 요청/초
   - 쓰기 p95 37ms, 조회 p95 17ms
@@ -355,7 +423,7 @@ sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_tot
   - `histogram_quantile` p95가 k6 요약과 맞는다
 - `cleanup.sh`를 이미 정리된 실행에 다시 돌리면 "이미 정리됨"으로 끝난다
 
-## smoke에서 확인한 것 (PR 2a, 2026-12-04, develop `764d027`)
+### smoke에서 확인한 것 (PR 2a, 2026-12-04, develop `764d027`)
 - sync smoke: 성공 쓰기 14 × 연결 4 = 신호 56개 모두 받음, 누락·중복 0, 지연 p95 25ms
 - sync load(VU 30, 연결 120개, 40초): 성공 쓰기 390, 신호 1,560개 모두 받음, 지연 p95 61ms, 쓰기 p95 60ms
 - 연결만 늘리기(VU 3 × B 연결 20개 더, 72연결): 신호 432개 모두 받음
@@ -368,9 +436,8 @@ sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_tot
   - 서버가 보낸 바이너리 프레임: 0
   - `occurredAt` 형식: `2026-12-04T03:40:59.949128Z` (마이크로초 6자리) → 소수점 아래 3자리로 잘라 읽는다
 - 내가 연결을 닫을 때도 k6가 `error` 이벤트를 내서, 직접 닫은 연결의 오류는 세지 않는다
-- Prometheus 지표: `k6_stomp_conn_opened_total`·`_closed_total`, `k6_stomp_errors_total`, `k6_sync_signal_latency_seconds`(native histogram), `k6_sync_missing_total`·`_dup_total`·`_writes_unknown_total`, k6 기본 `k6_ws_sessions_total`·`k6_ws_msgs_received_total`
 
-## smoke에서 확인한 것 (PR 2b, 2026-12-04, develop `764d027`)
+### smoke에서 확인한 것 (PR 2b, 2026-12-04, develop `764d027`)
 - chat smoke: 성공 보내기 29 × 연결 3 = 메시지 87개 모두 받음, 누락·중복·불일치 0, 지연 p95 44ms
 - chat load(VU 20, 방 20개 × 4명 = 연결 80개, 40초): 성공 보내기 780, 메시지 3,120개 모두 받음, 지연 p95 97ms, 보내기 p95 45ms
   - DB 커넥션 대기(`hikaricp_connections_pending`) 최대 0, 사용 중 최대 5
@@ -379,9 +446,8 @@ sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_tot
   - 재연결 뒤 이력: 끊긴 동안 보낸 3개 모두 있음 (이력은 최신순, 채팅만 저장)
   - 나가기 204 뒤 같은 연결로 0개. 서버가 구독을 끊지 않고 메시지마다 참여자인지 확인해 거른다. 나가면 방장 쪽에 `MEMBERS_CHANGED`가 온다
 - 정리: 방장·참여자를 함께 탈퇴시켜도 실패 0 (방장 탈퇴 = 방 삭제)
-- Prometheus 지표: `k6_chat_delivery_latency_seconds`(native histogram), `k6_chat_missing_total`·`_dup_total`·`_unexpected_total`·`_corrupt_total`·`_sends_unknown_total`
 
-## smoke에서 확인한 것 (PR 3, 2026-12-04, develop `764d027` 백엔드)
+### smoke에서 확인한 것 (PR 3, 2026-12-04, develop `764d027` 백엔드)
 - notification smoke: 성공 쓰기 33, 저장 66 = 기대 66, SSE로 66개 모두 받음, 누락·중복 0, 끈 사용자·본인 수신 0, 지연 p95 1.9초
 - notification load(그룹 5개, SSE 110개, 쓰기 60초, 약 5건/초): 저장 6,000 = 기대 6,000, 모두 받음, 지연 p95 2.2초 (앞 절반 2.3초, 뒤 절반 2.2초 → 적체 없음)
   - DB 커넥션 대기 최대 0, Tomcat 바쁜 스레드 최대 6
@@ -392,9 +458,8 @@ sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_tot
   - `sse.open` 반환값 `status`(200), `error`(정상이면 빈 문자열)
   - `timeout` 마감은 `error` 핸들러로 오고, 거기서 `close()`를 부르면 `open`이 끝난다
 - 알림 목록 `GET /notifications`: `content`, `last` 등 Page JSON. `createdAt`은 마이크로초 6자리라 소수점 3자리로 잘라 읽는다
-- Prometheus 지표: `k6_notif_latency_seconds`(native histogram), `k6_notif_missing_total`·`_dup_total`·`_unexpected_total`·`_pending_at_close_total`, `k6_sse_conn_opened_total`·`_closed_total`, `k6_sse_errors_total`, xk6-sse 기본 `k6_sse_event_total`
 
-## PR 4 결과 (2026-12-04, develop `764d027` 백엔드)
+### PR 4 결과 (2026-12-04, develop `764d027` 백엔드)
 - 단독 흐름 smoke 7개 회귀 통과 (지연을 받는 순간 기록하도록 바꾼 뒤에도 sync p95 31ms, chat 26ms, 알림 2.0초)
 - combined smoke: 7개 흐름 모두 누락·중복 0, 사용자 20명 정리
 - combined load (유지 60초)
@@ -420,3 +485,14 @@ sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_tot
 
   - stress·spike에서 DB 커넥션 풀(10개)이 포화된다. Tomcat 연결·열린 파일은 한도까지 여유가 크다
   - k6 메모리 최대 약 2.0GB(stress), k6 CPU는 코어 수 대비 80% 아래
+
+### PR 4b 대시보드 (2026-12-04, develop `764d027` 백엔드)
+- 대시보드 3개가 provisioning으로 들어가고, combined smoke와 PR 4의 combined spike(`3c135c0d…`)로 모든 패널 쿼리를 Grafana에서 실행해 값을 확인했다
+  - 실행 전체 범위와 실행 뒤쪽 2분·3.5분으로 좁힌 범위 모두에서 대조 값과 연결 수가 맞다
+  - 비는 것은 실패·드롭이 있을 때만 생기는 시계열뿐 (요청 오류 선, dropped iterations)
+  - 대조: smoke sync 12/12, chat 87/87, 알림 66/66, spike sync 5,400/5,400, chat 23,920/23,920, 알림 34,571/34,571
+  - k6 기본: HTTP requests 34,674 (read 8,694 + write 25,980), 요청 p95 32.6ms, Peak RPS 125/초 = 요약과 같음
+- 열린 연결 수를 `sum(opened) - sum(closed)`로 그리면 spike 끝에 -120까지 내려갔다
+  - k6가 값이 바뀐 Counter만 보내서 처음에 연 연결 수 시계열이 5분 뒤 끊긴다 → 고정 창 `max_over_time(...[6h])`로 바꿈 (시간 범위 창으로 두면 범위를 좁혔을 때 다시 음수)
+- 18030 원본의 `irate`로는 Peak RPS가 1,030/초로 나왔다 (`rate`로는 125/초). k6 표본이 수십 ms 간격으로 붙어 들어오는 때가 있다
+- 서버 `http_server_requests_active_seconds`는 `uri`가 `UNKNOWN` 하나라 SSE만 따로 셀 수 없다
