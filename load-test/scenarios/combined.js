@@ -7,6 +7,7 @@ import { SHORT, assertEnv } from '../config/env.js';
 import { combinedPlan, combinedOptions, NOTIF_LATENCY_MAX_WRITES_PER_SEC } from '../config/profiles.js';
 import { emails, cleanupUsers } from '../lib/data.js';
 import { writeSummary, conflictLines } from '../lib/summary.js';
+import { TOKEN_RENEWAL, tokenLines } from '../lib/token.js';
 import * as auth from './auth.js';
 import * as calendar from './calendar.js';
 import * as event from './event.js';
@@ -69,5 +70,6 @@ export function handleSummary(data) {
   if (has('sync')) lines.push(...sync.syncLines(data, '{flow:sync}'));
   if (has('chat')) lines.push(...chat.chatLines(data, '{flow:chat}'));
   if (has('notification')) lines.push(...notification.notifLines(data));
+  if (TOKEN_RENEWAL) lines.push(...tokenLines(data));
   return writeSummary(data, lines);
 }

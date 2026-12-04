@@ -11,13 +11,14 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
   - PR 4a: 모든 흐름을 한 번에 돌리는 combined, stress·spike 프로필
   - PR 4b: Grafana 대시보드 3개, README 정리
   - 기준값 조정: 지연 기준값을 smoke·load(회귀 잡기)와 stress·spike(한계 보기) 두 단계로
-- 다음: soak, 운영 Prometheus·Grafana 연동(팀 확인 뒤)
+  - soak: combined를 load 규모로 45분. 토큰 갱신, SSE 30분 재연결, 서버 지표 비교
+- 다음: 운영 Prometheus·Grafana 연동(팀 확인 뒤)
 
 ## 목차
 - [주의](#주의)
 - [구조](#구조)
 - [처음 한 번](#처음-한-번)
-- [실행](#실행): [흐름별 내용](#흐름별-내용), [통합 (combined)](#통합-combined), [stress·spike](#stressspike)
+- [실행](#실행): [흐름별 내용](#흐름별-내용), [통합 (combined)](#통합-combined), [stress·spike](#stressspike), [soak](#soak)
 - [결과 보기](#결과-보기): [기준값](#기준값-d5), [Prometheus](#prometheus-httplocalhost19090), [Grafana](#grafana-httplocalhost13000), [대시보드 보는 법](#대시보드-보는-법), [실행끼리 비교하는 법](#실행끼리-비교하는-법)
 - [정리](#정리)
 - [버전과 확장](#버전과-확장) (Prometheus remote write deprecated, OpenTelemetry 대안)
@@ -233,6 +234,48 @@ scripts/run.sh --flow combined --type smoke --only sync,notification
 - spike 추가 SSE 연결은 쓰기 도중에 닫혀서, 닫기 직전 5초 안에 저장됐는데 못 받은 알림은 대조에서 뺀다 (저장 → 커밋 → SSE 사이에 닫힌 것)
 - chat 지연은 보내기 응답(201)이 온 메시지만 기록한다. 응답보다 먼저 받은 메시지는 응답을 기다렸다가 기록한다
 
+### soak
+```bash
+scripts/backend.sh stop && scripts/backend.sh start   # 처음·끝 지표를 깨끗하게 비교하려고 먼저 다시 시작
+scripts/run.sh --flow combined --type soak             # 약 50분 (유지 45분 + 준비·드레인·정리)
+```
+- combined만 된다. load 규모 그대로 시간만 `SOAK_SEC`초(기본 2700 = 45분)로 늘린다. 단독 흐름은 run.sh가 막는다
+  - 시간 덮어쓰기(`REST_DURATION`·`SYNC_HOLD_SEC`·`CHAT_HOLD_SEC`·`NOTIF_HOLD_SEC`)는 받지 않는다 (넘기면 시작할 때 멈춘다)
+  - 기준값은 load와 같다 (회귀 단계, 일정 쓰기 약 12건/초라 알림 지연 3초도 걸림) + 토큰 재발급·다시 로그인 실패 0
+  - 알림 수신 드레인·정리 전 대기 30초, 정리 제한 시간 20분 (켠 사용자마다 알림이 수천 개라 탈퇴가 무겁다)
+- 30분 경계에서 보는 것
+  - 액세스 토큰은 30분(+ 서버 시계 오차 60초)이면 만료된다. `lib/token.js`가 만료 시간의 80%(24분) + 0~60초에 갱신한다
+    - 사용자를 VU 하나만 쓰는 흐름(sync 캘린더, chat 방, 알림 받는 VU)은 setup에서 받은 리프레시로 `POST /auth/refresh` (회전 확인)
+    - 이웃 VU와 사용자를 같이 쓰는 흐름(calendar·share·event, 알림 쓰는 VU)은 VU마다 다시 로그인한다. 같은 리프레시를 30초 넘게 간격을 두고 두 번 쓰면 서버가 그 사용자의 토큰을 모두 폐기한다
+    - 쿠키는 직접 넘긴다 (k6 쿠키 저장소는 iteration마다 비워지고, VU 하나가 사용자 여럿을 써서 덮어쓴다)
+    - sync·chat은 연결을 들고 있어 비동기로 갱신한다 (동기 http로 30초 넘게 막히면 서버가 하트비트가 끊겼다고 닫는다)
+    - 로그인·재발급은 `kind:token`으로 따로 센다 (기준값 없음)
+  - STOMP는 CONNECT 때만 토큰을 본다. 처음 연결을 끝까지 유지해서 토큰이 만료된 뒤에도 신호·채팅을 받는지 본다 (채팅 보내기는 REST라 새 토큰)
+  - 알림 SSE는 서버가 연결 30분에 닫는다 (오류 없이 끝남). 새 토큰으로 바로 다시 연결하고, 끊긴 틈에 저장된 알림은 서버가 다시 보내지 않으므로 누락이 아니라 "틈에 저장돼 못 받음"으로 따로 센다 (기록만)
+    - 대조는 연결 구간마다 한다. 연결 구간 안에 저장된 알림은 모두 받아야 한다
+    - 서버가 30분에 닫은 구간은 쓰기 도중에 닫혀서, 닫기 직전 5초 안에 저장된 알림은 전달 중이었을 수 있어 틈으로 센다
+    - 닫는 때를 VU마다 0~27초 엇갈린다 (닫은 뒤 대조용 조회가 한꺼번에 몰리지 않게)
+- 짧은 확인 (30분을 기다리지 않고 같은 코드 경로를 돈다)
+  ```bash
+  scripts/run.sh --flow combined --type soak -e SOAK_SEC=300 -e REFRESH_AFTER_SEC=60 -e NOTIF_RECONNECT_SEC=120
+  ```
+  - `REFRESH_AFTER_SEC`: 이 초마다 갱신, `NOTIF_RECONNECT_SEC`: 이 초마다 SSE를 직접 닫고 다시 연결
+  - 직접 닫은 연결은 서버가 다음 전송 때까지 끊긴 것을 몰라서, 닫은 뒤 31초(하트비트 30초 + 1초)까지 저장된 알림은 틈으로 본다
+- 서버 지표 비교: 시작 5~10분과 끝나기 직전 5분 (처음 5분은 로그인·JVM 예열·연결 수립이 섞인다). Prometheus에서 시간 범위를 바꿔 가며 본다
+  ```promql
+  min_over_time(sum(jvm_memory_used_bytes{id="G1 Old Gen"})[5m:15s])   # Old Gen 바닥값
+  max_over_time(jvm_threads_live_threads[5m])
+  max_over_time(process_files_open_files[5m])
+  max_over_time(hikaricp_connections_pending[5m])
+  max_over_time(tomcat_connections_current_connections[5m])
+  max_over_time(tomcat_threads_busy_threads[5m])
+  ```
+  - 힙이 새는지는 끝난 뒤 전체 GC로 확인한다: `jcmd "$(cat .run/backend.pid)" GC.run` 다음 `jcmd "$(cat .run/backend.pid)" GC.heap_info`의 used (`jcmd`는 Java 25의 `bin`에 있다)
+    - 45분 동안 old 영역 GC가 한 번도 안 돌 수 있어서 `jvm_gc_live_data_size_bytes`(GC 뒤 힙)는 처음 값에서 갱신되지 않을 수 있다. Old Gen 바닥값은 아직 치우지 않은 객체도 포함한다
+  - 알림 아웃박스 대기열: `select status, count(*) from notification_outbox group by status` (처음·끝)
+  - Hikari는 커넥션을 30분마다 바꾼다 (maxLifetime 기본값). 30분쯤 커넥션 수가 흔들리는 것은 정상
+- 실행 중에 도는 예약 작업 (KST): 멱등성 키 정리 매시 10분(24시간 지난 키), 휴지통 정리 13:00, 리프레시 토큰 정리 13:30 → 13:00~13:40은 피하고 매시 10분은 결과를 볼 때 감안
+
 ## 결과 보기
 - 끝나면 한국어 요약이 나온다: kind별 실패율·p95·p99, 동시 수정 409 code별 수, 정리 결과, 기준값 통과 여부
 - `results/{실행 ID}.summary.txt`: 요약
@@ -249,10 +292,11 @@ scripts/run.sh --flow combined --type smoke --only sync,notification
   - 가입·로그인·탈퇴(`kind:setup`)와 auth 흐름 로그인(`kind:auth`)은 비밀번호 해시라 무거워서 뺀다
   - 기대한 401·403·404(`kind:probe`)도 뺀다
   - 결과 대조용 대량 조회(`kind:verify`, 알림 흐름의 `GET /notifications` 등)도 뺀다
+  - soak의 토큰 갱신(`kind:token`, 재발급·다시 로그인)도 뺀다
 - `http_req_failed{kind:read}`, `{kind:write}` < 1%. 동시 수정의 409는 기대값이라 실패에서 뺀다
 - 지연 기준값(p95)은 부하 유형에 따라 두 단계다 (`config/profiles.js`의 `LATENCY_LIMITS`)
 
-| 지표 | smoke·load (회귀 잡기) | stress·spike (한계 보기) |
+| 지표 | smoke·load·soak (회귀 잡기) | stress·spike (한계 보기) |
 |---|---|---|
 | `http_req_duration{kind:read}` | 200ms | 500ms |
 | `http_req_duration{kind:write}` | 300ms | 800ms |
@@ -266,6 +310,7 @@ scripts/run.sh --flow combined --type smoke --only sync,notification
   - 알림은 아웃박스 워커가 한 번 돌고 2초 쉬어서 p95 2초가 바닥이다 (측정 2.1~2.55초). 그래서 두 단계로 나누지 않는다
   - 처음(D5 초기값)에는 모든 유형이 500·800ms, 실시간 1초였다 (2026-12-04 조정)
 - `cleanup_failed` == 0: 정리하지 못한 사용자가 있으면 실패
+- soak: `token_refresh_failed` == 0 (토큰 재발급·다시 로그인 실패), 알림 SSE 다시 연결 실패(`sse_errors{reason:reconnect}`)도 `sse_errors`에 들어간다
 - sync: `sync_signal_latency` p95 (위 표), `sync_missing`·`sync_dup`·`sync_unexpected`·`stomp_errors` == 0
 - chat: `chat_delivery_latency` p95 (위 표), `chat_missing`·`chat_dup`·`chat_unexpected`·`chat_corrupt`·`stomp_errors` == 0
 - notification: `notif_missing`·`notif_dup`·`notif_unexpected`·`sse_errors` == 0, `notif_latency` p95 < 3초
@@ -526,3 +571,39 @@ sum(max_over_time(k6_sse_conn_opened_total{testid="<실행 ID>"}[1h])) - sum(max
   - DB 커넥션 대기 최대(Prometheus): 1회차 10(풀 포화), 2회차 0 → 커넥션 대기가 없던 2회차도 실패
   - PR 4 때 같은 설정은 알림 p95 2.1초로 통과 → 아웃박스 처리량(약 15건/초 추정)이 Mac 부하로 12건/초 아래로 떨어진 것으로 본다 (추정, 서버에 아웃박스 지표가 없음)
   - sync·chat도 PR 4 때(최대 147ms)보다 높지만 500ms 안이다
+
+### soak (2026-12-04, develop `441a2f7` 백엔드)
+- `764d027` 뒤 develop 변경은 Swagger 설정·JaCoCo뿐 (런타임 동작 같음)
+- 회귀: 단독 smoke 7개, combined smoke 모두 통과. soak가 아니면 토큰 줄이 나오지 않고 setup 토큰을 그대로 쓴다
+- combined load (기본 유지 5분, 화상 회의 앱 끈 뒤): 기준값 모두 통과. 알림 30,060개 모두 받음, 지연 p95 2.1초 (앞·뒤 절반 2.1초) → 기준값 조정 때 실패는 Mac 부하 탓으로 본 것과 맞다
+- 짧은 soak (`SOAK_SEC=300 REFRESH_AFTER_SEC=60 NOTIF_RECONNECT_SEC=120`): 기준값 모두 통과
+  - 토큰 재발급 1,130, 다시 로그인 145, 실패 0. SSE 직접 닫고 다시 연결 264, 다시 연결 실패 0, 누락 0
+- 독립 검토 반영 뒤(soak 알림 지연 앞·뒤 절반, 서버 30분 구간 끝 5초, 중복 세기 범위, 재연결 대기, `SOAK_SEC` 검사) notification·combined smoke와 짧은 soak 다시 통과
+  - 짧은 soak 앞 절반 p95 2.03초, 뒤 절반 2.12초 (이제 유지 시간 기준으로 나뉨). 틈에 저장돼 못 받음 3 (직접 닫은 뒤 31초 안, 기록만)
+- soak 45분 (`5bd16cc2…`, 18:39~19:27 KST, 시작 때 부하 평균 약 13 → 실행 중 약 6): 기준값 모두 통과
+  - 요청 346,698 (121.9/초), read p95 19.3ms, write 27.1ms, sync 신호 84ms, chat 전달 92ms, 알림 2.1초 (앞 절반 2.10초, 뒤 절반 2.09초 → 적체 없음)
+    - 이 실행 때는 받는 VU가 soak 유지 시간을 300초로 잘못 알아 요약의 앞·뒤 절반이 첫 150초 / 나머지로 나뉘었다 (고침). 위 값은 Prometheus `histogram_quantile(0.95, sum(increase(k6_notif_latency_seconds{testid=…}[1350s])))`로 다시 계산한 것. 5분 창으로 봐도 45분 내내 2.08~2.11초
+  - sync 35,880/35,880, chat 215,760/215,760, 알림 저장 270,000 = 기대 270,000, 대조 269,888 모두 받음. 누락·중복 0
+  - 토큰: 재발급 310(sync 120 + chat 80 + 알림 받는 사용자 110, 사용자마다 24분쯤 한 번), 다시 로그인 31, 실패 0
+  - STOMP 200개는 처음 연결을 45분 유지 (토큰 만료 뒤에도 신호·채팅 받음), 오류 0
+  - SSE는 30분에 서버가 110개 모두 닫았고 바로 다시 연결 (다시 연결 실패 0, 틈에 저장돼 못 받음 0)
+    - 같은 때 연결해서 110개가 19:09:30~19:10:00 30초 안에 몰려 다시 연결했다. 운영 사용자는 연결 시각이 흩어져 있어 덜 몰린다
+  - 정리 333명 완료, 남은 사용자 0. 실행 전체 약 48분
+- 서버 지표: 시작 5~10분 대 끝나기 직전 5분 (5분 창 최대)
+
+| 지표 | 5~10분 | 마지막 5분 |
+|---|---|---|
+| 스레드 | 183 | 187 |
+| 백엔드 열린 파일 | 424 | 423 |
+| Tomcat 연결 | 400 | 399 |
+| Tomcat 바쁜 스레드 | 21 | 14 |
+| DB 커넥션 대기 | 16 | 3 |
+| G1 Old Gen 사용량 (5분 창 최소) | 163MB | 179MB |
+| 백엔드 RSS (host.csv) | 830MB(처음) | 850MB(끝) |
+
+  - 실행 중에는 minor GC(618회)만 돌고 old 영역 GC가 없어서 `jvm_gc_live_data_size_bytes`는 163MB에서 갱신되지 않았다 → 끝난 뒤 `jcmd <백엔드 pid> GC.run`으로 전체 GC를 돌리니 힙 148MB → 45분 동안 힙이 새지 않았다
+  - DB 커넥션 대기는 1분 단위로 보면 대부분 0이고 잠깐 튄다: 18:49 16 (원인 못 찾음, 백엔드 경고 없음), 19:09 11 (SSE 110개 다시 연결 + 19:10 멱등성 키 정리와 겹침). 1분 안에 0으로 돌아옴
+  - 알림 아웃박스: 실행 전 COMPLETED 40,961 → 실행 뒤 73,675 (PENDING 0). 45분에 약 3.3만 행이 늘고 지우는 작업이 없다 (`event_histories`도 같이 73,675) → 팀 공지 후보
+  - k6 메모리 최대 2.4GB, k6 CPU는 코어 수 대비 80% 아래
+- 백엔드 로그: 경고는 일정 삭제가 겹칠 때 나는 `Row changed or deleted by another request` 17건뿐 (이전 실행에도 있던 것)
+- 같이 고친 것: k6 STOMP DISCONNECT 프레임이 헤더 없을 때 빈 줄이 하나 더 들어가 서버가 `DISCONNECT shouldn't have a payload`로 거절했다 (그 전까지 백엔드 로그에 5,638건). 고친 뒤 0건

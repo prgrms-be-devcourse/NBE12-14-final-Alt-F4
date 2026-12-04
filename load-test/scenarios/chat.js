@@ -14,6 +14,7 @@ import { emails, prepareUsers, prepareRooms, withTags, cleanupUsers } from '../l
 import { writeSummary } from '../lib/summary.js';
 import { runChatProbe, chatProbeLines } from '../lib/chat-probe.js';
 import { groupIndex, spreadDelayMs } from '../lib/stage.js';
+import { TOKEN_RENEWAL, current, renewDue } from '../lib/token.js';
 
 const FLOW = 'chat';
 const SETTLE_MS = Number(__ENV.SUBSCRIBE_SETTLE_MS || 1000);
@@ -76,6 +77,7 @@ function runNow(data) {
   let stopped = false;
   let finished = false;
   let sendTimer = null;
+  let tokenTimer = null;
 
   // D5: 검증 지표는 먼저 add(0)
   [missing, dup, unexpected, corrupt, sendsUnknown, notSubscribed, otherSignals].forEach((m) => m.add(0, tags));
@@ -85,6 +87,7 @@ function runNow(data) {
     if (finished) return;
     finished = true;
     if (sendTimer) clearInterval(sendTimer);
+    if (tokenTimer) clearInterval(tokenTimer);
     timers.forEach((t) => clearTimeout(t));
     conns.forEach((x) => x.stomp.close());
   };
@@ -169,7 +172,7 @@ function runNow(data) {
       }
     };
     sendAsync(req('POST', `/rooms/${code}/messages`, {
-      token: sender.t, kind: 'write', name: 'POST /rooms/{id}/messages', tags, body: { content, clientMessageId: cmid },
+      token: current(sender), kind: 'write', name: 'POST /rooms/{id}/messages', tags, body: { content, clientMessageId: cmid },
     })).then(done, () => done({ status: 0 }));
   };
 
@@ -193,7 +196,7 @@ function runNow(data) {
   let formatChecked = false;
   for (const x of conns) {
     x.stomp = new StompConnection({
-      token: x.user.t,
+      token: current(x.user),
       role: 'member',
       tags,
       onConnected: () => {
@@ -232,6 +235,9 @@ function runNow(data) {
       },
     }).open();
   }
+
+  // soak: 토큰을 비동기로 갱신한다 (받기는 STOMP 연결 그대로, 보내기는 REST라 새 토큰). 이 방 참여자는 이 VU만 쓴다
+  if (TOKEN_RENEWAL) tokenTimer = setInterval(() => renewDue(u, { own: true }), 10000);
 
   // 안전장치: 무슨 일이 있어도 iteration이 끝나게 한다
   timers.push(setTimeout(closeAll, (s.holdSec + 60) * 1000));
