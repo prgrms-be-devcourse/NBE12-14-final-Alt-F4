@@ -10,14 +10,15 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
   - PR 3: 일정 알림 SSE 흐름(notification)과 smoke 전용 켜고 끄기 확인
   - PR 4a: 모든 흐름을 한 번에 돌리는 combined, stress·spike 프로필
   - PR 4b: Grafana 대시보드 3개, README 정리
-- 다음: 기준값 조정, soak, 운영 Prometheus·Grafana 연동(팀 확인 뒤)
+  - 기준값 조정: 지연 기준값을 smoke·load(회귀 잡기)와 stress·spike(한계 보기) 두 단계로
+- 다음: soak, 운영 Prometheus·Grafana 연동(팀 확인 뒤)
 
 ## 목차
 - [주의](#주의)
 - [구조](#구조)
 - [처음 한 번](#처음-한-번)
 - [실행](#실행): [흐름별 내용](#흐름별-내용), [통합 (combined)](#통합-combined), [stress·spike](#stressspike)
-- [결과 보기](#결과-보기): [기준값](#기준값-d5-초기값), [Prometheus](#prometheus-httplocalhost19090), [Grafana](#grafana-httplocalhost13000), [대시보드 보는 법](#대시보드-보는-법), [실행끼리 비교하는 법](#실행끼리-비교하는-법)
+- [결과 보기](#결과-보기): [기준값](#기준값-d5), [Prometheus](#prometheus-httplocalhost19090), [Grafana](#grafana-httplocalhost13000), [대시보드 보는 법](#대시보드-보는-법), [실행끼리 비교하는 법](#실행끼리-비교하는-법)
 - [정리](#정리)
 - [버전과 확장](#버전과-확장) (Prometheus remote write deprecated, OpenTelemetry 대안)
 - [로컬 백엔드가 운영과 다른 점](#로컬-백엔드가-운영과-다른-점)
@@ -243,20 +244,35 @@ scripts/run.sh --flow combined --type smoke --only sync,notification
   - 100 setup 시간 초과, 101 teardown 시간 초과, 105 외부 중단(신호), 107 스크립트 오류(준비 실패 포함)
   - 0·99가 아니면 정리가 안 됐을 수 있으니 `cleanup.sh`를 돌린다
 
-### 기준값 (D5 초기값)
+### 기준값 (D5)
 - 양수 태그로 거른 값에만 건다
   - 가입·로그인·탈퇴(`kind:setup`)와 auth 흐름 로그인(`kind:auth`)은 비밀번호 해시라 무거워서 뺀다
   - 기대한 401·403·404(`kind:probe`)도 뺀다
   - 결과 대조용 대량 조회(`kind:verify`, 알림 흐름의 `GET /notifications` 등)도 뺀다
 - `http_req_failed{kind:read}`, `{kind:write}` < 1%. 동시 수정의 409는 기대값이라 실패에서 뺀다
-- `http_req_duration{kind:read}` p95 < 500ms, `{kind:write}` p95 < 800ms
+- 지연 기준값(p95)은 부하 유형에 따라 두 단계다 (`config/profiles.js`의 `LATENCY_LIMITS`)
+
+| 지표 | smoke·load (회귀 잡기) | stress·spike (한계 보기) |
+|---|---|---|
+| `http_req_duration{kind:read}` | 200ms | 500ms |
+| `http_req_duration{kind:write}` | 300ms | 800ms |
+| `sync_signal_latency` | 500ms | 1초 |
+| `chat_delivery_latency` | 500ms | 1초 |
+| `notif_latency` | 3초 | 3초 |
+
+  - `notif_latency`는 두 단계 모두 일정 쓰기 합이 초당 12건 이하일 때만 건다 (아래 notification)
+  - smoke·load는 느려지는 변경을 실패로 잡으려고 조였다. PR 1~4의 load 실행(조용한 Mac) p95 read 17~28ms, write 21~61ms, sync 26~147ms, chat 97~147ms의 최대값 기준으로 read 약 7배, write 약 5배, sync·chat 약 3.4배
+  - stress·spike는 사용자가 느끼는 한계(조회 0.5초, 쓰기 0.8초, 실시간 1초)다. 측정: read 26~85ms, write 34~127ms, sync 129~743ms, chat 153~609ms
+  - 알림은 아웃박스 워커가 한 번 돌고 2초 쉬어서 p95 2초가 바닥이다 (측정 2.1~2.55초). 그래서 두 단계로 나누지 않는다
+  - 처음(D5 초기값)에는 모든 유형이 500·800ms, 실시간 1초였다 (2026-12-04 조정)
 - `cleanup_failed` == 0: 정리하지 못한 사용자가 있으면 실패
-- sync: `sync_signal_latency` p95 < 1초, `sync_missing`·`sync_dup`·`sync_unexpected`·`stomp_errors` == 0
-- chat: `chat_delivery_latency` p95 < 1초, `chat_missing`·`chat_dup`·`chat_unexpected`·`chat_corrupt`·`stomp_errors` == 0
+- sync: `sync_signal_latency` p95 (위 표), `sync_missing`·`sync_dup`·`sync_unexpected`·`stomp_errors` == 0
+- chat: `chat_delivery_latency` p95 (위 표), `chat_missing`·`chat_dup`·`chat_unexpected`·`chat_corrupt`·`stomp_errors` == 0
 - notification: `notif_missing`·`notif_dup`·`notif_unexpected`·`sse_errors` == 0, `notif_latency` p95 < 3초
   - 대조가 제대로 됐는지: `notif_expected` > 0 (아웃박스가 멈춰 하나도 대조되지 않으면 실패), `notif_pending_at_close`·`notif_verify_failed`·`notif_unparsed` == 0, `http_req_failed{kind:verify}` == 0
   - 지연 기준값은 모든 흐름의 일정 쓰기 합이 초당 12건 이하인 프로필에서만 건다 (넘으면 `phase`로 적체를 본다)
   - 처음에는 20건이었다. combined load(약 18.6건/초)에서 지연이 계속 늘어(앞 절반 p95 6.6초 → 뒤 절반 13.9초) 이 환경의 아웃박스 처리량을 약 15건/초로 보고 12건으로 낮췄다 (2026-12-04)
+  - 12건/초는 처리량 경계에 가깝다. Mac에서 다른 앱이 CPU를 많이 쓰면(부하 평균 약 7) combined load에서도 적체로 실패한다 (아래 "기준값 조정" 기록)
 - sync·chat·notification 공통: `checks{scenario:probe}` == 100%. probe check가 하나라도 실패하면 실패. probe가 없는 load에서는 표본이 없어 판정하지 않는다
   - chat probe는 중간에 멈추면 실패 check(`probe 끝까지 실행`)를 남긴다 (남은 check가 기록되지 않아 그냥 통과하는 것을 막음)
 - 검증 Counter(`stomp_errors`, `stomp_conn_closed`, `sync_missing` 등)는 시작할 때 0을 넣어 Prometheus 시계열을 먼저 만든다
@@ -395,6 +411,7 @@ sum(max_over_time(k6_sse_conn_opened_total{testid="<실행 ID>"}[1h])) - sum(max
 - `host.csv`에서 k6 %cpu ÷ 코어 수가 80%를 넘으면 결과를 믿지 않는다 (run.sh가 끝에 알려 준다)
 - 임시 포트 약 16,000개, 파일 수 한도가 있다. 실행 전에 `ulimit -n`, `launchctl limit maxfiles`를 출력한다
 - 사용자는 1,000명 이하로 둔다. setup 데이터가 VU마다 복사된다
+- 화상 회의 같은 다른 앱이 CPU를 많이 쓰면 알림 아웃박스가 밀린다. `uptime` 부하 평균을 같이 적고, 알림 지연을 비교할 때는 비슷한 상태끼리 본다
 
 ## 자주 나는 오류
 | 증상 | 원인·대응 |
@@ -496,3 +513,16 @@ sum(max_over_time(k6_sse_conn_opened_total{testid="<실행 ID>"}[1h])) - sum(max
   - k6가 값이 바뀐 Counter만 보내서 처음에 연 연결 수 시계열이 5분 뒤 끊긴다 → 고정 창 `max_over_time(...[6h])`로 바꿈 (시간 범위 창으로 두면 범위를 좁혔을 때 다시 음수)
 - 18030 원본의 `irate`로는 Peak RPS가 1,030/초로 나왔다 (`rate`로는 125/초). k6 표본이 수십 ms 간격으로 붙어 들어오는 때가 있다
 - 서버 `http_server_requests_active_seconds`는 `uri`가 `UNKNOWN` 하나라 SSE만 따로 셀 수 없다
+
+### 기준값 조정 (2026-12-04, develop `764d027` 백엔드)
+- k6 inspect: smoke·load는 read 200ms, write 300ms, sync·chat 500ms, stress·spike는 500·800ms, 1초 (시나리오 8개 × 유형 4개). 알림 3초와 combined stress·spike에서 알림 지연이 빠지는 것은 그대로
+- 단독 smoke 7개 모두 통과
+  - read p95 4.9~34.7ms, write 19.3~85.3ms, sync 신호 97ms, chat 전달 107ms, 알림 2.0초
+  - sync·chat은 PR 4 때 smoke(12~45ms)보다 2~4배 높다. 아래 combined load와 같은 Mac 부하 속에서 돌렸다
+- combined load (유지 60초, 일정 쓰기 약 12.0건/초) 2회: 바꾼 기준값 4개는 모두 통과, 알림 지연(3초, 바꾸지 않음)은 2회 모두 실패
+  - read 13.6~26.7ms, write 29.1~46.8ms, sync 216~273ms, chat 147~260ms
+  - 알림 지연 p95 9.1초(앞 절반 7.7초 → 뒤 절반 9.2초), 5.1초(3.5초 → 5.4초). 누락·중복 0, 기대한 알림 모두 받음 (6,060개, 6,000개)
+  - 이때 Mac에서 화상 회의 앱이 돌아 `uptime` 부하 평균 약 6.5~7.2(코어 10개, 실행 때 직접 본 값으로 결과 파일에는 없음)
+  - DB 커넥션 대기 최대(Prometheus): 1회차 10(풀 포화), 2회차 0 → 커넥션 대기가 없던 2회차도 실패
+  - PR 4 때 같은 설정은 알림 p95 2.1초로 통과 → 아웃박스 처리량(약 15건/초 추정)이 Mac 부하로 12건/초 아래로 떨어진 것으로 본다 (추정, 서버에 아웃박스 지표가 없음)
+  - sync·chat도 PR 4 때(최대 147ms)보다 높지만 500ms 안이다
