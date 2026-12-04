@@ -3,8 +3,10 @@
 REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 실제 사용자 흐름대로 부하를 준다.
 결과는 Prometheus에 모아서 Grafana에서 백엔드 지표와 같은 시간축으로 본다.
 
-- 지금 들어 있는 것 (PR 1): 실행 골격, REST 흐름 4개(auth·calendar·event·share), smoke·load 프로필
-- 다음 PR: 2a 캘린더 동기화, 2b 채팅, 3 알림 SSE, 4 통합·대시보드·stress·spike
+- 지금 들어 있는 것
+  - PR 1: 실행 골격, REST 흐름 4개(auth·calendar·event·share), smoke·load 프로필
+  - PR 2a: 캘린더 동기화 STOMP 흐름(sync)과 smoke 전용 probe
+- 다음 PR: 2b 채팅, 3 알림 SSE, 4 통합·대시보드·stress·spike
 
 ## 주의
 - **로컬 격리 환경에서만 돌린다.** 운영 서버(EC2 한 대)에 부하를 주면 실제 사용자에게 그대로 간다
@@ -22,8 +24,8 @@ load-test/
   config/env.js          BASE_URL, RUN_ID, 비밀번호 등 실행 값
   config/profiles.js     부하 유형별 규모·기준값, 흐름별 사용자 수
   config/user-counts.js  run.sh가 meta에 적을 흐름별 사용자 수를 계산 (요청 없음)
-  lib/                   http(요청·태그), auth, data(준비·정리), metrics, summary
-  scenarios/             auth, calendar, event, share, cleanup. 각 파일은 prepare(sizes)·run·cleanup(data)을 export한다
+  lib/                   http(요청·태그), auth, data(준비·정리), metrics, summary, stomp(STOMP 클라이언트), sync-probe
+  scenarios/             auth, calendar, event, share, sync, cleanup. 각 파일은 prepare(sizes)·run·cleanup(data)을 export한다
   scripts/               build-k6, backend, run, cleanup, reset-db
   bin/ .build/ .run/ results/ .env   커밋하지 않음
 ```
@@ -60,7 +62,7 @@ cd load-test
 ```bash
 scripts/run.sh --flow event --type smoke
 ```
-- `--flow`: `auth`, `calendar`, `event`, `share`
+- `--flow`: `auth`, `calendar`, `event`, `share`, `sync`
 - `--type`: `smoke`(VU 2, 1분), `load`(30초 동안 VU 20까지, 5분 유지, 30초 동안 줄임)
 - `-e KEY=VALUE`로 덮어쓴다: `VUS`, `DURATION`, `THINK_SEC`(기본 1), `NOTIF_DRAIN_SEC`(정리 전 대기, 기본 5)
   - `BASE_URL`, `RUN_ID`, `TEST_TYPE`은 run.sh가 정하므로 `-e`로 바꿀 수 없다
@@ -85,6 +87,35 @@ scripts/run.sh --flow event --type smoke
 - event는 두 명(OWNER·EDITOR)이 캘린더 하나를 같이 쓰고, 관계 없는 사용자 1명이 403을 확인한다
 - share는 일정을 쓰지 않는 별도 캘린더에서 한다. 이미지 업로드는 하지 않는다 (실제 S3)
 
+### 캘린더 동기화 (sync)
+- VU 하나가 캘린더 하나를 통째로 맡는다: 쓰는 사용자 A1(OWNER)·A2(EDITOR), 받는 사용자 B·C(EDITOR)
+  - 네 명 모두 `ws://localhost:18080/ws`에 STOMP로 연결해 `/topic/calendars/{id}`를 구독한다
+  - A1·A2가 번갈아 `WRITE_MS`마다 일정을 만들기·수정·삭제한다 (살아 있는 일정 3개를 돌려 가며)
+  - B의 첫 연결은 신호를 받을 때마다 `GET /events/{id}`로 다시 불러온다 (프론트와 같은 흐름)
+  - 여러 캘린더 동시는 VU 수로 늘린다
+- 신호가 HTTP 응답보다 먼저 올 수 있어서, 받은 신호를 시각과 함께 쌓아 두고 쓰기가 끝난 뒤 3초 유예 후 한 번에 대조한다
+  - eventId마다 "성공한 쓰기 수 = 받은 신호 수"인지 연결마다 센다 (만들기·수정·삭제 모두 `EVENTS_CHANGED`라 종류로는 못 나눈다)
+  - 누락 `sync_missing`, 중복 `sync_dup`, 다른 캘린더·모르는 일정의 신호 `sync_unexpected`
+  - 결과를 모르는 쓰기(응답 없음·5xx·대조 때까지 응답 안 옴)는 `sync_writes_unknown`으로 세고 그 일정은 대조에서 뺀다
+    - 결과를 모르는 만들기는 eventId를 몰라서, 그때 기록에 없는 일정의 신호는 `sync_signals_unattributed`로 따로 센다 (기준값 없음)
+  - 수정이 200이 아니면 그 일정은 version을 모르게 되니 돌림에서 뺀다
+  - 연결마다 오류는 한 번만 센다 (`stomp_errors`)
+  - 지연 `sync_signal_latency` = 신호 받은 시각 − 쓰기 시작 시각. k번째 신호를 k번째 성공 쓰기와 짝짓는다. `role` 태그(writer·listener)로 나눈다
+- 연결을 들고 있는 VU는 `sleep`·동기 `http`를 쓰지 않는다 (`setInterval`, `http.asyncRequest`). `per-vu-iterations` 1번 안에서 시간 루프를 돈다
+- 구독을 보낸 뒤 `SUBSCRIBE_SETTLE_MS`(기본 1000) 기다렸다가 쓰기 시작한다. 서버가 RECEIPT를 보내지 않아서다
+- 덮어쓰기: `VUS`, `HOLD_SEC`(쓰기 시간), `WRITE_MS`(VU마다 쓰기 간격), `LISTENER_CONN_PER_VU`(B의 연결을 더 연다. 사용자를 늘리지 않고 연결 수만 늘리는 시험)
+  - smoke: VU 1(연결 4개), 30초, 2초마다 + probe
+  - load: VU 30(연결 120개), 5분, VU마다 3초마다 (전체 약 10건/초)
+
+### probe (sync smoke에서만)
+부하 시나리오에는 넣지 않고 한 번만 확인한다 (D7).
+- 토큰 없는 CONNECT → STOMP ERROR 프레임 뒤 1002로 닫힘
+- Origin: 허용(`http://localhost:3000`) → 연결, 다른 곳 → 핸드셰이크 실패, 없음 → 연결
+- 관계 없는 사용자의 구독 → 신호 0개 (서버가 오류 없이 구독만 버린다)
+- `/topic/...`으로 직접 SEND → 전달 안 됨
+- 하트비트를 선언하고 보내지 않으면 서버가 끊는 시간 기록
+- RECEIPT가 오는지 기록 (판정하지 않음)
+
 ## 결과 보기
 - 끝나면 한국어 요약이 나온다: kind별 실패율·p95·p99, 동시 수정 409 code별 수, 정리 결과, 기준값 통과 여부
 - `results/{실행 ID}.summary.txt`: 요약
@@ -103,6 +134,9 @@ scripts/run.sh --flow event --type smoke
 - `http_req_failed{kind:read}`, `{kind:write}` < 1%. 동시 수정의 409는 기대값이라 실패에서 뺀다
 - `http_req_duration{kind:read}` p95 < 500ms, `{kind:write}` p95 < 800ms
 - `cleanup_failed` == 0: 정리하지 못한 사용자가 있으면 실패
+- sync: `sync_signal_latency` p95 < 1초, `sync_missing`·`sync_dup`·`sync_unexpected`·`stomp_errors` == 0
+  - `checks{scenario:probe}` == 100%: probe check가 하나라도 실패하면 실패. probe가 없는 load에서는 표본이 없어 판정하지 않는다
+- 검증 Counter(`stomp_errors`, `stomp_conn_closed`, `sync_missing` 등)는 시작할 때 0을 넣어 Prometheus 시계열을 먼저 만든다
 - `>=0` 꼴 기준값은 요약에 하위 지표를 보이려고 둔 것이라 판정에 쓰지 않는다
 
 ### Prometheus (http://localhost:19090)
@@ -115,6 +149,10 @@ histogram_quantile(0.95, sum(rate(k6_http_req_duration_seconds{testid="<실행 I
 sum(rate(k6_http_reqs_total{testid="<실행 ID>"}[30s]))
 # 동시 수정 409 code별
 sum by (code) (k6_event_conflict_total{testid="<실행 ID>"})
+# 지금 열려 있는 STOMP 연결 수
+sum(k6_stomp_conn_opened_total{testid="<실행 ID>"}) - sum(k6_stomp_conn_closed_total{testid="<실행 ID>"})
+# 동기화 신호 지연 p95 (role별)
+histogram_quantile(0.95, sum by (role) (rate(k6_sync_signal_latency_seconds{testid="<실행 ID>"}[30s])))
 ```
 
 - k6 지표 이름: `k6_` 접두어
@@ -202,3 +240,18 @@ sum by (code) (k6_event_conflict_total{testid="<실행 ID>"})
 - Prometheus에 k6 지표가 remote write로 들어오고, `k6_http_req_duration_seconds`가 native histogram으로 저장된다
   - `histogram_quantile` p95가 k6 요약과 맞는다
 - `cleanup.sh`를 이미 정리된 실행에 다시 돌리면 "이미 정리됨"으로 끝난다
+
+## smoke에서 확인한 것 (PR 2a, 2026-12-04, develop `764d027`)
+- sync smoke: 성공 쓰기 14 × 연결 4 = 신호 56개 모두 받음, 누락·중복 0, 지연 p95 25ms
+- sync load(VU 30, 연결 120개, 40초): 성공 쓰기 390, 신호 1,560개 모두 받음, 지연 p95 61ms, 쓰기 p95 60ms
+- 연결만 늘리기(VU 3 × B 연결 20개 더, 72연결): 신호 432개 모두 받음
+- probe
+  - 토큰 없는 CONNECT: ERROR 프레임 `message:토큰이 없습니다.` 뒤 1002로 닫힘. k6는 이때 `error` 이벤트(`websocket: close 1002`)도 낸다
+  - 다른 Origin: `websocket: bad handshake` (업그레이드 거부), 허용 Origin·Origin 없음: 연결됨
+  - 관계 없는 사용자의 구독: 신호 0개. `/topic` 직접 SEND: 전달 안 됨
+  - **SUBSCRIBE RECEIPT: 허용된 구독·거부된 구독 모두 안 옴** (Spring 단순 브로커) → 구독 뒤 1초 기다리는 방식
+  - 하트비트(10초)를 선언하고 안 보내면 약 30초 뒤 서버가 닫음
+  - 서버가 보낸 바이너리 프레임: 0
+  - `occurredAt` 형식: `2026-12-04T03:40:59.949128Z` (마이크로초 6자리) → 소수점 아래 3자리로 잘라 읽는다
+- 내가 연결을 닫을 때도 k6가 `error` 이벤트를 내서, 직접 닫은 연결의 오류는 세지 않는다
+- Prometheus 지표: `k6_stomp_conn_opened_total`·`_closed_total`, `k6_stomp_errors_total`, `k6_sync_signal_latency_seconds`(native histogram), `k6_sync_missing_total`·`_dup_total`·`_writes_unknown_total`, k6 기본 `k6_ws_sessions_total`·`k6_ws_msgs_received_total`
