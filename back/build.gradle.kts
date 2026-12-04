@@ -4,6 +4,7 @@ plugins {
     kotlin("plugin.jpa") version "2.3.21"          // @Entity 기본 생성자 자동 생성
     id("org.springframework.boot") version "4.1.2"
     id("io.spring.dependency-management") version "1.1.7"
+    jacoco
 }
 
 group = "com.team4"
@@ -74,4 +75,16 @@ tasks.withType<Test> {
     useJUnitPlatform()
     // 테스트는 항상 test 프로필(application-test.yaml)로 실행한다
     systemProperty("spring.profiles.active", "test")
+}
+
+jacoco {
+    toolVersion = "0.8.14"
+}
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        html.required.set(true)
+        xml.required.set(true)
+    }
 }
