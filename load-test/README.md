@@ -7,7 +7,8 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
   - PR 1: 실행 골격, REST 흐름 4개(auth·calendar·event·share), smoke·load 프로필
   - PR 2a: 캘린더 동기화 STOMP 흐름(sync)과 smoke 전용 probe
   - PR 2b: 조율방 채팅 STOMP 흐름(chat)과 smoke 전용 probe
-- 다음 PR: 3 알림 SSE, 4 통합·대시보드·stress·spike
+  - PR 3: 일정 알림 SSE 흐름(notification)과 smoke 전용 켜고 끄기 확인
+- 다음 PR: 4 통합·대시보드·stress·spike
 
 ## 주의
 - **로컬 격리 환경에서만 돌린다.** 운영 서버(EC2 한 대)에 부하를 주면 실제 사용자에게 그대로 간다
@@ -25,8 +26,8 @@ load-test/
   config/env.js          BASE_URL, RUN_ID, 비밀번호 등 실행 값
   config/profiles.js     부하 유형별 규모·기준값, 흐름별 사용자 수
   config/user-counts.js  run.sh가 meta에 적을 흐름별 사용자 수를 계산 (요청 없음)
-  lib/                   http(요청·태그), auth, data(준비·정리), metrics, summary, stomp(STOMP 클라이언트), sync-probe, chat-probe
-  scenarios/             auth, calendar, event, share, sync, chat, cleanup. 각 파일은 prepare(sizes)·run·cleanup(data)을 export한다
+  lib/                   http(요청·태그), auth, data(준비·정리), metrics, summary, stomp(STOMP 클라이언트), sync-probe, chat-probe, notif-probe
+  scenarios/             auth, calendar, event, share, sync, chat, notification, cleanup. 각 파일은 prepare(sizes)·run·cleanup(data)을 export한다
   scripts/               build-k6, backend, run, cleanup, reset-db
   bin/ .build/ .run/ results/ .env   커밋하지 않음
 ```
@@ -63,7 +64,7 @@ cd load-test
 ```bash
 scripts/run.sh --flow event --type smoke
 ```
-- `--flow`: `auth`, `calendar`, `event`, `share`, `sync`, `chat`
+- `--flow`: `auth`, `calendar`, `event`, `share`, `sync`, `chat`, `notification`
 - `--type`: `smoke`(VU 2, 1분), `load`(30초 동안 VU 20까지, 5분 유지, 30초 동안 줄임)
 - `-e KEY=VALUE`로 덮어쓴다: `VUS`, `DURATION`, `THINK_SEC`(기본 1), `NOTIF_DRAIN_SEC`(정리 전 대기, 기본 5)
   - `BASE_URL`, `RUN_ID`, `TEST_TYPE`은 run.sh가 정하므로 `-e`로 바꿀 수 없다
@@ -140,6 +141,36 @@ scripts/run.sh --flow event --type smoke
 - 재연결 뒤 이력 채우기: 참여자가 연결을 끊은 동안 보낸 3개가 `GET /rooms/{방 코드}/messages`에 모두 있음
 - 방을 나간 뒤(`DELETE /rooms/{방 코드}/members/me`) 같은 연결로 0개 (대조군: 나가기 전에는 받음, 나간 뒤에도 방장은 받음)
 
+### 일정 알림 (notification)
+- 그룹마다 캘린더 하나: 쓰는 사용자 W(OWNER), 알림 켠 사용자, 끈 사용자. 끈 사용자는 쓰기 전에 `PATCH /calendars/{id}/notification {false}`로 끈다
+- 받는 VU(`receive`): 사용자마다 `GET /notifications/stream` SSE 하나를 준비 + 쓰기 + 드레인 동안 연다
+  - `sse.open`은 닫힐 때까지 VU를 막는다 (그동안 타이머도 안 돈다). 마감은 `timeout`(`"40s"` 같은 문자열)으로 걸고, 마감은 `error` 핸들러로 온다 → 거기서 `close()`를 한 번만 부른다
+  - 판정은 `sse.open`의 반환값(`status`, `error`)을 먼저 본다
+    - 연결 실패는 핸들러를 붙이기 전에 끝나서 반환값으로만 알 수 있다
+    - 401은 `open` 핸들러가 불리고(열림으로 셈) 본문이 "unknown event" 오류로 `error` 핸들러에도 오지만, 반환값 `status`가 200이 아니라 연결 실패(connect)로 센다
+  - 서버는 놓친 알림을 다시 보내지 않는다 → `connected` 이벤트를 쓰기 시작 전에 받아야 하고, 그 뒤 저장된 알림만 대조한다
+  - 닫은 뒤 같은 VU가 `GET /notifications`(`kind:verify`)로 이번 실행의 알림을 모아 대조한다
+    - 누락 `notif_missing`, 중복 `notif_dup`, 끈 사용자·본인(smoke)·다른 실행 알림 `notif_unexpected{reason}`
+    - 닫기 1초(`NOTIF_CLOSE_MARGIN_MS`) 전 이후 저장된 것은 `notif_pending_at_close`로 따로 센다 (누락 아님. 기준값은 0)
+    - 대조용 목록을 못 가져오면 `notif_verify_failed`, `createdAt`을 못 읽은 알림은 `notif_unparsed`로 센다 (둘 다 기준값 0)
+  - SSE 오류 `sse_errors{reason}`: 연결 실패(connect), 스트림 오류(stream), 쓰기 시작 뒤 연결(late_connect), 마감 전 종료(early_close)
+- 쓰는 VU(`write`): 준비 시간 뒤 일정한 속도로 W가 일정 하나를 만들기 → 수정 → 삭제 (그룹마다 `NOTIF_WRITE_EVERY_SEC`초에 3건)
+  - 만들기·수정 제목 끝에 `{실행 ID}|{순번}|{보낸 시각}` → 지연 `notif_latency` = SSE 받은 시각 − 보낸 시각
+  - 삭제 알림의 제목은 삭제 전 제목이라 지연은 만들기·수정만 잰다. `type`, `phase`(쓰기 시간 앞·뒤 절반) 태그
+- 덮어쓰기: `NOTIF_GROUPS`, `NOTIF_ON_PER_GROUP`, `NOTIF_OFF_PER_GROUP`, `NOTIF_WARMUP_SEC`, `NOTIF_HOLD_SEC`, `NOTIF_WRITE_EVERY_SEC`, `NOTIF_RECV_DRAIN_SEC`(SSE 마감 전 드레인, 기본 10), `NOTIF_CLOSE_MARGIN_MS`(닫기 직전 이만큼 안에 저장된 알림은 누락이 아니라 미전달로 셈, 기본 1000)
+  - 알림 흐름만 `NOTIF_` 접두어를 쓴다 (combined에서 sync·chat의 `HOLD_SEC` 등과 섞이지 않게)
+  - smoke: 그룹 1개(켬 2, 끔 1) + 본인 SSE, 준비 10초, 쓰기 30초 + 켜고 끄기 확인
+  - load: 그룹 5개 × (켬 20 + 끔 2) = SSE 110개, 준비 15초, 쓰기 5분, 전체 약 5건/초
+- 결과를 읽을 때
+  - 아웃박스 워커는 끝나고 2초 쉰 뒤 최대 100건을 하나씩 처리한다 → 지연에 0~2초 대기가 늘 들어간다. 모든 흐름의 일정 쓰기가 한 줄로 들어간다
+  - `phase:late` p95가 `early`보다 크게 늘면 아웃박스가 밀리는 것이다
+  - 요약의 "저장 / 기대"는 켠 사용자에게 저장된 알림 수와 성공 쓰기 × 켠 사용자 수
+
+### 켜고 끄기 확인 (notification smoke에서만)
+REST 단일 VU, 사용자 A(캘린더 둘의 OWNER)와 C(둘 다 EDITOR)로 확인한다.
+- A가 cal1에 쓰면 C에게 알림이 온다 → C가 cal1만 끈다 → A가 cal1·cal2에 쓴다
+- cal2 알림이 올 때까지 기다린 뒤 cal1 새 알림 0개 (워커가 아웃박스를 id 순서로 하나씩 처리해서 cal2가 왔으면 cal1도 처리가 끝났다)
+
 ## 결과 보기
 - 끝나면 한국어 요약이 나온다: kind별 실패율·p95·p99, 동시 수정 409 code별 수, 정리 결과, 기준값 통과 여부
 - `results/{실행 ID}.summary.txt`: 요약
@@ -155,12 +186,16 @@ scripts/run.sh --flow event --type smoke
 - 양수 태그로 거른 값에만 건다
   - 가입·로그인·탈퇴(`kind:setup`)와 auth 흐름 로그인(`kind:auth`)은 비밀번호 해시라 무거워서 뺀다
   - 기대한 401·403·404(`kind:probe`)도 뺀다
+  - 결과 대조용 대량 조회(`kind:verify`, 알림 흐름의 `GET /notifications` 등)도 뺀다
 - `http_req_failed{kind:read}`, `{kind:write}` < 1%. 동시 수정의 409는 기대값이라 실패에서 뺀다
 - `http_req_duration{kind:read}` p95 < 500ms, `{kind:write}` p95 < 800ms
 - `cleanup_failed` == 0: 정리하지 못한 사용자가 있으면 실패
 - sync: `sync_signal_latency` p95 < 1초, `sync_missing`·`sync_dup`·`sync_unexpected`·`stomp_errors` == 0
 - chat: `chat_delivery_latency` p95 < 1초, `chat_missing`·`chat_dup`·`chat_unexpected`·`chat_corrupt`·`stomp_errors` == 0
-- sync·chat 공통: `checks{scenario:probe}` == 100%. probe check가 하나라도 실패하면 실패. probe가 없는 load에서는 표본이 없어 판정하지 않는다
+- notification: `notif_missing`·`notif_dup`·`notif_unexpected`·`sse_errors` == 0, `notif_latency` p95 < 3초
+  - 대조가 제대로 됐는지: `notif_expected` > 0 (아웃박스가 멈춰 하나도 대조되지 않으면 실패), `notif_pending_at_close`·`notif_verify_failed`·`notif_unparsed` == 0, `http_req_failed{kind:verify}` == 0
+  - 지연 기준값은 모든 흐름의 일정 쓰기 합이 초당 20건 이하인 프로필에서만 건다 (넘으면 `phase`로 적체를 본다)
+- sync·chat·notification 공통: `checks{scenario:probe}` == 100%. probe check가 하나라도 실패하면 실패. probe가 없는 load에서는 표본이 없어 판정하지 않는다
   - chat probe는 중간에 멈추면 실패 check(`probe 끝까지 실행`)를 남긴다 (남은 check가 기록되지 않아 그냥 통과하는 것을 막음)
 - 검증 Counter(`stomp_errors`, `stomp_conn_closed`, `sync_missing` 등)는 시작할 때 0을 넣어 Prometheus 시계열을 먼저 만든다
 - `>=0` 꼴 기준값은 요약에 하위 지표를 보이려고 둔 것이라 판정에 쓰지 않는다
@@ -181,6 +216,10 @@ sum(k6_stomp_conn_opened_total{testid="<실행 ID>"}) - sum(k6_stomp_conn_closed
 histogram_quantile(0.95, sum by (role) (rate(k6_sync_signal_latency_seconds{testid="<실행 ID>"}[30s])))
 # 채팅 전달 지연 p95 (role별)
 histogram_quantile(0.95, sum by (role) (rate(k6_chat_delivery_latency_seconds{testid="<실행 ID>"}[30s])))
+# 알림 지연 p95 (type별)
+histogram_quantile(0.95, sum by (type) (rate(k6_notif_latency_seconds{testid="<실행 ID>"}[1m])))
+# 지금 열려 있는 SSE 연결 수
+sum(k6_sse_conn_opened_total{testid="<실행 ID>"}) - sum(k6_sse_conn_closed_total{testid="<실행 ID>"})
 ```
 
 - k6 지표 이름: `k6_` 접두어
@@ -294,3 +333,16 @@ histogram_quantile(0.95, sum by (role) (rate(k6_chat_delivery_latency_seconds{te
   - 나가기 204 뒤 같은 연결로 0개. 서버가 구독을 끊지 않고 메시지마다 참여자인지 확인해 거른다. 나가면 방장 쪽에 `MEMBERS_CHANGED`가 온다
 - 정리: 방장·참여자를 함께 탈퇴시켜도 실패 0 (방장 탈퇴 = 방 삭제)
 - Prometheus 지표: `k6_chat_delivery_latency_seconds`(native histogram), `k6_chat_missing_total`·`_dup_total`·`_unexpected_total`·`_corrupt_total`·`_sends_unknown_total`
+
+## smoke에서 확인한 것 (PR 3, 2026-12-04, develop `764d027` 백엔드)
+- notification smoke: 성공 쓰기 33, 저장 66 = 기대 66, SSE로 66개 모두 받음, 누락·중복 0, 끈 사용자·본인 수신 0, 지연 p95 1.9초
+- notification load(그룹 5개, SSE 110개, 쓰기 60초, 약 5건/초): 저장 6,000 = 기대 6,000, 모두 받음, 지연 p95 2.2초 (앞 절반 2.3초, 뒤 절반 2.2초 → 적체 없음)
+  - DB 커넥션 대기 최대 0, Tomcat 바쁜 스레드 최대 6
+  - 받는 VU 110개가 동시에 닫혀 대조용 `GET /notifications`가 한꺼번에 몰리면 p95 약 0.6초 → `kind:verify`로 조회 기준값에서 뺐다
+- 켜고 끄기 확인: 켬 → 약 1.7초 뒤 도착, cal1만 끈 뒤 cal2는 약 2.1초 뒤 도착, cal1 새 알림 0개
+- xk6-sse v0.2.0
+  - 이벤트 필드 `id`, `name`, `data`, `comment` (SSE `id` = 알림 id를 check로 확인). 하트비트는 이름이 빈 주석 이벤트로 온다 (확장 소스 기준)
+  - `sse.open` 반환값 `status`(200), `error`(정상이면 빈 문자열)
+  - `timeout` 마감은 `error` 핸들러로 오고, 거기서 `close()`를 부르면 `open`이 끝난다
+- 알림 목록 `GET /notifications`: `content`, `last` 등 Page JSON. `createdAt`은 마이크로초 6자리라 소수점 3자리로 잘라 읽는다
+- Prometheus 지표: `k6_notif_latency_seconds`(native histogram), `k6_notif_missing_total`·`_dup_total`·`_unexpected_total`·`_pending_at_close_total`, `k6_sse_conn_opened_total`·`_closed_total`, `k6_sse_errors_total`, xk6-sse 기본 `k6_sse_event_total`
