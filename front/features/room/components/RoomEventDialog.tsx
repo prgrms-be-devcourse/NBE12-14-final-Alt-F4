@@ -4,6 +4,9 @@ import { addDays, format, startOfDay } from "date-fns";
 import { useState, type FormEvent } from "react";
 import { Modal } from "@/shared/ui/Modal";
 import { TextField } from "@/shared/ui/TextField";
+import { borderClass, ErrorText, errorId, inputClass } from "@/shared/ui/fields";
+import { TimeCombobox } from "@/shared/ui/TimeCombobox";
+import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { errorMessage, fieldError, hasCode } from "@/shared/api/errors";
@@ -49,12 +52,41 @@ export function RoomEventDialog({ room, slot, event, onClose }: { room: RoomDeta
   return <Modal title={event ? "확정 일정 수정" : "일정 확정"} busy={mutation.isPending} onClose={onClose}>
     <form onSubmit={save} className="flex flex-col gap-3">
       <TextField label="제목" name="title" required maxLength={200} value={title} onChange={e => setTitle(e.target.value)} error={fieldError(mutation.error,"title")} />
-      <TextField label="시작" name="startAt" type="datetime-local" step="1" required value={start} onChange={e => { setStart(e.target.value); setRangeError(""); }} error={fieldError(mutation.error,"startAt")} />
-      <TextField label="끝" name="endAt" type="datetime-local" step="1" required value={end} onChange={e => { setEnd(e.target.value); setRangeError(""); }} error={fieldError(mutation.error,"endAt")} />
+      <DateTimeRow label="시작" name="startAt" value={start} onChange={v => { setStart(v); setRangeError(""); }} error={fieldError(mutation.error,"startAt")} />
+      <DateTimeRow label="끝" name="endAt" value={end} onChange={v => { setEnd(v); setRangeError(""); }} error={fieldError(mutation.error,"endAt")} />
       {overlaps.length > 0 && <p className="text-sm text-muted">{overlaps.join(", ")}님과 겹쳐요.</p>}
       {(rangeError || mutation.error || ranges.error) && <p role="alert">{rangeError || errorMessage(mutation.error ?? ranges.error)}</p>}
       <div className="flex justify-end gap-2">{event && <Button variant="secondary" onClick={() => setCancel(true)} type="button">일정 취소</Button>}
       <Button type="submit" disabled={!title.trim() || mutation.isPending || !ranges.data || ranges.isPlaceholderData}>{event ? "수정" : "확정"}</Button></div>
     </form>
   </Modal>;
+}
+
+// 라벨 + 날짜 칸 + 시간 고르기 칸. 값은 "yyyy-MM-dd'T'HH:mm:ss" 한 문자열로 주고받는다
+// 시간을 고르면 초는 0, 날짜만 바꾸면 시간·초는 그대로 둔다
+function DateTimeRow({ label, name, value, onChange, error }: { label: string; name: string; value: string; onChange: (value: string) => void; error?: string }) {
+  const dateId = `${name}-date`;
+  const date = value.slice(0, 10);
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={dateId} className="text-[13px] font-medium text-zinc-700">
+        {label}
+      </label>
+      <div className="flex gap-2">
+        <input
+          id={dateId}
+          type="date"
+          required
+          value={date}
+          // 날짜를 지우면(빈 값) 무시한다
+          onChange={e => e.target.value && onChange(`${e.target.value}T${value.slice(11)}`)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId(dateId) : undefined}
+          className={cn(inputClass, borderClass(error), "min-w-0 flex-1")}
+        />
+        <TimeCombobox ariaLabel={`${label} 시간`} value={value.slice(11, 16)} onChange={time => onChange(`${date}T${time}:00`)} className={cn(inputClass, borderClass(error), "w-[7.5rem] shrink-0")} />
+      </div>
+      <ErrorText id={errorId(dateId)} error={error} />
+    </div>
+  );
 }
