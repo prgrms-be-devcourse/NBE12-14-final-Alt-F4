@@ -11,6 +11,7 @@ import { browserTimeZone, MAX_EVENT_DATE, MIN_EVENT_DATE, sameTimeZone } from "@
 import { Button } from "@/shared/ui/Button";
 import { ColorDot, Dropdown } from "@/shared/ui/Dropdown";
 import { ErrorText, fieldBaseClass, inputClass } from "@/shared/ui/fields";
+import { TimeCombobox } from "@/shared/ui/TimeCombobox";
 import { collapsedEndDate, dayDiff, moveStart, repeatTouched, scheduleChanged, valuesToBody, type EventFormValues } from "../lib/eventForm";
 import {
   defaultCustomRule,
@@ -197,12 +198,11 @@ export function EventForm({
               className={timeFieldClass}
             />
             {!values.isAllDay && (
-              <input
-                type="time"
-                aria-label="시작 시간"
+              <TimeCombobox
+                ariaLabel="시작 시간"
                 value={values.startTime}
-                onChange={(event) => changeStart("startTime", event.target.value)}
-                className={timeFieldClass}
+                onChange={(startTime) => changeStart("startTime", startTime)}
+                className={cn(timeFieldClass, "w-[6.75rem]")}
               />
             )}
             <span className="text-zinc-400">–</span>
@@ -218,7 +218,7 @@ export function EventForm({
               />
             )}
             {!values.isAllDay && (
-              <input type="time" aria-label="끝 시간" value={values.endTime} onChange={(event) => changeEndTime(event.target.value)} className={timeFieldClass} />
+              <TimeCombobox ariaLabel="끝 시간" value={values.endTime} onChange={changeEndTime} className={cn(timeFieldClass, "w-[6.75rem]")} />
             )}
             {nextDayEnd && <span className="text-xs text-muted">(다음 날)</span>}
           </div>
