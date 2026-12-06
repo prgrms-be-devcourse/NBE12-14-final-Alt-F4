@@ -2,14 +2,14 @@
 //   토큰 없는 CONNECT, Origin 세 가지, 관계 없는 사용자의 구독, /topic 직접 SEND, RECEIPT, 하트비트를 멈췄을 때 끊기는 시간
 import { check } from 'k6';
 import { Trend } from 'k6/metrics';
-import { SHORT } from '../config/env.js';
+import { SHORT, IS_PROD, PROD_FRONT_ORIGIN } from '../config/env.js';
 import { req, sendAsync, json } from './http.js';
 import { StompConnection } from './stomp.js';
 
 const receiptMs = new Trend('probe_receipt', true);
 const heartbeatCloseMs = new Trend('probe_heartbeat_close', true);
 
-const ALLOWED_ORIGIN = 'http://localhost:3000';
+const ALLOWED_ORIGIN = IS_PROD ? PROD_FRONT_ORIGIN : 'http://localhost:3000';  // 로컬은 프론트 개발 서버
 const OTHER_ORIGIN = 'http://evil.example';
 const HEARTBEAT_WAIT_MS = 75000;
 

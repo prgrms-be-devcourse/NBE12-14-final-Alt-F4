@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
 # 부하 테스트 한 번 실행: 사전 확인 → 실행 ID·meta → k6(준비·실행·정리) → 요약·결과 저장
 #   사용법: scripts/run.sh --flow auth|calendar|event|share|sync|chat|notification|combined --type smoke|load|stress|spike|soak
-#                          [--only 흐름,흐름] [--no-prom] [-e KEY=VALUE ...]
+#                          [--only 흐름,흐름] [--no-prom] [--prod] [-e KEY=VALUE ...]
 #   --only: combined에서 일부 흐름만 돌린다 (디버그용, 예: --only sync,notification)
 #   soak: combined만. load 규모로 SOAK_SEC초(기본 2700 = 45분) 돌린다
+#   --prod: 운영(PROD_BASE_URL)에 단독 흐름 smoke만 보낸다. -e·combined는 못 쓰고, 실행 전에 호스트 이름을 직접 입력해 확인한다
 source "$(dirname "$0")/_common.sh"
+# .env는 맨 먼저 읽는다 (.env에 FLOW·PROD 같은 이름이 있어도 아래 인자 처리가 덮어쓰게)
+load_env
 
-FLOW="" TYPE="" ONLY="" PROM=1 EXTRA=()
+FLOW="" TYPE="" ONLY="" PROM=1 PROD=0 EXTRA=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --flow) FLOW="$2"; shift 2 ;;
     --type) TYPE="$2"; shift 2 ;;
     --only) ONLY="$2"; shift 2 ;;
     --no-prom) PROM=0; shift ;;
+    --prod) PROD=1; shift ;;
     -e)
       case "$2" in BASE_URL=*|RUN_ID=*|TEST_TYPE=*|ONLY=*) die "-e로 $2를 바꿀 수 없습니다 (run.sh가 정한다)" ;; esac
       EXTRA+=("$2"); shift 2 ;;
     *) die "알 수 없는 인자: $1" ;;
   esac
 done
-[[ -n "$FLOW" && -n "$TYPE" ]] || die "사용법: $0 --flow <흐름> --type <smoke|load|stress|spike|soak> [--only 흐름,흐름] [--no-prom] [-e KEY=VALUE]"
+[[ -n "$FLOW" && -n "$TYPE" ]] || die "사용법: $0 --flow <흐름> --type <smoke|load|stress|spike|soak> [--only 흐름,흐름] [--no-prom] [--prod] [-e KEY=VALUE]"
 case "$TYPE" in smoke|load|stress|spike|soak) ;; *) die "부하 유형은 smoke·load·stress·spike·soak: $TYPE" ;; esac
 # soak는 combined만 (단독 흐름은 토큰 갱신·SSE 재연결이 combined 기준으로만 맞춰져 있다)
 [[ "$TYPE" != "soak" || "$FLOW" == "combined" ]] || die "soak는 combined에서만 돌립니다 (--flow combined --type soak, 일부만은 --only)"
@@ -28,6 +32,12 @@ for kv in "${EXTRA[@]+"${EXTRA[@]}"}"; do
   if [[ "$kv" == SOAK_SEC=* ]]; then SOAK="${kv#SOAK_SEC=}"; fi
 done
 [[ -z "$SOAK" || "$SOAK" =~ ^[1-9][0-9]*$ ]] || die "SOAK_SEC는 1 이상의 정수(초)로 줍니다: $SOAK"
+if [[ $PROD -eq 1 ]]; then
+  # 운영은 단독 흐름 smoke 규모(profiles.js) 그대로만. VU·시간을 바꾸는 -e도 막는다 (셸 환경변수는 k6_run이 지운다)
+  [[ "$TYPE" == "smoke" ]] || die "운영(--prod)에는 smoke만 돌립니다: $TYPE"
+  [[ "$FLOW" != "combined" ]] || die "운영(--prod)에서는 흐름을 하나씩 돌립니다 (combined는 7개 흐름을 동시에 돌린다)"
+  [[ ${#EXTRA[@]} -eq 0 ]] || die "운영(--prod)에서는 -e를 쓰지 않습니다 (규모·시간을 바꾸지 않게)"
+fi
 if [[ -n "$ONLY" ]]; then
   [[ "$FLOW" == "combined" ]] || die "--only는 combined에서만 씁니다"
   EXTRA+=("ONLY=$ONLY")
@@ -36,23 +46,35 @@ SCRIPT="scenarios/$FLOW.js"
 [[ -f "$LT_DIR/$SCRIPT" && "$FLOW" != "cleanup" ]] || die "흐름 파일이 없습니다: $SCRIPT"
 
 # ── 사전 확인 ──
-load_env
 require_env K6_USER_PASSWORD
-require_local_base_url
 [[ -x "$K6_BIN" ]] || die "bin/k6가 없습니다. scripts/build-k6.sh를 먼저 실행하세요"
-/usr/libexec/java_home -v 25 >/dev/null 2>&1 || die "Java 25가 없습니다 (백엔드 실행에 필요)"
-docker info >/dev/null 2>&1 || die "Docker가 실행 중이 아닙니다"
 port_open() { nc -z -G 2 127.0.0.1 "$1" >/dev/null 2>&1; }
-port_open "$MYSQL_PORT" || die "k6 MySQL($MYSQL_PORT)이 없습니다. load-test 폴더에서 docker compose --env-file .env up -d --wait"
-backend_healthy || die "백엔드가 응답하지 않습니다 ($BASE_URL/actuator/health). scripts/backend.sh start"
+# 로컬 Prometheus는 운영이어도 먼저 본다 (호스트 이름을 입력한 뒤에 멈추지 않게)
 if [[ $PROM -eq 1 ]]; then
   curl -fsS -m 2 "http://localhost:$PROMETHEUS_PORT/-/ready" >/dev/null || die "Prometheus($PROMETHEUS_PORT)가 없습니다. docker compose up 또는 --no-prom"
   port_open "$GRAFANA_PORT" || info "주의: Grafana($GRAFANA_PORT)가 없습니다. 결과는 Prometheus에만 쌓입니다"
+fi
+if [[ $PROD -eq 1 ]]; then
+  BASE_URL="$PROD_BASE_URL"  # .env를 읽은 뒤에 정한다 (.env의 BASE_URL이 덮어쓰지 못하게)
+  # 사람이 터미널에서 호스트 이름을 직접 입력해야 시작한다 (입력 전에는 운영에 요청을 보내지 않는다)
+  [[ -t 0 ]] || die "운영(--prod)은 터미널에서 직접 실행합니다 (입력이 터미널이 아닙니다)"
+  info "운영 $BASE_URL 에 $FLOW smoke를 보냅니다. 팀에 부하량·시간·중단 방법(Ctrl-C)을 알렸는지 확인하세요"
+  info "k6 계정(k6-…@loadtest.example)은 끝나면 탈퇴로 정리합니다. 남으면 scripts/cleanup.sh <실행 ID>"
+  read -r -p "[k6] 진행하려면 호스트 이름($PROD_HOST)을 입력하세요: " ANSWER || ANSWER=""
+  [[ "$ANSWER" == "$PROD_HOST" ]] || die "취소했습니다"
+  prod_reachable || die "운영 백엔드가 응답하지 않습니다 ($BASE_URL, 5xx 또는 응답 없음). 서버가 켜져 있는지 확인하세요"
+else
+  require_local_base_url
+  /usr/libexec/java_home -v 25 >/dev/null 2>&1 || die "Java 25가 없습니다 (백엔드 실행에 필요)"
+  docker info >/dev/null 2>&1 || die "Docker가 실행 중이 아닙니다"
+  port_open "$MYSQL_PORT" || die "k6 MySQL($MYSQL_PORT)이 없습니다. load-test 폴더에서 docker compose --env-file .env up -d --wait"
+  backend_healthy || die "백엔드가 응답하지 않습니다 ($BASE_URL/actuator/health). scripts/backend.sh start"
 fi
 
 RUN_ID="$(uuidgen | tr 'A-Z' 'a-z')"
 SHORT="${RUN_ID:0:8}"
 BACKEND_SHA="$(cat "$RUN_DIR/backend.sha" 2>/dev/null || echo unknown)"
+[[ $PROD -eq 0 ]] || BACKEND_SHA=prod
 META="$RESULTS_DIR/$RUN_ID.meta.json"
 HOST_CSV="$RESULTS_DIR/$RUN_ID.host.csv"
 LOG="$RESULTS_DIR/$RUN_ID.log"
@@ -60,16 +82,16 @@ LOG="$RESULTS_DIR/$RUN_ID.log"
 # 흐름별 사용자 수는 profiles.js로 계산해 meta에 적는다 (기본값이 나중에 바뀌어도 cleanup.sh가 그대로 찾게)
 E_COUNT=(-e FLOW="$FLOW" -e TEST_TYPE="$TYPE")
 for kv in "${EXTRA[@]+"${EXTRA[@]}"}"; do E_COUNT+=(-e "$kv"); done
-COUNTS="$(cd "$LT_DIR" && K6_AUTO_EXTENSION_RESOLUTION=false "$K6_BIN" run -q --summary-mode disabled --log-format raw \
+COUNTS="$(k6_run run -q --summary-mode disabled --log-format raw \
   "${E_COUNT[@]}" config/user-counts.js 2>&1 | sed -n 's/^USER_COUNTS //p' | tail -1)"
 [[ -n "$COUNTS" ]] || die "흐름별 사용자 수를 계산하지 못했습니다 (config/user-counts.js)"
 
 # meta는 k6 시작 전에 쓴다 (setup이 도중에 죽어도 cleanup.sh가 사용자를 찾을 수 있게)
-python3 - "$META" "$RUN_ID" "$SHORT" "$FLOW" "$TYPE" "$BACKEND_SHA" "$COUNTS" "${EXTRA[@]+"${EXTRA[@]}"}" <<'PY'
+python3 - "$META" "$RUN_ID" "$SHORT" "$FLOW" "$TYPE" "$BACKEND_SHA" "$BASE_URL" "$COUNTS" "${EXTRA[@]+"${EXTRA[@]}"}" <<'PY'
 import json, sys, datetime
-path, run_id, short, flow, typ, sha, counts, *extra = sys.argv[1:]
+path, run_id, short, flow, typ, sha, base_url, counts, *extra = sys.argv[1:]
 json.dump({
-    "runId": run_id, "short": short, "flow": flow, "type": typ, "backendSha": sha,
+    "runId": run_id, "short": short, "flow": flow, "type": typ, "backendSha": sha, "baseUrl": base_url,
     "userCounts": json.loads(counts),
     "overrides": dict(e.split("=", 1) for e in extra),
     "emailPattern": f"k6-{short}-<흐름 코드><번호>@loadtest.example",
@@ -85,6 +107,7 @@ fi
 
 # ── 5초마다 k6·백엔드 자원 기록 ──
 BACKEND_PID="$(cat "$RUN_DIR/backend.pid" 2>/dev/null || true)"
+[[ $PROD -eq 0 ]] || BACKEND_PID=""  # 운영이면 로컬 백엔드 자원은 기록하지 않는다
 echo "time,k6_cpu,k6_rss_kb,backend_cpu,backend_rss_kb,backend_open_files,cores" > "$HOST_CSV"
 CORES="$(sysctl -n hw.ncpu)"
 (
@@ -113,8 +136,8 @@ for kv in "${EXTRA[@]+"${EXTRA[@]}"}"; do E_ARGS+=(-e "$kv"); done
 # Ctrl-C를 받아도 run.sh는 k6가 끝날 때까지 기다렸다가 안내를 출력한다 (핸들러라서 k6는 그대로 SIGINT를 받는다)
 trap 'info "중단 요청을 받았습니다. k6 정리를 기다립니다"' INT
 set +e
-(cd "$LT_DIR" && K6_AUTO_EXTENSION_RESOLUTION=false "$K6_BIN" run "${OUT_ARGS[@]+"${OUT_ARGS[@]}"}" \
-  --tag testid="$RUN_ID" "${E_ARGS[@]}" "$SCRIPT") 2>&1 | tee -i "$LOG"
+k6_run run "${OUT_ARGS[@]+"${OUT_ARGS[@]}"}" \
+  --tag testid="$RUN_ID" "${E_ARGS[@]}" "$SCRIPT" 2>&1 | tee -i "$LOG"
 CODE=${PIPESTATUS[0]}
 # tee -i: Ctrl-C에 tee가 같이 죽으면 k6가 SIGPIPE로 끝나 teardown(탈퇴)과 요약 저장을 못 한다
 set -e
