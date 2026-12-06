@@ -3,10 +3,11 @@
 //   시나리오는 흐름 실행 함수를 감싼 함수(authRun·syncRun·notifReceive 등)로 잇는다
 //   규모·덮어쓰기·사용자 수는 profiles.combinedPlan 하나로 정한다 (run.sh가 meta에 적는 사용자 수도 같은 계획)
 //   probe는 돌리지 않는다 (D7: smoke 단독 흐름에서 한 번만)
-import { SHORT, assertEnv } from '../config/env.js';
+import { SHORT, IS_PROD, assertEnv } from '../config/env.js';
 import { combinedPlan, combinedOptions, NOTIF_LATENCY_MAX_WRITES_PER_SEC } from '../config/profiles.js';
 import { emails, cleanupUsers } from '../lib/data.js';
 import { writeSummary, conflictLines } from '../lib/summary.js';
+import { TOKEN_RENEWAL, tokenLines } from '../lib/token.js';
 import * as auth from './auth.js';
 import * as calendar from './calendar.js';
 import * as event from './event.js';
@@ -18,6 +19,8 @@ import * as notification from './notification.js';
 const MODULES = { auth, calendar, event, share, sync, chat, notification };
 
 assertEnv();
+// 운영에는 단독 흐름만 (combined는 7개 흐름을 동시에 돌린다. run.sh --prod도 거절한다)
+if (IS_PROD) throw new Error('운영에서는 combined를 돌리지 않습니다. 흐름을 하나씩 돌리세요');
 const plan = combinedPlan();
 export const options = combinedOptions(plan);
 
@@ -69,5 +72,6 @@ export function handleSummary(data) {
   if (has('sync')) lines.push(...sync.syncLines(data, '{flow:sync}'));
   if (has('chat')) lines.push(...chat.chatLines(data, '{flow:chat}'));
   if (has('notification')) lines.push(...notification.notifLines(data));
+  if (TOKEN_RENEWAL) lines.push(...tokenLines(data));
   return writeSummary(data, lines);
 }

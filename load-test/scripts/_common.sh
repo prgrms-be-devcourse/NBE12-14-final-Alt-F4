@@ -14,6 +14,9 @@ MYSQL_PORT=13307
 PROMETHEUS_PORT=19090
 GRAFANA_PORT=13000
 BASE_URL="${BASE_URL:-http://localhost:$BACKEND_PORT}"
+# 운영 smoke 대상 (run.sh --prod). 이 주소 하나만 허용한다 (readonly: .env가 바꾸려 하면 멈춘다)
+readonly PROD_HOST=dev-api.livecalendar.cc
+readonly PROD_BASE_URL="https://$PROD_HOST"
 
 mkdir -p "$RUN_DIR" "$BUILD_DIR" "$RESULTS_DIR"
 
@@ -47,3 +50,34 @@ require_local_base_url() {
 compose() { docker compose -f "$LT_DIR/docker-compose.yml" --env-file "$LT_DIR/.env" "$@"; }
 
 backend_healthy() { curl -fsS -m 2 "$BASE_URL/actuator/health" >/dev/null 2>&1; }
+
+# 운영 백엔드가 켜져 있는지. nginx가 /actuator를 막아 4xx가 와도 켜진 것으로 본다 (5xx·응답 없음은 꺼짐)
+prod_reachable() {
+  local code
+  code="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$PROD_BASE_URL/actuator/health" 2>/dev/null || true)"
+  [[ "$code" =~ ^[234][0-9][0-9]$ ]]
+}
+
+# k6를 load-test 폴더에서 실행한다. 운영(PROD=1)이면 정해 둔 환경변수만 남긴다
+#   셸·.env의 VUS, K6_VUS, K6_NO_TEARDOWN 같은 값이 운영 smoke 규모·정리를 바꾸지 못하게 (k6는 셸 환경변수를 __ENV로 받는다)
+#   k6 설정 파일(~/Library/Application Support/k6/config.json)의 vus·noTeardown도 먹지 않게 빈 설정 파일을 준다 (k6_run run ...일 때)
+#   비밀번호는 argv에 넣지 않고 환경변수로 넘긴다
+k6_run() {
+  (
+    if [[ "${PROD:-0}" -eq 1 ]]; then
+      if [[ "${1:-}" == "run" ]]; then
+        echo '{}' > "$RUN_DIR/k6-empty-config.json"
+        set -- run -c "$RUN_DIR/k6-empty-config.json" "${@:2}"
+      fi
+      local v
+      for v in $(compgen -e); do
+        case "$v" in
+          PATH|HOME|TMPDIR|USER|LOGNAME|LANG|LC_*|TERM|K6_USER_PASSWORD|K6_PROMETHEUS_RW_*|K6_FEATURES) ;;
+          *) unset "$v" 2>/dev/null || true ;;
+        esac
+      done
+    fi
+    cd "$LT_DIR"
+    K6_AUTO_EXTENSION_RESOLUTION=false exec "$K6_BIN" "$@"
+  )
+}

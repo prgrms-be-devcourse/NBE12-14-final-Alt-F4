@@ -10,7 +10,9 @@ import { errorMessage, fieldError, hasCode } from "@/shared/api/errors";
 import { Button, buttonClass } from "@/shared/ui/Button";
 import { cardClass } from "@/shared/ui/card";
 import { Spinner } from "@/shared/ui/Spinner";
+import { borderClass, inputClass } from "@/shared/ui/fields";
 import { TextField } from "@/shared/ui/TextField";
+import { TimeCombobox } from "@/shared/ui/TimeCombobox";
 import { TimezoneCombobox } from "@/shared/ui/TimezoneCombobox";
 import { browserTimeZone } from "@/shared/lib/date";
 import { useCreateRoom } from "../hooks";
@@ -28,6 +30,8 @@ export function RoomCreateScreen() {
   // 끝 없음: 끝 날짜를 보내지 않는다 (언제 끝날지 모르는 스터디 방처럼 계속 조율)
   const [openEnded, setOpenEnded] = useState(false);
   const [timezone, setTimezone] = useState(browserTimeZone);
+  const [dailyStartTime, setDailyStartTime] = useState("09:00");
+  const [dailyEndTime, setDailyEndTime] = useState("18:00");
   const [localErrors, setLocalErrors] = useState<LocalErrors>({});
   const [groupChoice, setGroupChoice] = useState<GroupChoice | null>(null);
 
@@ -136,8 +140,8 @@ export function RoomCreateScreen() {
             />
             끝 날짜 없음 (계속 조율)
           </label>
-          <TextField label="매일 시작" name="dailyStartTime" type="time" defaultValue="09:00" />
-          <TextField label="매일 끝" name="dailyEndTime" type="time" defaultValue="18:00" />
+          <DailyTimeField label="매일 시작" name="dailyStartTime" value={dailyStartTime} onChange={setDailyStartTime} />
+          <DailyTimeField label="매일 끝" name="dailyEndTime" value={dailyEndTime} onChange={setDailyEndTime} />
         </div>
         <p className="text-xs text-muted">끝 시간이 시작보다 이르거나 같으면 다음 날로 넘어가요 (같으면 24시간).</p>
         <TimezoneCombobox label="시간대" name="timezone" value={timezone} onChange={setTimezone} error={timezoneError} />
@@ -166,5 +170,17 @@ export function RoomCreateScreen() {
         </div>
       </form>
     </main>
+  );
+}
+
+// 라벨 + 시간 고르기 칸 (고른 값은 숨긴 입력으로 폼에 실린다)
+function DailyTimeField({ label, name, value, onChange }: { label: string; name: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={name} className="text-[13px] font-medium text-zinc-700">
+        {label}
+      </label>
+      <TimeCombobox id={name} name={name} ariaLabel={label} value={value} onChange={onChange} className={`${inputClass} ${borderClass()} w-full`} />
+    </div>
   );
 }

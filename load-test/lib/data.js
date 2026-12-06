@@ -5,6 +5,7 @@ import { FLOW_CODE } from '../config/profiles.js';
 import { batch, req, json, expect } from './http.js';
 import { signupReq, loginReq, withdrawReq } from './auth.js';
 import { cleanupDone, cleanupFailed, touchCleanupCounters } from './metrics.js';
+import { TOKEN_RENEWAL, tokenFields } from './token.js';
 
 const CHUNK = 20;
 
@@ -33,6 +34,7 @@ function mustAll(responses, status, what) {
 
 // 가입 → 로그인 → 그룹 만들기. 새 회원은 그룹이 없어서 초대 수락·방 만들기 전에 만들어야 한다
 // 반환: [{ t: 액세스 토큰, g: 그룹 id }] (setup 데이터는 VU마다 복사되므로 짧게)
+//   soak는 토큰 갱신용으로 이메일·리프레시·발급 시각을 더 담는다 (lib/token.js)
 export function prepareUsers(flow, count) {
   const tags = { flow };
   const users = [];
@@ -46,7 +48,9 @@ export function prepareUsers(flow, count) {
       token: t, body: { name: `k6 ${flow}` }, kind: 'setup', idem: true, tags,
     })));
     mustAll(groups, 201, '그룹 만들기');
-    groups.forEach((r, i) => users.push({ t: tokens[i], g: json(r, 'id') }));
+    groups.forEach((r, i) => users.push({
+      t: tokens[i], g: json(r, 'id'), ...(TOKEN_RENEWAL ? tokenFields(ids[i].email, logins[i]) : {}),
+    }));
   }
   return users;
 }

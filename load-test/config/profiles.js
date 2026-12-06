@@ -1,7 +1,13 @@
 // 부하 유형별 규모·기준값 (D5, 8절). smoke·load 결과를 보고 조정하고, 바꾸면 이유를 README에 남긴다
 import { ENV } from './env.js';
 
-export const TYPES = ['smoke', 'load', 'stress', 'spike'];
+export const TYPES = ['smoke', 'load', 'stress', 'spike', 'soak'];
+
+// soak: load 규모로 오래 돌린다 (combined만, run.sh가 막음). 시간은 SOAK_SEC(기본 2700 = 45분)
+//   30분 경계(액세스 토큰 만료, SSE 30분 타임아웃)를 지나도록 길게 둔다. 토큰 갱신은 lib/token.js
+export function soakSec(env = __ENV) {
+  return Number(env.SOAK_SEC || 2700);
+}
 
 // stress·spike의 시간 계획 (규모는 load와 같고, 시간과 단계만 여기서 정한다)
 //   stress: 단계 3개(1배 → 2배 → 3배), 단계마다 STAGE_SEC초(기본 120). 연결은 모두 마지막 단계 끝까지 유지한다
@@ -16,7 +22,7 @@ export function timeline(type = ENV.testType, env = __ENV) {
     const spikeSec = Number(env.SPIKE_SEC || 120);
     return { stages: 1, atSec: 120, spikeSec, spreadSec: 10, factor: 3, holdSec: 120 + spikeSec + 120 };
   }
-  if (type !== 'smoke' && type !== 'load') throw new Error(`없는 부하 유형: ${type} (${TYPES.join('·')})`);
+  if (!TYPES.includes(type)) throw new Error(`없는 부하 유형: ${type} (${TYPES.join('·')})`);
   return null;
 }
 
@@ -30,7 +36,7 @@ function rejectTimeOverrides(type, env, names) {
 
 function baseOf(table, type, flow) {
   timeline(type);
-  const base = table[type === 'stress' || type === 'spike' ? 'load' : type];
+  const base = table[type === 'stress' || type === 'spike' || type === 'soak' ? 'load' : type];
   if (!base) throw new Error(`${flow} 흐름에 없는 부하 유형: ${type}`);
   return base;
 }
@@ -143,10 +149,11 @@ export function notifSize(type = ENV.testType, overrides = __ENV) {
     on: Number(overrides.NOTIF_ON_PER_GROUP || base.on),
     off: Number(overrides.NOTIF_OFF_PER_GROUP ?? base.off),
     warmupSec: Number(overrides.NOTIF_WARMUP_SEC || base.warmupSec),
-    holdSec: tl ? tl.holdSec : Number(overrides.NOTIF_HOLD_SEC || base.holdSec),
+    // soak는 SOAK_SEC로 (combined가 정한 NOTIF_HOLD_SEC는 받는 VU의 __ENV에 없다)
+    holdSec: tl ? tl.holdSec : type === 'soak' ? soakSec(overrides) : Number(overrides.NOTIF_HOLD_SEC || base.holdSec),
     writeEverySec: Number(overrides.NOTIF_WRITE_EVERY_SEC || base.writeEverySec),
-    // stress는 적체가 생길 수 있어 수신 드레인을 30초로 늘린다 (6절)
-    drainSec: Number(overrides.NOTIF_RECV_DRAIN_SEC || (type === 'stress' ? 30 : base.drainSec)),
+    // stress·soak는 적체가 생길 수 있어 수신 드레인을 30초로 늘린다 (6절)
+    drainSec: Number(overrides.NOTIF_RECV_DRAIN_SEC || (type === 'stress' || type === 'soak' ? 30 : base.drainSec)),
     probe: base.probe && !noProbe(overrides),
   };
   // 그룹마다 writeEverySec초에 쓰기 3건
@@ -235,6 +242,13 @@ function combinedOverrides(flow, type, env) {
     if (flow === 'event') o.STAGE_FIXED = '1';
   }
   if (flow === 'sync' && o.WRITE_MS === undefined) o.WRITE_MS = '9000';
+  // soak: 모든 흐름의 시간을 SOAK_SEC 하나로 (REST는 ramp 30초가 앞뒤로 붙는다)
+  if (type === 'soak') {
+    const sec = String(soakSec(env));
+    if (REST_FLOWS.includes(flow)) o.DURATION = `${sec}s`;
+    if (flow === 'sync' || flow === 'chat') o.HOLD_SEC = sec;
+    if (flow === 'notification') o.NOTIF_HOLD_SEC = sec;
+  }
   return o;
 }
 
@@ -244,7 +258,12 @@ export function combinedPlan(type = ENV.testType, env = __ENV) {
   const bad = UNPREFIXED.filter((k) => env[k] !== undefined);
   if (bad.length) throw new Error(`combined에는 흐름 접두어를 붙인 덮어쓰기를 씁니다 (예: SYNC_VUS): ${bad.join(', ')}`);
   const all = Object.keys(FLOW_CODE);
-  rejectTimeOverrides(type, env, ['REST_DURATION', 'SYNC_HOLD_SEC', 'CHAT_HOLD_SEC', 'NOTIF_HOLD_SEC']);
+  const timeNames = ['REST_DURATION', 'SYNC_HOLD_SEC', 'CHAT_HOLD_SEC', 'NOTIF_HOLD_SEC'];
+  rejectTimeOverrides(type, env, timeNames);
+  if (type === 'soak') {
+    const given = timeNames.filter((k) => env[k] !== undefined);
+    if (given.length) throw new Error(`soak에서는 ${given.join(', ')} 대신 SOAK_SEC로 시간을 정합니다`);
+  }
   const flows = env.ONLY ? [...new Set(env.ONLY.split(',').map((f) => f.trim()))] : all;
   flows.forEach((f) => { if (!all.includes(f)) throw new Error(`ONLY에 없는 흐름: ${f}`); });
   const plan = { flows, overrides: {}, sizes: {}, users: {}, writesPerSec: 0 };
@@ -276,7 +295,7 @@ function restScenario(flow, type, s, exec = 'default') {
     }
     stages.push({ duration: '30s', target: 0 });
     scenario = { executor: 'ramping-vus', startVUs: 0, stages, gracefulRampDown: '30s' };
-  } else if (type === 'load') {
+  } else if (type === 'load' || type === 'soak') {
     scenario = {
       executor: 'ramping-vus',
       startVUs: 0,
@@ -344,8 +363,8 @@ function notifScenarios(s, type, { prefix = '', receiveExec = 'receive', writeEx
     vus,
     iterations: 1,
     startTime: `${startSec}s`,
-    // SSE를 닫은 뒤 알림 목록을 모아 대조하는 시간까지 더한다
-    maxDuration: `${endSec - startSec + 120}s`,
+    // SSE를 닫은 뒤 알림 목록을 모아 대조하는 시간까지 더한다 (soak는 닫는 때를 엇갈리고 알림이 많아 5분)
+    maxDuration: `${endSec - startSec + (type === 'soak' ? 300 : 120)}s`,
     gracefulStop: '60s',
     exec: receiveExec,
     tags: { flow: 'notification' },
@@ -407,14 +426,30 @@ function summaryOnly(metric, tagSets, expr = ['count>=0']) {
   return out;
 }
 
+// D5 지연 기준값 p95 (ms). 유형마다 목적이 달라 두 단계로 둔다 (2026-12-04 조정, README "기준값 (D5)")
+//   smoke·load: 회귀를 잡는다. 조용한 Mac에서 잰 load p95 최대(read 28, write 61, sync·chat 147)의 read 약 7배, write 약 5배, sync·chat 약 3.4배
+//   stress·spike: 한계를 본다. 사용자가 느끼는 한계(조회 0.5초, 쓰기 0.8초, 실시간 1초)
+//   알림 지연(3초)은 아웃박스 워커 주기(2초 쉼)가 바닥이라 두 단계로 나누지 않는다 (notifThresholds)
+export const LATENCY_LIMITS = {
+  regression: { read: 200, write: 300, sync: 500, chat: 500 },
+  limit: { read: 500, write: 800, sync: 1000, chat: 1000 },
+};
+
+// stress·spike가 아닌 유형은 모두 회귀 단계로 간다 (soak 포함). 새 유형이 한계를 보는 것이면 여기에 추가한다
+export function latencyLimits(type = ENV.testType) {
+  return type === 'stress' || type === 'spike' ? LATENCY_LIMITS.limit : LATENCY_LIMITS.regression;
+}
+
 function baseOptions(scenarios) {
+  const lim = latencyLimits();
   return {
     scenarios,
     tags: { test_type: ENV.testType },
     // url은 빼서 Prometheus 라벨 폭증을 막는다 (요청마다 name 태그로 경로를 묶음)
     systemTags: ['name', 'method', 'status', 'expected_response', 'error_code', 'scenario', 'group', 'check'],
     setupTimeout: '10m',
-    teardownTimeout: '10m',
+    // soak는 켠 사용자마다 알림이 수천 개라 탈퇴(연쇄 삭제)가 무겁다
+    teardownTimeout: ENV.testType === 'soak' ? '20m' : '10m',
     batch: 50,
     batchPerHost: 20,
     summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max', 'count'],
@@ -422,10 +457,10 @@ function baseOptions(scenarios) {
       // D5: 양수 태그로 거른 값에만 건다
       'http_req_failed{kind:read}': ['rate<0.01'],
       'http_req_failed{kind:write}': ['rate<0.01'],
-      'http_req_duration{kind:read}': ['p(95)<500'],
-      'http_req_duration{kind:write}': ['p(95)<800'],
-      ...summaryOnly('http_req_duration', ['kind:auth', 'kind:setup', 'kind:probe', 'kind:verify'], ['max>=0']),
-      ...summaryOnly('http_req_failed', ['kind:auth', 'kind:setup', 'kind:probe', 'kind:verify'], ['rate>=0']),
+      'http_req_duration{kind:read}': [`p(95)<${lim.read}`],
+      'http_req_duration{kind:write}': [`p(95)<${lim.write}`],
+      ...summaryOnly('http_req_duration', ['kind:auth', 'kind:setup', 'kind:probe', 'kind:verify', 'kind:token'], ['max>=0']),
+      ...summaryOnly('http_req_failed', ['kind:auth', 'kind:setup', 'kind:probe', 'kind:verify', 'kind:token'], ['rate>=0']),
       checks: ['rate>=0'],
       // 정리하지 못한 사용자가 있으면 실패로 끝낸다 (run.sh가 cleanup.sh를 안내)
       cleanup_failed: ['count==0'],
@@ -444,8 +479,8 @@ function restThresholds() {
 
 function syncThresholds() {
   return {
-    // D5: 동기화 신호 지연 p95 < 1초, 누락·중복·엉뚱한 신호 0
-    sync_signal_latency: ['p(95)<1000'],
+    // D5: 동기화 신호 지연 p95 (latencyLimits), 누락·중복·엉뚱한 신호 0
+    sync_signal_latency: [`p(95)<${latencyLimits().sync}`],
     sync_missing: ['count==0'],
     sync_dup: ['count==0'],
     sync_unexpected: ['count==0'],
@@ -458,8 +493,8 @@ function syncThresholds() {
 
 function chatThresholds() {
   return {
-    // D5: 채팅 전달 지연 p95 < 1초, 누락·중복·엉뚱한 메시지·내용 불일치 0
-    chat_delivery_latency: ['p(95)<1000'],
+    // D5: 채팅 전달 지연 p95 (latencyLimits), 누락·중복·엉뚱한 메시지·내용 불일치 0
+    chat_delivery_latency: [`p(95)<${latencyLimits().chat}`],
     chat_missing: ['count==0'],
     chat_dup: ['count==0'],
     chat_unexpected: ['count==0'],
@@ -486,7 +521,8 @@ function notifThresholds(totalWritesPerSec) {
     'http_req_failed{kind:verify}': ['rate==0'],
     ...summaryOnly('notif_latency', ['type:EVENT_CREATED', 'type:EVENT_UPDATED', 'phase:early', 'phase:late'], ['max>=0']),
     ...summaryOnly('notif_unexpected', ['reason:disabled', 'reason:self', 'reason:other_run']),
-    ...summaryOnly('sse_errors', ['reason:connect', 'reason:stream', 'reason:late_connect', 'reason:early_close']),
+    ...summaryOnly('sse_errors', ['reason:connect', 'reason:stream', 'reason:late_connect', 'reason:early_close', 'reason:reconnect']),
+    ...summaryOnly('sse_reconnects', ['reason:server_timeout', 'reason:client']),
     'checks{scenario:probe}': ['rate==1'],
     // 알림 지연 p95 < 3초는 쓰기가 적은 프로필에서만 (적체가 지연을 지배하면 판정하지 않고 phase로 본다)
     notif_latency: totalWritesPerSec <= NOTIF_LATENCY_MAX_WRITES_PER_SEC ? ['p(95)<3000'] : ['max>=0'],
@@ -550,6 +586,11 @@ export function combinedOptions(plan = combinedPlan()) {
   // 요약에서 sync·chat의 STOMP 연결을 나눠 보이려고 흐름별 하위 지표를 만든다
   for (const metric of ['stomp_conn_opened', 'stomp_conn_closed', 'stomp_errors', 'stomp_binary_frames']) {
     Object.assign(thresholds, summaryOnly(metric, ['flow:sync', 'flow:chat']));
+  }
+  // soak: 토큰 재발급·다시 로그인 실패 0 (lib/token.js)
+  if (type === 'soak') {
+    thresholds.token_refresh_failed = ['count==0'];
+    Object.assign(thresholds, summaryOnly('token_renewed', ['how:refresh', 'how:login']));
   }
   const options = baseOptions(scenarios);
   Object.assign(options.thresholds, thresholds);
