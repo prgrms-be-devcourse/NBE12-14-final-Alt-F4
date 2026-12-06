@@ -1,7 +1,7 @@
 // 결과 저장: results/{실행 ID}.json(전체 데이터), .summary.txt(한국어 요약). 요약은 stdout에도 낸다
 import { ENV } from '../config/env.js';
 
-const KINDS = ['read', 'write', 'auth', 'probe', 'verify', 'setup'];
+const KINDS = ['read', 'write', 'auth', 'probe', 'verify', 'setup', 'token'];
 
 function val(data, key, stat) {
   const m = data.metrics[key];

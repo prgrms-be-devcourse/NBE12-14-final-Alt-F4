@@ -15,13 +15,15 @@ function qs(query) {
 }
 
 // [method, url, body, params] 모양. http.request와 http.batch에 같이 쓴다
-export function req(method, path, { token, body, kind, name, idem, expected, query, tags } = {}) {
+// cookies: k6 쿠키 형식 (예: { refresh_token: { value, replace: true } }). VU 쿠키 저장소는 iteration마다 비워지고 사용자끼리 섞여서 직접 넘긴다
+export function req(method, path, { token, body, kind, name, idem, expected, query, tags, cookies } = {}) {
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   if (idem) headers['Idempotency-Key'] = crypto.randomUUID();
   const params = { headers, tags: { name: name || `${method} ${path}`, kind: kind || 'read', ...tags } };
   if (expected) params.responseCallback = expected;
+  if (cookies) params.cookies = cookies;
   const url = `${ENV.baseUrl}/api/v1${path}${query ? `?${qs(query)}` : ''}`;
   return [method, url, body === undefined ? null : JSON.stringify(body), params];
 }

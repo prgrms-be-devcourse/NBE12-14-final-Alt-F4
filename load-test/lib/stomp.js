@@ -35,8 +35,9 @@ function unescapeHeader(v) {
 // STOMP 1.2: CONNECT·CONNECTED 프레임의 헤더는 이스케이프하지 않는다
 export function frame(command, headers = {}, body = '') {
   const raw = command === 'CONNECT';
-  const lines = Object.entries(headers).map(([k, v]) => `${k}:${raw ? v : escapeHeader(v)}`);
-  return `${command}\n${lines.join('\n')}\n\n${body}\0`;
+  // 헤더 줄마다 \n, 그 뒤 빈 줄 하나 (헤더가 없을 때 빈 줄이 둘이 되면 서버가 DISCONNECT 본문으로 읽고 거절한다)
+  const lines = Object.entries(headers).map(([k, v]) => `${k}:${raw ? v : escapeHeader(v)}\n`);
+  return `${command}\n${lines.join('')}\n${body}\0`;
 }
 
 // 한 메시지에 여러 프레임이 올 수 있다. \0으로 나누고, \n만 있는 조각(하트비트)은 버린다

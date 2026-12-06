@@ -8,6 +8,7 @@ import { api, batch, req, expect, json, errorCode } from '../lib/http.js';
 import { emails, prepareUsers, prepareSharedCalendars, cleanupUsers } from '../lib/data.js';
 import { eventConflict, concurrentUnexpected, touchEventCounters, CONFLICT_CODES } from '../lib/metrics.js';
 import { writeSummary, conflictLines } from '../lib/summary.js';
+import { tok } from '../lib/token.js';
 
 const FLOW = 'event';
 const CONCURRENT = 5;
@@ -40,13 +41,15 @@ export function run(data) {
   if (exec.vu.iterationInScenario === 0) touchEventCounters();
   const i = (exec.vu.idInTest - 1) % data.users.length;
   const me = data.users[i];
+  // soak: VU 번호가 돌아 같은 사용자를 쓸 수 있어 VU마다 다시 로그인한다 (lib/token.js). 관계 없는 사용자는 첫 반복에서만 쓴다
+  const meT = tok(me);
   const calendarId = data.calendars[Math.floor(i / 2)];
   const title = `k6 ${SHORT} ev v${exec.vu.idInTest} i${exec.vu.iterationInScenario}`;
   // 내일 이후 시각 (VU·반복마다 흩어 놓는다), 분 단위
   const start = Math.floor((Date.now() + DAY + ((exec.vu.idInTest * 97 + exec.vu.iterationInScenario * 13) % 600) * 60000) / 60000) * 60000;
 
   const created = api('POST', '/events', {
-    token: me.t, kind: 'write', idem: true, name: 'POST /events', body: { calendarId, ...body(title, start) },
+    token: meT, kind: 'write', idem: true, name: 'POST /events', body: { calendarId, ...body(title, start) },
   });
   const id = json(created, 'id');
   check(created, {
@@ -56,17 +59,17 @@ export function run(data) {
   });
   if (!id) return sleep(ENV.thinkSec);
 
-  const detail = api('GET', `/events/${id}`, { token: me.t, name: 'GET /events/{id}' });
+  const detail = api('GET', `/events/${id}`, { token: meT, name: 'GET /events/{id}' });
   check(detail, { '일정 상세 200·제목': (r) => r.status === 200 && json(r, 'title') === title });
 
   const range = api('GET', '/events', {
-    token: me.t, name: 'GET /events (기간)',
+    token: meT, name: 'GET /events (기간)',
     query: { from: iso(start - DAY), to: iso(start + DAY), timezone: 'UTC', calendarIds: calendarId },
   });
   check(range, { '기간 조회에 만든 일정': (r) => r.status === 200 && (json(r) || []).some((e) => e.id === id) });
 
   const updated = api('PATCH', `/events/${id}`, {
-    token: me.t, kind: 'write', idem: true, name: 'PATCH /events/{id}', body: body(`${title} 수정`, start + HOUR, 0),
+    token: meT, kind: 'write', idem: true, name: 'PATCH /events/{id}', body: body(`${title} 수정`, start + HOUR, 0),
   });
   check(updated, {
     '일정 수정 200·version 증가': (r) => r.status === 200 && json(r, 'version') > 0,
@@ -76,7 +79,7 @@ export function run(data) {
 
   // 같은 version으로 동시에 5개: 하나만 성공하고 나머지는 409 (Idempotency-Key는 서로 다르게)
   const reqs = Array.from({ length: CONCURRENT }, (_, k) => req('PATCH', `/events/${id}`, {
-    token: me.t, kind: 'write', idem: true, expected: expect(409), name: 'PATCH /events/{id} (동시)',
+    token: meT, kind: 'write', idem: true, expected: expect(409), name: 'PATCH /events/{id} (동시)',
     body: body(`${title} 동시${k}`, start, version),
   }));
   const results = batch(reqs);
@@ -106,12 +109,12 @@ export function run(data) {
   }
 
   const del = api('DELETE', `/events/${id}`, {
-    token: me.t, kind: 'write', name: 'DELETE /events/{id}', query: { version },
+    token: meT, kind: 'write', name: 'DELETE /events/{id}', query: { version },
   });
   check(del, { '일정 삭제 204': (r) => r.status === 204 });
 
   const gone = api('GET', `/events/${id}`, {
-    token: me.t, kind: 'probe', expected: expect(404), name: 'GET /events/{id} (삭제 뒤)',
+    token: meT, kind: 'probe', expected: expect(404), name: 'GET /events/{id} (삭제 뒤)',
   });
   check(gone, { '삭제 뒤 404': (r) => r.status === 404 });
   sleep(ENV.thinkSec);
