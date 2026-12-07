@@ -2,7 +2,7 @@
 
 import { CalendarDays } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
 import { GroupPicker, groupNameError, resolveGroupChoice, useEnsureGroup, type GroupChoice } from "@/features/calendar/components/GroupPicker";
@@ -17,16 +17,15 @@ import { useAcceptInviteLink, useInvitePreview } from "../hooks";
 
 // /invite/[token]: 조율방 초대 링크 확인·참여 (로그인 없이 열리는 화면이라 AuthGuard로 감싼다)
 // 로그인하지 않았으면 로그인(또는 가입)했다가 이 화면으로 돌아온다
-export function InviteScreen() {
+export function InviteScreen({ token }: { token: string }) {
   return (
     <AuthGuard>
-      <InviteContent />
+      <InviteContent token={token} />
     </AuthGuard>
   );
 }
 
-function InviteContent() {
-  const token = useParams<{ token: string }>().token;
+function InviteContent({ token }: { token: string }) {
   const router = useRouter();
   const preview = useInvitePreview(token);
   const groups = useGroups();

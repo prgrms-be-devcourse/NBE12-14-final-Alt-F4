@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useRoomIdByCalendarId } from "@/features/room/hooks";
 import { errorMessage, fieldError } from "@/shared/api/errors";
@@ -40,13 +40,10 @@ const roleNames: Record<string, string> = {
 };
 
 // /calendars/[calendarId]/settings: 기본 정보, 내 그룹 위치, 알림, 카테고리, 삭제·나가기
-export function CalendarSettingsScreen() {
-  const calendarId = useParams<{ calendarId: string }>().calendarId;
-  const validId = calendarId.length > 0;
+export function CalendarSettingsScreen({ calendarId }: { calendarId: string }) {
   const calendar = useCalendar(calendarId);
   const groups = useGroups();
 
-  if (!validId) return <ErrorScreen text="캘린더를 찾을 수 없어요." />;
   if (calendar.isPending || groups.isPending) return <Spinner fullScreen />;
   if (calendar.isError) return <ErrorScreen text={errorMessage(calendar.error)} onRetry={() => void calendar.refetch()} />;
   if (groups.isError) return <ErrorScreen text={errorMessage(groups.error)} onRetry={() => void groups.refetch()} />;

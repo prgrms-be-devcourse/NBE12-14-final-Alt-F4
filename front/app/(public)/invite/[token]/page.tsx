@@ -7,6 +7,7 @@ export const metadata: Metadata = { title: "초대 확인" };
 export const instant = false;
 
 // 조율방 초대 링크 확인·참여 (캘린더 초대 링크 API가 생기면 같이 쓸지 정한다)
-export default function Page() {
-  return <InviteScreen />;
+export default async function Page({ params }: PageProps<"/invite/[token]">) {
+  const { token } = await params;
+  return <InviteScreen token={token} />;
 }
