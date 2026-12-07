@@ -100,7 +100,7 @@ front/
 - Access 토큰은 메모리(`shared/api/session.ts`)에만 둡니다. 새로고침하면 Refresh 쿠키로 다시 받습니다 (`restoreSession`).
 - Refresh 토큰은 쓸 때마다 바뀌므로 갱신은 `refreshSession()` 하나로만 합니다 (동시 요청·여러 탭을 한 번으로 모음).
 - Refresh가 401일 때만 로그아웃합니다. 네트워크 오류·5xx면 `unreachable` 상태로 두고 "다시 시도"를 보여 줍니다.
-- 인증 API(`/api/v1/auth/*`)에는 Access 토큰을 붙이지 않습니다. 만료된 토큰이 붙으면 서버가 401을 내서 로그아웃이 안 됩니다.
+- 인증 API(`/v1/auth/*`)에는 Access 토큰을 붙이지 않습니다. 만료된 토큰이 붙으면 서버가 401을 내서 로그아웃이 안 됩니다.
 - 로그인·로그아웃은 `BroadcastChannel`로 다른 탭에 알립니다. 로그인 상태가 끝나면 `Providers`가 TanStack Query 캐시를 비웁니다.
 - 화면 보호는 `AuthGuard`(클라이언트)뿐이고 실제 보호는 백엔드 401입니다. Refresh 쿠키가 API 도메인 전용이라 Next 서버(`proxy.ts`)는 로그인 상태를 알 수 없습니다.
 
@@ -138,7 +138,7 @@ front/
 
 ### 색과 화면 상태
 - 사용자 색은 `style={{ backgroundColor }}`로 넣습니다. Tailwind 4는 `bg-[${color}]` 같은 동적 클래스를 만들지 못합니다.
-- 사이드바에서 끈 캘린더는 서버에 사람별로 저장합니다 (`PATCH /api/v1/calendars/{id}/display`, 그룹 목록의 `isVisible`). 다른 기기에도 실시간으로 반영됩니다.
+- 사이드바에서 끈 캘린더는 서버에 사람별로 저장합니다 (`PATCH /v1/calendars/{id}/display`, 그룹 목록의 `isVisible`). 다른 기기에도 실시간으로 반영됩니다.
 
 ### 실시간 동기화 (`features/sync/`)
 - 로그인한 화면에서 `ws://{API}/ws`(STOMP)에 연결합니다. 연결할 때마다 그때의 Access 토큰을 붙이고, 서버가 연결을 거절하면(토큰 만료 등) 토큰을 갱신해 다시 연결합니다. 끊기면 3~6초마다 다시 연결합니다.
@@ -156,8 +156,8 @@ Next 16의 React Compiler 규칙이 켜져 있습니다.
 
 | 화면 | 경로 | API | 상태 |
 |---|---|---|---|
-| 첫 화면 | `/` | `POST /api/v1/auth/refresh` | 로그인돼 있으면 `/calendar` |
-| 로그인 / 회원가입 | `/login`, `/signup` | `/api/v1/auth/login`, `/signup` | ✅ 닉네임 규칙 안내, 로그인 뒤 `?next=`로 돌아가기 |
+| 첫 화면 | `/` | `POST /v1/auth/refresh` | 로그인돼 있으면 `/calendar` |
+| 로그인 / 회원가입 | `/login`, `/signup` | `/v1/auth/login`, `/signup` | ✅ 닉네임 규칙 안내, 로그인 뒤 `?next=`로 돌아가기 |
 | 캘린더 (월간) + 사이드바 | `/calendar?view=month&date=yyyy-MM-dd` | `GET /groups`, `GET /events`, `POST /calendars`, 그룹 `POST`·`PATCH`·`DELETE /groups`, `PATCH /calendars/{id}/display` | ✅ 일·주·월·연도·일정 보기, 미니 달력, 만들기 메뉴, 단축키, 캘린더 만들기(그룹·색·설명), 그룹 추가·이름·삭제, 보이기·숨기기(서버 저장), 조율방 캘린더 아이콘, 일정 0개 안내 |
 | 일정 만들기·보기·수정·삭제 | 캘린더 화면의 창 | `POST /events`, `GET /events/{id}`, `PATCH`·`DELETE /events/{id}?scope&occurrenceStart`, `PUT`·`DELETE /events/{id}/hidden` | ✅ 반복 범위(이 일정만·이후·전체), 구글식 폼, 일정 시간대, 날짜에 맞춘 반복 목록·맞춤 반복, 일정 숨기기 |
 | 캘린더 설정 | `/calendars/[calendarId]/settings` | `GET`·`PATCH`·`DELETE /calendars/{id}`, `PATCH /calendars/{id}/group`, `PATCH /calendars/{id}/notification`, `DELETE /calendars/{id}/subscription`, 카테고리 `POST`·`PATCH`·`DELETE /categories`, `PUT`·`DELETE /categories/{id}/hidden`, `POST /shares` | ✅ 정보 수정(시간대 목록), 그룹 옮기기, 알림 켜고 끄기, 카테고리·카테고리 숨기기, 공유 페이지 만들기(공개면 주소·복사), 삭제·나가기(구독만) |

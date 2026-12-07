@@ -34,7 +34,7 @@ const eventKey = (event: SharePreviewEvent) => `${event.id}:${event.occurrenceSt
 // 종일 먼저, 그다음 시작 시각, 같으면 긴 일정 먼저 (메인 월간 보기와 같은 순서)
 function compare(a: SharePreviewEvent, b: SharePreviewEvent): number {
   if (a.isAllDay !== b.isAllDay) return a.isAllDay ? -1 : 1;
-  return Date.parse(a.startAt) - Date.parse(b.startAt) || Date.parse(b.endAt) - Date.parse(a.endAt) || a.id - b.id;
+  return Date.parse(a.startAt) - Date.parse(b.startAt) || Date.parse(b.endAt) - Date.parse(a.endAt) || a.id.localeCompare(b.id);
 }
 
 function weekdayColor(day: Date): string | null {
@@ -45,7 +45,7 @@ function weekdayColor(day: Date): string | null {
 
 // 공유 상세의 월간 미리보기 (읽기 전용). 메인 MonthView는 내 일정 조회가 붙어 있어 따로 그린다
 // 일정을 누르면 상세 창 (미리보기 API가 주는 시간·캘린더·카테고리만. 장소·설명은 구독해야 보인다)
-export function ShareMonthPreview({ shareId, calendarId, calendarName }: { shareId: string; calendarId: number; calendarName: string }) {
+export function ShareMonthPreview({ shareId, calendarId, calendarName }: { shareId: string; calendarId: string; calendarName: string }) {
   const now = useNow();
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [timezone] = useState(browserTimeZone);

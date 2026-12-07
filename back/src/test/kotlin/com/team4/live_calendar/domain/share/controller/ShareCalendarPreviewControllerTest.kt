@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.share.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.category.entity.EventCategory
@@ -9,8 +10,11 @@ import com.team4.live_calendar.domain.event.entity.EventExceptionType
 import com.team4.live_calendar.domain.share.entity.ShareCalendarConnection
 import com.team4.live_calendar.domain.share.entity.ShareInfo
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.Instant
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -20,8 +24,6 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
-import kotlin.test.assertTrue
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -64,14 +66,14 @@ class ShareCalendarPreviewControllerTest(
 
         getPreview(reader, share, calendar).andExpect {
             status { isOk() }
-            jsonPath("$.calendarId") { value(checkNotNull(calendar.id)) }
+            jsonPath("$.calendarId") { value(code(PublicIdKind.CALENDAR, checkNotNull(calendar.id))) }
             jsonPath("$.categories.length()") { value(1) }
-            jsonPath("$.categories[0].id") { value(checkNotNull(category.id)) }
+            jsonPath("$.categories[0].id") { value(code(PublicIdKind.CATEGORY, checkNotNull(category.id))) }
             jsonPath("$.categories[0].name") { value("특강") }
             jsonPath("$.categories[0].color") { value("#2F5BEA") }
             jsonPath("$.events.length()") { value(1) }
-            jsonPath("$.events[0].id") { value(checkNotNull(event.id)) }
-            jsonPath("$.events[0].categoryId") { value(checkNotNull(category.id)) }
+            jsonPath("$.events[0].id") { value(code(PublicIdKind.EVENT, checkNotNull(event.id))) }
+            jsonPath("$.events[0].categoryId") { value(code(PublicIdKind.CATEGORY, checkNotNull(category.id))) }
             jsonPath("$.events[0].title") { value("현직자 특강") }
             jsonPath("$.events[0].startAt") { value("2026-11-19T10:00:00Z") }
             jsonPath("$.events[0].occurrenceStart") { value("2026-11-19T10:00:00Z") }
@@ -168,7 +170,7 @@ class ShareCalendarPreviewControllerTest(
 
         getPreview(reader = null, share = share, calendar = calendar).andExpect {
             status { isOk() }
-            jsonPath("$.calendarId") { value(checkNotNull(calendar.id)) }
+            jsonPath("$.calendarId") { value(code(PublicIdKind.CALENDAR, checkNotNull(calendar.id))) }
         }
     }
 
@@ -198,9 +200,9 @@ class ShareCalendarPreviewControllerTest(
         calendar: Calendar,
         to: String = "2026-11-30T15:00:00Z",
     ) = mockMvc.get(
-        "/api/v1/shares/{shareId}/calendars/{calendarId}",
-        publicIds.share.encode(checkNotNull(share.id)),
-        checkNotNull(calendar.id),
+        "/v1/shares/{shareId}/calendars/{calendarId}",
+        publicIds.encode(PublicIdKind.SHARE, checkNotNull(share.id)),
+        code(PublicIdKind.CALENDAR, calendar.id),
     ) {
         if (reader != null) {
             with(authentication(

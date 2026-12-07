@@ -14,7 +14,7 @@ import { shareQueryKeys, useExploreHome, usePublicShares, useShare } from "../ho
 import { useExploreRail } from "../lib/useExploreRail";
 import type { ExploreHomeCategory, ExploreHomeUpdateRequest, ShareSummary } from "../types";
 
-type DraftCategory = Omit<ExploreHomeCategory, "id"> & { id: number | null; localKey: string };
+type DraftCategory = Omit<ExploreHomeCategory, "id"> & { id: string | null; localKey: string };
 
 function normalized(categories: DraftCategory[]): DraftCategory[] {
   return categories.map((category, index) => ({ ...category, displayOrder: index + 1 }));
@@ -105,7 +105,7 @@ export function ExploreHomeAdminScreen() {
   function submitChanges() {
     const body: ExploreHomeUpdateRequest = {
       categories: normalized(categories).map(({ id, displayOrder, categoryName, shareIds }) => ({
-        id: Number.isInteger(id) ? id : null,
+        id,
         displayOrder,
         categoryName,
         shareIds,

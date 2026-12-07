@@ -1,6 +1,8 @@
 package com.team4.live_calendar.domain.calendar.dto
 
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 
 // 그룹 안에 둔 내 캘린더
 // id는 캘린더 ID (일정 API의 calendarId로 그대로 쓴다)
@@ -10,7 +12,7 @@ import com.team4.live_calendar.domain.calendar.entity.Subscribe
 // notificationEnabled는 이 캘린더의 일정 알림을 받을지 (기본 true, PATCH /calendars/{id}/notification으로 바꾼다)
 // categories는 이 캘린더의 카테고리 (만든 순서, 없으면 빈 목록)
 data class GroupCalendarResponse(
-    val id: Long,
+    @PublicId(PublicIdKind.CALENDAR) val id: Long,
     val name: String,
     val color: String?,
     val role: String,

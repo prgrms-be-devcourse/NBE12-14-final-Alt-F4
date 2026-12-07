@@ -50,11 +50,11 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
   const groups = useGroups();
   const shares = useSharedEventsInPeriod(room.id, range, true);
   const share = useShareEvents(room.id);
-  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [weekView, setWeekView] = useState(false);
   // 반복 일정은 회차마다 같은 id라 한 줄로 (첫 회차). 이 방의 확정 일정(공통 캘린더)은 공유할 수 없어 뺀다
   const rows = useMemo(() => {
-    const unique = new Map<number, { event: EventItem; repeat: boolean }>();
+    const unique = new Map<string, { event: EventItem; repeat: boolean }>();
     for (const event of [...(events.data ?? [])].sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))) {
       if (event.calendarId === room.calendarId) continue;
       const found = unique.get(event.id);
@@ -63,10 +63,10 @@ export function SharePickDialog({ room, onClose }: { room: RoomDetail; onClose: 
     }
     return [...unique.values()];
   }, [events.data, room.calendarId]);
-  const locked = useMemo(() => new Set((shares.data ?? []).filter((item) => item.isMine && item.eventId !== null).map((item) => item.eventId as number)), [shares.data]);
+  const locked = useMemo(() => new Set((shares.data ?? []).filter((item) => item.isMine && item.eventId !== null).map((item) => item.eventId as string)), [shares.data]);
   // 새로 체크한 일정만 (그사이 공유돼 "공유 중"이 된 것은 뺀다)
   const picked = [...selected].filter((id) => !locked.has(id));
-  function toggle(ids: number[], on: boolean) {
+  function toggle(ids: string[], on: boolean) {
     setSelected((previous) => {
       const next = new Set(previous);
       for (const id of ids) {

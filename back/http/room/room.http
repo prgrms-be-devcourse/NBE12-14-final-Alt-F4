@@ -5,7 +5,7 @@
 # ※ roomId는 숫자가 아니라 방 코드(Crockford Base32 6자 이상, 예: 4XK9TQ)입니다. 소문자로 보내도 됩니다.
 
 ### 조율방 생성 (201) - 응답의 id(방 코드)를 roomId로 저장
-POST {{baseUrl}}/api/v1/rooms
+POST {{baseUrl}}/v1/rooms
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: {{$uuid}}
 Content-Type: application/json
@@ -17,7 +17,7 @@ Content-Type: application/json
   "dailyStartTime": "09:00",
   "dailyEndTime": "18:00",
   "timezone": "Asia/Seoul",
-  "groupId": {{groupId}}
+  "groupId": "{{groupId}}"
 }
 
 > {%
@@ -25,7 +25,7 @@ Content-Type: application/json
 %}
 
 ### 끝 날짜 없는 조율방 생성 (201) - endDate를 빼면 시작 날짜부터 계속 조율한다. 응답 endDate는 null
-POST {{baseUrl}}/api/v1/rooms
+POST {{baseUrl}}/v1/rooms
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: {{$uuid}}
 Content-Type: application/json
@@ -36,23 +36,23 @@ Content-Type: application/json
   "dailyStartTime": "20:00",
   "dailyEndTime": "22:00",
   "timezone": "Asia/Seoul",
-  "groupId": {{groupId}}
+  "groupId": "{{groupId}}"
 }
 
 ### 내 조율방 목록 (200)
-GET {{baseUrl}}/api/v1/rooms
+GET {{baseUrl}}/v1/rooms
 Authorization: Bearer {{accessToken}}
 
 ### 조율방 상세 (200)
-GET {{baseUrl}}/api/v1/rooms/{{roomId}}
+GET {{baseUrl}}/v1/rooms/{{roomId}}
 Authorization: Bearer {{accessToken}}
 
 ### 못 읽는 방 코드면 404 ROOM_NOT_FOUND (없는 방·참여하지 않은 방도 같은 응답)
-GET {{baseUrl}}/api/v1/rooms/UUUUUU
+GET {{baseUrl}}/v1/rooms/UUUUUU
 Authorization: Bearer {{accessToken}}
 
 ### 기간이 거꾸로면 400 INVALID_ROOM_PERIOD
-POST {{baseUrl}}/api/v1/rooms
+POST {{baseUrl}}/v1/rooms
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: {{$uuid}}
 Content-Type: application/json
@@ -64,13 +64,13 @@ Content-Type: application/json
   "dailyStartTime": "09:00",
   "dailyEndTime": "18:00",
   "timezone": "Asia/Seoul",
-  "groupId": {{groupId}}
+  "groupId": "{{groupId}}"
 }
 
 ### ===== 초대 링크 =====
 
 ### 초대 링크 발급·재발급 (201, 방장) - 이전 링크는 무효가 된다
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/invite-links
+POST {{baseUrl}}/v1/rooms/{{roomId}}/invite-links
 Authorization: Bearer {{accessToken}}
 
 > {%
@@ -80,22 +80,22 @@ Authorization: Bearer {{accessToken}}
 ### ※ 아래 두 요청은 다른 계정으로 확인한다: auth.http에서 두 번째 계정으로 가입·로그인하면 accessToken이 바뀐다.
 
 ### 초대 확인 (200) - 참여하지 않는다
-GET {{baseUrl}}/api/v1/invite-links/{{inviteToken}}
+GET {{baseUrl}}/v1/invite-links/{{inviteToken}}
 Authorization: Bearer {{accessToken}}
 
 ### 초대 수락 (200) - 여러 번 보내도 참여는 한 번. groupId는 이 계정으로 group.http "그룹 생성"을 먼저 실행해서 저장한 값
-POST {{baseUrl}}/api/v1/invite-links/{{inviteToken}}/accept
+POST {{baseUrl}}/v1/invite-links/{{inviteToken}}/accept
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "groupId": {{groupId}}
+  "groupId": "{{groupId}}"
 }
 
 ### ※ 폐기는 방장 계정으로 다시 로그인한 뒤 보낸다. 폐기 후에는 위 확인·수락이 404 INVITE_LINK_NOT_FOUND가 된다(이미 참여한 회원은 그대로).
 
 ### 초대 링크 폐기 (204, 방장)
-DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/invite-links
+DELETE {{baseUrl}}/v1/rooms/{{roomId}}/invite-links
 Authorization: Bearer {{accessToken}}
 
 ### ===== 회원 지정 초대 =====
@@ -104,7 +104,7 @@ Authorization: Bearer {{accessToken}}
 #        → 계정 B로 로그인 → 내가 받은 초대 → 초대 수락
 
 ### 회원 초대 (201, 방장) - inviteeTag는 user.http의 "내 태그 저장"으로 저장
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/invitations
+POST {{baseUrl}}/v1/rooms/{{roomId}}/invitations
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -113,7 +113,7 @@ Content-Type: application/json
 }
 
 ### 같은 회원을 다시 초대 (409 DUPLICATE_INVITATION) - 위 초대를 수락하기 전
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/invitations
+POST {{baseUrl}}/v1/rooms/{{roomId}}/invitations
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -124,7 +124,7 @@ Content-Type: application/json
 ### ※ 아래 두 요청은 초대받은 계정으로 로그인한 뒤 실행한다.
 
 ### 내가 받은 초대 (200) - 대기 중이고 아직 참여하지 않은 방만
-GET {{baseUrl}}/api/v1/invitations
+GET {{baseUrl}}/v1/invitations
 Authorization: Bearer {{accessToken}}
 
 > {%
@@ -132,12 +132,12 @@ Authorization: Bearer {{accessToken}}
 %}
 
 ### 초대 수락 (200) - 두 번 보내도 200. groupId는 이 계정으로 group.http "그룹 생성"을 먼저 실행해서 저장한 값
-POST {{baseUrl}}/api/v1/invitations/{{invitationId}}/accept
+POST {{baseUrl}}/v1/invitations/{{invitationId}}/accept
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "groupId": {{groupId}}
+  "groupId": "{{groupId}}"
 }
 
 ### ===== 일정 공유 =====
@@ -145,12 +145,12 @@ Content-Type: application/json
 # ※ calendarId는 calendar.http "캘린더 생성"으로 저장한 내 캘린더 id다.
 
 ### 공유할 내 일정 만들기 (201) - 조율 기간 안의 일정. 응답 id를 shareEventId로 저장
-POST {{baseUrl}}/api/v1/events
+POST {{baseUrl}}/v1/events
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "calendarId": {{calendarId}},
+  "calendarId": "{{calendarId}}",
   "categoryId": null,
   "title": "개인 일정",
   "description": null,
@@ -165,12 +165,12 @@ Content-Type: application/json
 %}
 
 ### 내 일정 공유 (201) - 여러 개를 한 번에 보낼 수 있고 모두 "시간만" 표시로 시작. 반복 일정은 반복 일정 id 하나만 보낸다
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/shared-events
+POST {{baseUrl}}/v1/rooms/{{roomId}}/shared-events
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "eventIds": [{{shareEventId}}]
+  "eventIds": ["{{shareEventId}}"]
 }
 
 > {%
@@ -178,16 +178,16 @@ Content-Type: application/json
 %}
 
 ### 같은 일정을 다시 공유 (201) - 새로 만들지 않고 기존 공유를 그대로 돌려준다
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/shared-events
+POST {{baseUrl}}/v1/rooms/{{roomId}}/shared-events
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "eventIds": [{{shareEventId}}]
+  "eventIds": ["{{shareEventId}}"]
 }
 
 ### 빈 목록 공유 (400 INVALID_INPUT)
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/shared-events
+POST {{baseUrl}}/v1/rooms/{{roomId}}/shared-events
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -196,15 +196,15 @@ Content-Type: application/json
 }
 
 ### 방의 공유 일정 (200) - 서울 11/24 00:00 ~ 12/1 00:00 주간. 내 공유에만 title·eventId가 온다
-GET {{baseUrl}}/api/v1/rooms/{{roomId}}/shared-events?from=2026-11-23T15:00:00Z&to=2026-11-30T15:00:00Z
+GET {{baseUrl}}/v1/rooms/{{roomId}}/shared-events?from=2026-11-23T15:00:00Z&to=2026-11-30T15:00:00Z
 Authorization: Bearer {{accessToken}}
 
 ### 조회 구간이 93일 초과 (400 INVALID_DATE_RANGE)
-GET {{baseUrl}}/api/v1/rooms/{{roomId}}/shared-events?from=2026-11-01T00:00:00Z&to=2027-03-01T00:00:00Z
+GET {{baseUrl}}/v1/rooms/{{roomId}}/shared-events?from=2026-11-01T00:00:00Z&to=2027-03-01T00:00:00Z
 Authorization: Bearer {{accessToken}}
 
 ### 표시 방식 변경 (200) - TIME_ONLY / CALENDAR_NAME_AND_TIME
-PATCH {{baseUrl}}/api/v1/rooms/{{roomId}}/shared-events/{{sharedEventId}}
+PATCH {{baseUrl}}/v1/rooms/{{roomId}}/shared-events/{{sharedEventId}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -213,25 +213,25 @@ Content-Type: application/json
 }
 
 ### 공유 빼기 (204) - 내 공유만 뺄 수 있다
-DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/shared-events/{{sharedEventId}}
+DELETE {{baseUrl}}/v1/rooms/{{roomId}}/shared-events/{{sharedEventId}}
 Authorization: Bearer {{accessToken}}
 
 ### ===== 겹치지 않는 시간 =====
 # ※ 방에 참여한 계정으로 실행한다. 위 "공유 빼기" 전에 보내면 공유한 일정 시간이 빠지고, 뺀 뒤에는 이 방의 확정 일정이 있는 시간만 제외된다.
 
 ### 겹치지 않는 시간 (200) - { windows: 날짜별 조율 범위, freeTimes: 공유 일정·이 방의 확정 일정을 뺀 구간 }, UTC. 서울 11/24 00:00 ~ 12/1 00:00 주간
-GET {{baseUrl}}/api/v1/rooms/{{roomId}}/free-times?from=2026-11-23T15:00:00Z&to=2026-11-30T15:00:00Z
+GET {{baseUrl}}/v1/rooms/{{roomId}}/free-times?from=2026-11-23T15:00:00Z&to=2026-11-30T15:00:00Z
 Authorization: Bearer {{accessToken}}
 
 ### 조회 구간이 93일 초과 (400 INVALID_DATE_RANGE)
-GET {{baseUrl}}/api/v1/rooms/{{roomId}}/free-times?from=2026-11-01T00:00:00Z&to=2027-03-01T00:00:00Z
+GET {{baseUrl}}/v1/rooms/{{roomId}}/free-times?from=2026-11-01T00:00:00Z&to=2027-03-01T00:00:00Z
 Authorization: Bearer {{accessToken}}
 
 ### ===== 일정 확정 =====
 # ※ 방에 참여한 계정으로 실행한다. 조율 기간 안 어느 하루의 시간 범위 하나 안이어야 한다 (방 timezone 기준). 범위가 22:00~02:00이면 23:30~00:30도 된다
 
 ### 일정 확정 (201, 참여자 누구나) - 응답 id를 roomEventId, version을 roomEventVersion으로 저장
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
+POST {{baseUrl}}/v1/rooms/{{roomId}}/events
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: {{$uuid}}
 Content-Type: application/json
@@ -248,7 +248,7 @@ Content-Type: application/json
 %}
 
 ### 조율 범위 밖 확정 (400 OUT_OF_ROOM_RANGE)
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
+POST {{baseUrl}}/v1/rooms/{{roomId}}/events
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: {{$uuid}}
 Content-Type: application/json
@@ -260,7 +260,7 @@ Content-Type: application/json
 }
 
 ### 같은 키로 다시 확정 (201, 첫 응답 그대로) - 응답 유실 뒤 재시도. 아래 두 요청은 같은 키라 일정은 하나만 생긴다
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
+POST {{baseUrl}}/v1/rooms/{{roomId}}/events
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: example-confirm-retry-1
 Content-Type: application/json
@@ -272,7 +272,7 @@ Content-Type: application/json
 }
 
 ### 같은 키로 다시 확정 (201, 위와 같은 id) - 24시간 안에 다시 실행하면 처음 응답을 계속 받는다
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
+POST {{baseUrl}}/v1/rooms/{{roomId}}/events
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: example-confirm-retry-1
 Content-Type: application/json
@@ -284,7 +284,7 @@ Content-Type: application/json
 }
 
 ### 같은 키로 다른 내용 (422 IDEMPOTENCY_KEY_REUSED)
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
+POST {{baseUrl}}/v1/rooms/{{roomId}}/events
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: example-confirm-retry-1
 Content-Type: application/json
@@ -296,7 +296,7 @@ Content-Type: application/json
 }
 
 ### Idempotency-Key 없이 확정 (400 IDEMPOTENCY_KEY_REQUIRED) - 확정·수정·취소·방 만들기는 키가 필수
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/events
+POST {{baseUrl}}/v1/rooms/{{roomId}}/events
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -307,11 +307,11 @@ Content-Type: application/json
 }
 
 ### 확정 일정 조회 (200) - 서울 11/24 00:00 ~ 12/1 00:00 주간. 공유 일정·빈 시간 조회와 같은 from·to(최대 93일)
-GET {{baseUrl}}/api/v1/rooms/{{roomId}}/events?from=2026-11-23T15:00:00Z&to=2026-11-30T15:00:00Z
+GET {{baseUrl}}/v1/rooms/{{roomId}}/events?from=2026-11-23T15:00:00Z&to=2026-11-30T15:00:00Z
 Authorization: Bearer {{accessToken}}
 
 ### 확정 일정 수정 (200) - version은 받은 값 그대로. 응답 version을 다시 저장
-PATCH {{baseUrl}}/api/v1/rooms/{{roomId}}/events/{{roomEventId}}
+PATCH {{baseUrl}}/v1/rooms/{{roomId}}/events/{{roomEventId}}
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: {{$uuid}}
 Content-Type: application/json
@@ -328,7 +328,7 @@ Content-Type: application/json
 %}
 
 ### 옛 version으로 수정 (409 EVENT_VERSION_CONFLICT) - 위 수정 뒤 처음 version(0)으로 보낸다
-PATCH {{baseUrl}}/api/v1/rooms/{{roomId}}/events/{{roomEventId}}
+PATCH {{baseUrl}}/v1/rooms/{{roomId}}/events/{{roomEventId}}
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: {{$uuid}}
 Content-Type: application/json
@@ -341,7 +341,7 @@ Content-Type: application/json
 }
 
 ### 확정 일정 취소 (204)
-DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/events/{{roomEventId}}
+DELETE {{baseUrl}}/v1/rooms/{{roomId}}/events/{{roomEventId}}
 Authorization: Bearer {{accessToken}}
 Idempotency-Key: {{$uuid}}
 
@@ -350,7 +350,7 @@ Idempotency-Key: {{$uuid}}
 # ※ 방 주소로는 채팅(type CHAT_MESSAGE, message에 내용)과 방 신호(SHARED_EVENTS_CHANGED·ROOM_EVENTS_CHANGED·MEMBERS_CHANGED·ROOM_DELETED)가 온다
 
 ### 채팅 보내기 (201) - 1~1000자. 방 주소를 구독한 참여자 모두에게 CHAT_MESSAGE로도 간다. 응답 id를 roomMessageId로 저장
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+POST {{baseUrl}}/v1/rooms/{{roomId}}/messages
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -364,7 +364,7 @@ Content-Type: application/json
 %}
 
 ### 같은 clientMessageId로 다시 보내기 (201, 첫 메시지 그대로) - 실패 뒤 재전송. 두 번 실행해도 메시지는 하나, 방 신호도 한 번
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+POST {{baseUrl}}/v1/rooms/{{roomId}}/messages
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -374,7 +374,7 @@ Content-Type: application/json
 }
 
 ### 빈칸만 보내기 (400 INVALID_INPUT)
-POST {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+POST {{baseUrl}}/v1/rooms/{{roomId}}/messages
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -384,36 +384,36 @@ Content-Type: application/json
 }
 
 ### 채팅 이력 (200) - 최신순 50개
-GET {{baseUrl}}/api/v1/rooms/{{roomId}}/messages
+GET {{baseUrl}}/v1/rooms/{{roomId}}/messages
 Authorization: Bearer {{accessToken}}
 
 ### 그보다 이전 이력 (200) - before에 받은 목록의 가장 오래된 메시지 id
-GET {{baseUrl}}/api/v1/rooms/{{roomId}}/messages?before={{roomMessageId}}
+GET {{baseUrl}}/v1/rooms/{{roomId}}/messages?before={{roomMessageId}}
 Authorization: Bearer {{accessToken}}
 
 ### ===== 나가기·삭제 =====
 # ※ 맨 마지막에 실행한다. 삭제한 방은 위 모든 요청이 404 ROOM_NOT_FOUND가 된다.
 
 ### 방장이 나가기 (409 ROOM_OWNER_CANNOT_LEAVE) - 방장 계정으로 보낸다. 방장은 나가지 않고 방을 삭제한다
-DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/members/me
+DELETE {{baseUrl}}/v1/rooms/{{roomId}}/members/me
 Authorization: Bearer {{accessToken}}
 
 ### ※ 아래 나가기는 참여자 계정(초대 링크·회원 초대로 들어온 계정)으로 로그인한 뒤 보낸다.
 
 ### 조율방 나가기 (204, 방장 제외) - 내 공유 일정이 방에서 빠지고 확정 일정이 내 달력에서 사라진다. 다시 들어오려면 새 초대가 필요하다
-DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}/members/me
+DELETE {{baseUrl}}/v1/rooms/{{roomId}}/members/me
 Authorization: Bearer {{accessToken}}
 
 ### 나간 뒤 방 상세 (404 ROOM_NOT_FOUND)
-GET {{baseUrl}}/api/v1/rooms/{{roomId}}
+GET {{baseUrl}}/v1/rooms/{{roomId}}
 Authorization: Bearer {{accessToken}}
 
 ### ※ 아래 삭제는 방장 계정으로 다시 로그인한 뒤 보낸다.
 
 ### 조율방 삭제 (204, 방장) - 모든 참여자의 목록·달력에서 사라진다. 되돌릴 수 없다
-DELETE {{baseUrl}}/api/v1/rooms/{{roomId}}
+DELETE {{baseUrl}}/v1/rooms/{{roomId}}
 Authorization: Bearer {{accessToken}}
 
 ### 삭제한 방 상세 (404 ROOM_NOT_FOUND)
-GET {{baseUrl}}/api/v1/rooms/{{roomId}}
+GET {{baseUrl}}/v1/rooms/{{roomId}}
 Authorization: Bearer {{accessToken}}

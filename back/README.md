@@ -62,6 +62,38 @@ docker exec -it local-live-calendar mysql -uroot -proot -e "SHOW DATABASES;"
 
 만든 값은 저장소에 커밋하지 않습니다. 각자 컴퓨터에서 한 번만 만들어 두면 됩니다.
 
+### 공개 ID 알파벳 (Sqids)
+
+API는 숫자 PK 대신 Sqids로 바꾼 코드(예: `VX0PKD`)를 주고받습니다. 종류마다 다른 알파벳을 쓰므로 환경변수 14개가 필요합니다.
+
+- **로컬(`local` 프로필)·테스트는 설정할 것이 없습니다.** `application-local.yaml`, `application-test.yaml`에 값이 들어 있습니다.
+- **운영 서버는 14개 모두 넣어야 앱이 시작됩니다.** 기본값이 없습니다(`JWT_SECRET`과 같은 방식).
+
+| 환경변수 | 대상 |
+|---|---|
+| `ROOM_ID_ALPHABET` | 조율방 |
+| `USER_ID_ALPHABET` | 회원 태그 |
+| `SHARE_ID_ALPHABET` | 공유 페이지 |
+| `CALENDAR_ID_ALPHABET` | 캘린더 |
+| `EVENT_ID_ALPHABET` | 일정 |
+| `GROUP_ID_ALPHABET` | 캘린더 그룹 |
+| `CATEGORY_ID_ALPHABET` | 카테고리 |
+| `CALENDAR_INVITATION_ID_ALPHABET` | 캘린더 멤버 초대 |
+| `ROOM_INVITATION_ID_ALPHABET` | 조율방 초대 |
+| `NOTIFICATION_ID_ALPHABET` | 알림 |
+| `SHARED_EVENT_ID_ALPHABET` | 조율방에 공유한 일정 |
+| `SUBSCRIPTION_ID_ALPHABET` | 구독 |
+| `ROOM_MESSAGE_ID_ALPHABET` | 채팅 메시지 |
+| `EXPLORE_CATEGORY_ID_ALPHABET` | 탐색 홈 카테고리 |
+
+값은 Crockford Base32 글자 32개(`0-9`, `I·L·O·U`를 뺀 `A-Z`)를 한 번씩 섞은 문자열이고, 14개가 서로 달라야 합니다. 아래 명령을 변수마다 한 번씩 실행해 만듭니다.
+
+```bash
+python3 -c "import random; s=list('0123456789ABCDEFGHJKMNPQRSTVWXYZ'); random.SystemRandom().shuffle(s); print(''.join(s))"
+```
+
+운영 값은 한 번 정하면 바꾸지 않습니다. 바꾸면 이미 공유된 방·공유 페이지 주소와 회원 태그가 모두 깨집니다.
+
 ## DB 마이그레이션 (Flyway)
 
 테이블은 Hibernate가 아니라 `src/main/resources/db/migration`의 SQL 파일이 만듭니다. 앱이 뜰 때 Flyway가 아직 실행하지 않은 파일을 번호 순서대로 실행하고, Hibernate(`ddl-auto: validate`)는 엔티티와 테이블이 같은지만 확인합니다. 다르면 앱이 시작되지 않습니다.
@@ -114,11 +146,11 @@ IntelliJ에서 `LiveCalendarApplication`을 실행합니다. `local` 프로필�
 ### API 호출해 보기 (Swagger UI)
 
 1. [`/swagger-ui.html`](http://localhost:8080/swagger-ui.html)을 엽니다.
-2. `POST /api/v1/auth/login`을 실행하고 응답의 `accessToken` 값을 복사합니다.
+2. `POST /v1/auth/login`을 실행하고 응답의 `accessToken` 값을 복사합니다.
 3. 오른쪽 위 **Authorize**에 값을 붙여 넣습니다. `Bearer `는 Swagger가 붙이므로 토큰 값만 넣습니다.
-4. 자물쇠가 표시된 API를 실행합니다. 인증 API(`/api/v1/auth/*`)는 토큰 없이 호출됩니다.
+4. 자물쇠가 표시된 API를 실행합니다. 인증 API(`/v1/auth/*`)는 토큰 없이 호출됩니다.
 
-Access Token은 30분 뒤 만료됩니다. 그때는 `POST /api/v1/auth/refresh`로 새 토큰을 받아 다시 Authorize에 넣습니다(Refresh Token 쿠키는 브라우저가 자동으로 보냅니다).
+Access Token은 30분 뒤 만료됩니다. 그때는 `POST /v1/auth/refresh`로 새 토큰을 받아 다시 Authorize에 넣습니다(Refresh Token 쿠키는 브라우저가 자동으로 보냅니다).
 
 ### WebSocket 연결해 보기 (브라우저 콘솔)
 
@@ -132,10 +164,10 @@ Access Token은 30분 뒤 만료됩니다. 그때는 `POST /api/v1/auth/refresh`
 | 기타 | 하트비트 10초, 메시지 최대 8KB. 허용 Origin은 HTTP CORS와 같은 `app.cors.allowed-origins`입니다 |
 
 1. 앱을 실행하고 [`/actuator/health`](http://localhost:8080/actuator/health)를 엽니다. 같은 출처(`localhost:8080`)는 Origin 목록과 상관없이 연결됩니다.
-2. 개발자 도구 Console에서 아래를 실행합니다. 이메일·비밀번호·캘린더 ID는 내 값으로 바꿉니다(캘린더 ID는 `GET /api/v1/groups`에서 확인). 처음 붙여 넣을 때 크롬이 `allow pasting` 입력을 요구할 수 있습니다.
+2. 개발자 도구 Console에서 아래를 실행합니다. 이메일·비밀번호·캘린더 ID는 내 값으로 바꿉니다(캘린더 ID는 `GET /v1/groups`에서 확인). 처음 붙여 넣을 때 크롬이 `allow pasting` 입력을 요구할 수 있습니다.
 
 ```js
-const res = await fetch("/api/v1/auth/login", {
+const res = await fetch("/v1/auth/login", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ email: "내 이메일", password: "내 비밀번호" }),

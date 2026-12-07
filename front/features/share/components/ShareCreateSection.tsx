@@ -16,7 +16,7 @@ import { shareQueryKeys } from "../hooks";
 import { readShareTags, shareTagLengthError } from "../tags";
 import { ShareTagField } from "./ShareTagField";
 
-type Props = { calendarId: number; ownedCalendars: CalendarSummary[]; onCreated?: () => void; compact?: boolean };
+type Props = { calendarId: string; ownedCalendars: CalendarSummary[]; onCreated?: () => void; compact?: boolean };
 
 type FormErrors = { title?: string; calendarIds?: string; image?: string; tags?: string };
 
@@ -41,7 +41,7 @@ export function ShareCreateSection({ calendarId, ownedCalendars, onCreated, comp
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const title = String(form.get("title") ?? "").trim();
-    const calendarIds = form.getAll("calendarIds").map(Number);
+    const calendarIds = form.getAll("calendarIds").map(String);
     const tags = readShareTags(form);
     const selectedImage = form.get("image");
     const image = selectedImage instanceof File && selectedImage.size > 0 ? selectedImage : undefined;

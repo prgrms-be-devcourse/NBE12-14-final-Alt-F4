@@ -1,5 +1,7 @@
 package com.team4.live_calendar.global.websocket
 
+import com.team4.live_calendar.global.publicid.code
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import org.junit.jupiter.api.Test
 import kotlin.test.assertFalse
@@ -15,7 +17,7 @@ class StompSubscribeTest : StompTestSupport() {
         CalendarRole.entries.forEach { role ->
             val user = newUser()
             join(user, calendar, role)
-            val destination = "/topic/calendars/${calendar.id}"
+            val destination = "/topic/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}"
 
             // when
             val received = connect(tokenOf(user)).subscribeTo(destination)
@@ -31,13 +33,13 @@ class StompSubscribeTest : StompTestSupport() {
         val me = newUser()
         val mine = newCalendar().also { join(me, it, CalendarRole.OWNER) }
         val others = newCalendar().also { join(newUser(), it, CalendarRole.OWNER) }
-        val mineDestination = "/topic/calendars/${mine.id}"
+        val mineDestination = "/topic/calendars/${code(PublicIdKind.CALENDAR, mine.id)}"
         val session = connect(tokenOf(me))
 
         // 구독 주소 to 거절되지 않았다면 신호를 받았을 주소
         val rejected = listOf(
-            "/topic/calendars/${others.id}" to "/topic/calendars/${others.id}",
-            "/topic/calendars/${Long.MAX_VALUE}" to "/topic/calendars/${Long.MAX_VALUE}",
+            "/topic/calendars/${code(PublicIdKind.CALENDAR, others.id)}" to "/topic/calendars/${code(PublicIdKind.CALENDAR, others.id)}",
+            "/topic/calendars/${code(PublicIdKind.CALENDAR, Long.MAX_VALUE)}" to "/topic/calendars/${code(PublicIdKind.CALENDAR, Long.MAX_VALUE)}",
             "/topic/unknown" to "/topic/unknown",
             "/topic/calendars/*" to mineDestination,
             "/topic/**" to mineDestination,
@@ -59,7 +61,7 @@ class StompSubscribeTest : StompTestSupport() {
         // given
         val me = newUser()
         val calendar = newCalendar().also { join(me, it, CalendarRole.OWNER) }
-        val destination = "/topic/calendars/${calendar.id}"
+        val destination = "/topic/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}"
         val session = connect(tokenOf(me))
         val received = session.subscribeTo(destination)
         assertReceives(destination, received)

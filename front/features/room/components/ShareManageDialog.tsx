@@ -33,10 +33,10 @@ export function ShareManageDialog({ room, onClose }: { room: RoomDetail; onClose
   const change = useChangeSharedEventModes(room.id);
   const [notice, setNotice] = useState("");
   const unshare = useUnshareEvents(room.id);
-  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
   const mine = useMemo(() => {
-    const unique = new Map<number, { item: SharedEvent; repeat: boolean }>();
+    const unique = new Map<string, { item: SharedEvent; repeat: boolean }>();
     for (const item of [...(shares.data ?? [])].sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))) {
       if (!item.isMine) continue;
       const found = unique.get(item.id);
@@ -51,7 +51,7 @@ export function ShareManageDialog({ room, onClose }: { room: RoomDetail; onClose
   const busy = change.isPending || unshare.isPending;
   const actionError = change.error ?? unshare.error;
 
-  function toggle(ids: number[], on: boolean) {
+  function toggle(ids: string[], on: boolean) {
     setNotice("");
     change.reset();
     unshare.reset();

@@ -11,7 +11,6 @@ import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.config.AdminProperties
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
-import com.team4.live_calendar.global.publicid.PublicIds
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -22,7 +21,6 @@ class ExploreHomeService(
     private val shareInfoRepository: ShareInfoRepository,
     private val userRepository: UserRepository,
     private val adminProperties: AdminProperties,
-    private val publicIds: PublicIds,
 ) {
     fun get(): ExploreHomeResponse =
         toResponse(categoryRepository.findAllByOrderByDisplayOrderAscIdAsc())
@@ -64,11 +62,7 @@ class ExploreHomeService(
         if (name.isEmpty() || name.length > 50 || request.shareIds.size != request.shareIds.distinct().size) {
             throw BusinessException(ErrorCode.INVALID_INPUT)
         }
-        val ids = request.shareIds.map { code ->
-            publicIds.share.decode(code) ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
-        }
-        if (ids.size != ids.distinct().size) throw BusinessException(ErrorCode.INVALID_INPUT)
-        return DecodedCategory(request.id, request.displayOrder, name, ids)
+        return DecodedCategory(request.id, request.displayOrder, name, request.shareIds)
     }
 
     private fun toResponse(categories: List<ExploreHomeCategory>) = ExploreHomeResponse(
@@ -77,7 +71,7 @@ class ExploreHomeService(
                 id = requireNotNull(category.id),
                 displayOrder = category.displayOrder,
                 categoryName = category.categoryName,
-                shareIds = category.shareIds.map(publicIds.share::encode),
+                shareIds = category.shareIds,
             )
         },
     )

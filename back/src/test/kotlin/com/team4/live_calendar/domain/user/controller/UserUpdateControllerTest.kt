@@ -1,6 +1,7 @@
 package com.team4.live_calendar.domain.user.controller
 
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.BeforeEach
@@ -36,7 +37,7 @@ class UserUpdateControllerTest(
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
     private fun changeNickname(nickname: String, login: Boolean = true) =
-        mockMvc.patch("/api/v1/users/me") {
+        mockMvc.patch("/v1/users/me") {
             if (login) with(loginAs(user))
             contentType = MediaType.APPLICATION_JSON
             content = """{"nickname":"$nickname"}"""
@@ -45,7 +46,7 @@ class UserUpdateControllerTest(
     @Test
     fun `닉네임을 바꾸면 200과 바뀐 내 정보를 주고 태그는 그대로다`() {
         // given
-        val tag = publicIds.user.encode(requireNotNull(user.id))
+        val tag = publicIds.encode(PublicIdKind.USER, requireNotNull(user.id))
 
         // when
         val result = changeNickname("새닉네임1")
@@ -57,7 +58,7 @@ class UserUpdateControllerTest(
             jsonPath("$.tag") { value(tag) }
             jsonPath("$.email") { value("member@mail.com") }
         }
-        mockMvc.get("/api/v1/users/me") { with(loginAs(user)) }
+        mockMvc.get("/v1/users/me") { with(loginAs(user)) }
             .andExpect { jsonPath("$.nickname") { value("새닉네임1") } }
     }
 
@@ -89,7 +90,7 @@ class UserUpdateControllerTest(
                 jsonPath("$.errors[0].field") { value("nickname") }
             }
         }
-        mockMvc.get("/api/v1/users/me") { with(loginAs(user)) }
+        mockMvc.get("/v1/users/me") { with(loginAs(user)) }
             .andExpect { jsonPath("$.nickname") { value("회원") } }
     }
 

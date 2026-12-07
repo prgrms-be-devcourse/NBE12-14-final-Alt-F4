@@ -24,7 +24,7 @@ export function req(method, path, { token, body, kind, name, idem, expected, que
   const params = { headers, tags: { name: name || `${method} ${path}`, kind: kind || 'read', ...tags } };
   if (expected) params.responseCallback = expected;
   if (cookies) params.cookies = cookies;
-  const url = `${ENV.baseUrl}/api/v1${path}${query ? `?${qs(query)}` : ''}`;
+  const url = `${ENV.baseUrl}/v1${path}${query ? `?${qs(query)}` : ''}`;
   return [method, url, body === undefined ? null : JSON.stringify(body), params];
 }
 

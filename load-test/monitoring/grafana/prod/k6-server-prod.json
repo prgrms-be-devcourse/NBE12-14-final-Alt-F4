@@ -172,7 +172,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"$job\", uri!~\"/api/v1/notifications/stream|/error|/ws|/actuator/.*\"}[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"$job\", uri!~\"(/api)?/v1/notifications/stream|/error|/ws|/actuator/.*\"}[1m])))",
           "legendFormat": "p95",
           "range": true
         },
@@ -182,7 +182,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"$job\", uri!~\"/api/v1/notifications/stream|/error|/ws|/actuator/.*\"}[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"$job\", uri!~\"(/api)?/v1/notifications/stream|/error|/ws|/actuator/.*\"}[1m])))",
           "legendFormat": "p95 {{uri}}",
           "range": true
         },
@@ -194,7 +194,7 @@
           },
           "range": true,
           "legendFormat": "평균",
-          "expr": "sum(rate(http_server_requests_seconds_sum{job=\"$job\", uri!~\"/api/v1/notifications/stream|/error|/ws|/actuator/.*\"}[1m])) / sum(rate(http_server_requests_seconds_count{job=\"$job\", uri!~\"/api/v1/notifications/stream|/error|/ws|/actuator/.*\"}[1m]))"
+          "expr": "sum(rate(http_server_requests_seconds_sum{job=\"$job\", uri!~\"(/api)?/v1/notifications/stream|/error|/ws|/actuator/.*\"}[1m])) / sum(rate(http_server_requests_seconds_count{job=\"$job\", uri!~\"(/api)?/v1/notifications/stream|/error|/ws|/actuator/.*\"}[1m]))"
         },
         {
           "refId": "D",
@@ -204,7 +204,7 @@
           },
           "range": true,
           "legendFormat": "최대",
-          "expr": "max(http_server_requests_seconds_max{job=\"$job\", uri!~\"/api/v1/notifications/stream|/error|/ws|/actuator/.*\"})"
+          "expr": "max(http_server_requests_seconds_max{job=\"$job\", uri!~\"(/api)?/v1/notifications/stream|/error|/ws|/actuator/.*\"})"
         }
       ],
       "description": "p95는 백엔드에서 http.server.requests 히스토그램을 켜야 나온다 (운영 기본값은 꺼짐 → 비어 있으면 평균·최대만 본다). 평균·최대는 히스토그램 없이 나온다. SSE 스트림과 /error(SSE 비동기 종료)는 연결 유지 시간이라 빼고, /ws(웹소켓 업그레이드)·/actuator(지표 수집)는 사용자 요청이 아니라 뺀다. 서버 지표에는 실행 ID가 없다. 시간 범위를 실행 시간대로 맞춰 본다",

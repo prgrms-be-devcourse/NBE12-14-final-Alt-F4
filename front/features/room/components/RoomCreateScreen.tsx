@@ -60,7 +60,7 @@ export function RoomCreateScreen() {
     ensureGroup.reset();
     // 칸 검사를 먼저 통과해야 그룹을 만든다 (방 이름이 비었는데 그룹만 생기지 않게)
     if (errors.name || errors.endDate || errors.groupName) return;
-    let groupId: number;
+    let groupId: string;
     try {
       groupId = await ensureGroup.ensure(choice, setGroupChoice);
     } catch {

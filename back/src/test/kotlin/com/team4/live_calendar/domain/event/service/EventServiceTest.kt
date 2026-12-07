@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.event.service
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -132,7 +134,6 @@ class EventServiceTest(
         assertEquals("팀 회의", response.title)
         assertEquals(calendar.id, response.calendarId)
         assertEquals(category.id, response.categoryId)
-        assertEquals(owner.id, response.userId)
         assertEquals(Instant.parse("2026-11-18T05:00:00Z"), response.startAt)
         assertEquals(Instant.parse("2026-11-18T06:00:00Z"), response.endAt)
         assertEquals("Asia/Seoul", response.timezone)
@@ -165,11 +166,11 @@ class EventServiceTest(
     fun `JSON으로 받은 종일 일정 날짜는 밀리지 않고 시간 일정은 UTC로 바뀐다`() {
         // given: 실제 요청처럼 JSON을 앱의 JsonMapper로 읽는다
         val allDayJson = """
-            {"calendarId": ${calendar.id}, "title": "워크숍", "isAllDay": true,
+            {"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "title": "워크숍", "isAllDay": true,
              "startDate": "2026-11-18", "endDate": "2026-11-18"}
         """
         val timedJson = """
-            {"calendarId": ${calendar.id}, "title": "팀 회의",
+            {"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "title": "팀 회의",
              "startAt": "2026-11-18T00:00:00+09:00", "endAt": "2026-11-18T01:00:00+09:00"}
         """
 

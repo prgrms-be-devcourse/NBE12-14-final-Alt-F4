@@ -33,20 +33,20 @@ class AuthControllerLoginTest(
 
     @BeforeEach
     fun setUp() {
-        mockMvc.post("/api/v1/auth/signup") {
+        mockMvc.post("/v1/auth/signup") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"email":"test@mail.com","password":"password1!","nickname":"test"}"""
         }
     }
 
     private fun login(email: String, password: String) =
-        mockMvc.post("/api/v1/auth/login") {
+        mockMvc.post("/v1/auth/login") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"email":"$email","password":"$password"}"""
         }
 
     private fun getMe(token: String) =
-        mockMvc.get("/api/v1/users/me") {
+        mockMvc.get("/v1/users/me") {
             header(HttpHeaders.AUTHORIZATION, "Bearer $token")
         }
 
@@ -119,7 +119,7 @@ class AuthControllerLoginTest(
     @Test
     fun `토큰 없이 내 정보를 조회하면 401`() {
         // when
-        val result = mockMvc.get("/api/v1/users/me")
+        val result = mockMvc.get("/v1/users/me")
 
         // then
         result.andExpect { status { isUnauthorized() } }

@@ -3,11 +3,13 @@ package com.team4.live_calendar.domain.notification.controller
 import com.team4.live_calendar.domain.notification.dto.NotificationResponse
 import com.team4.live_calendar.domain.notification.dto.UnreadNotificationCountResponse
 import com.team4.live_calendar.domain.notification.service.NotificationService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
-import org.springframework.data.web.PageableDefault
 import org.springframework.data.domain.Sort
+import org.springframework.data.web.PageableDefault
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
@@ -18,7 +20,7 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
-@RequestMapping("/api/v1/notifications")
+@RequestMapping("/v1/notifications")
 class NotificationController(
     private val notificationService: NotificationService,
 ) {
@@ -37,7 +39,7 @@ class NotificationController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun markRead(
         @CurrentUserId userId: Long,
-        @PathVariable notificationId: Long,
+        @PathVariable @PublicId(PublicIdKind.NOTIFICATION) notificationId: Long,
     ) = notificationService.markRead(userId, notificationId)
 
     @PatchMapping

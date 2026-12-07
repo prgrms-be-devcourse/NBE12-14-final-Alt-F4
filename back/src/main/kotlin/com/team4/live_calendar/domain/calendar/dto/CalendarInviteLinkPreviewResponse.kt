@@ -2,10 +2,12 @@ package com.team4.live_calendar.domain.calendar.dto
 
 import com.team4.live_calendar.domain.calendar.entity.CalendarInvitation
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import java.time.Instant
 
 data class CalendarInviteLinkPreviewResponse(
-    val calendarId: Long,
+    @PublicId(PublicIdKind.CALENDAR) val calendarId: Long,
     val calendarName: String,
     val role: CalendarRole,
     val expiresAt: Instant,

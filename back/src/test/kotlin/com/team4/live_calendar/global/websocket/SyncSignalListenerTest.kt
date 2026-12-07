@@ -1,5 +1,8 @@
 package com.team4.live_calendar.global.websocket
 
+import com.team4.live_calendar.global.publicid.pk
+import com.team4.live_calendar.global.publicid.code
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -54,8 +57,8 @@ class SyncSignalListenerTest(
         assertEquals(1, messages.size)
         val body = bodyOf(messages.single())
         assertEquals("EVENTS_CHANGED", body["type"])
-        assertEquals(CALENDAR_ID, (body["calendarId"] as Number).toLong())
-        assertEquals(12L, (body["eventId"] as Number).toLong())
+        assertEquals(CALENDAR_ID, pk(PublicIdKind.CALENDAR, body["calendarId"] as String))
+        assertEquals(12L, pk(PublicIdKind.EVENT, body["eventId"] as String))
     }
 
     @Test
@@ -104,6 +107,6 @@ class SyncSignalListenerTest(
         // 다른 테스트 데이터와 겹치지 않을 큰 값 (DB를 쓰지 않는다)
         private const val CALENDAR_ID = 9_000_001L
         private const val USER_ID = 9_000_002L
-        private const val CALENDAR_DESTINATION = "/topic/calendars/$CALENDAR_ID"
+        private val CALENDAR_DESTINATION = "/topic/calendars/${code(PublicIdKind.CALENDAR, CALENDAR_ID)}"
     }
 }

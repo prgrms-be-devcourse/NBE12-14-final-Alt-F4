@@ -30,7 +30,7 @@ export function TrashScreen() {
   const searchParams = useSearchParams();
   const groups = useGroups();
   const calendars = (groups.data ?? []).flatMap((group) => group.calendars).filter((calendar) => canEditEvents(calendar.role));
-  const requestedId = Number(searchParams.get("calendarId"));
+  const requestedId = searchParams.get("calendarId");
   // 주소의 캘린더가 없거나 편집 권한이 없으면 첫 캘린더
   const selected = calendars.find((calendar) => calendar.id === requestedId) ?? calendars[0];
 
@@ -89,7 +89,7 @@ export function TrashScreen() {
   );
 }
 
-function TrashList({ calendarId }: { calendarId: number }) {
+function TrashList({ calendarId }: { calendarId: string }) {
   const trash = useTrash(calendarId);
   const titleId = useId();
   const now = useNow();

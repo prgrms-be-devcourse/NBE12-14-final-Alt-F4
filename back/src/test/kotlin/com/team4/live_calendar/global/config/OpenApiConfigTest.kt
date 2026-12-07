@@ -1,5 +1,6 @@
 package com.team4.live_calendar.global.config
 
+import org.hamcrest.Matchers.contains
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -34,8 +35,21 @@ class OpenApiConfigTest(
 
         // then
         result.andExpect {
-            jsonPath("$.paths['/api/v1/auth/login'].post.security") { isEmpty() }
-            jsonPath("$.paths['/api/v1/auth/refresh'].post.security") { isEmpty() }
+            jsonPath("$.paths['/v1/auth/login'].post.security") { isEmpty() }
+            jsonPath("$.paths['/v1/auth/refresh'].post.security") { isEmpty() }
+        }
+    }
+    @Test
+    fun `공개 ID가 붙은 경로 쿼리와 JSON 필드는 문자열로 문서화된다`() {
+        mockMvc.get("/v3/api-docs").andExpect {
+            status { isOk() }
+            jsonPath("$.paths['/v1/events/{id}'].get.parameters[?(@.name == 'id')].schema.type") { value(contains("string")) }
+            jsonPath("$.paths['/v1/events'].get.parameters[?(@.name == 'calendarIds')].schema.items.type") { value(contains("string")) }
+            jsonPath("$.components.schemas.EventCreateRequest.properties.calendarId.type") { value("string") }
+            jsonPath("$.components.schemas.EventResponse.properties.id.type") { value("string") }
+            jsonPath("$.components.schemas.SubscribeBatchRequest.properties.calendarIds.items.type") { value("string") }
+            jsonPath("$.components.schemas.SubscribeBatchResponse.properties.subscriptionIds.items.type") { value("string") }
+            jsonPath("$.components.schemas.EventResponse.properties.version.type") { value("integer") }
         }
     }
 }

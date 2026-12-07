@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.event.controller
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -63,12 +65,12 @@ class EventIdempotencyTest(
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
     private fun createJson(title: String = "팀 회의") = """
-        {"calendarId": ${calendar.id}, "title": "$title",
+        {"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "title": "$title",
          "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T15:00:00+09:00"}
     """
 
     private fun postEvent(key: String?, json: String = createJson()): ResultActionsDsl =
-        mockMvc.post("/api/v1/events") {
+        mockMvc.post("/v1/events") {
             with(loginAs(owner))
             if (key != null) header(IdempotencyService.HEADER, key)
             contentType = MediaType.APPLICATION_JSON
@@ -76,7 +78,7 @@ class EventIdempotencyTest(
         }
 
     private fun patchEvent(id: Long, key: String, json: String, scope: String? = null, occurrenceStart: String? = null): ResultActionsDsl =
-        mockMvc.patch("/api/v1/events/$id") {
+        mockMvc.patch("/v1/events/${code(PublicIdKind.EVENT, id)}") {
             with(loginAs(owner))
             header(IdempotencyService.HEADER, key)
             if (scope != null) param("scope", scope)
@@ -139,6 +141,32 @@ class EventIdempotencyTest(
         assertEquals(1, historyCount())
         assertEquals(1, outboxCount())
         assertEquals(1, signalCount())
+    }
+
+    @Test
+    fun `작성자 ID가 담긴 이전 응답을 재전송해도 작성자 ID는 반환하지 않는다`() {
+        // given
+        val key = "legacy-create-key"
+        val first = postEvent(key).andExpect { status { isCreated() } }.body()
+        em.flush()
+        assertEquals(
+            1,
+            jdbcTemplate.update(
+                "update idempotency_keys set response_body = json_set(response_body, '$.userId', ?) where user_id = ? and idem_key = ?",
+                owner.id, owner.id, key,
+            ),
+        )
+        em.clear()
+
+        // when
+        val replay = postEvent(key).andExpect {
+            status { isCreated() }
+            jsonPath("$.userId") { doesNotHaveJsonPath() }
+        }.body()
+
+        // then
+        assertEquals(first, replay)
+        assertEquals(1, eventCount())
     }
 
     @Test

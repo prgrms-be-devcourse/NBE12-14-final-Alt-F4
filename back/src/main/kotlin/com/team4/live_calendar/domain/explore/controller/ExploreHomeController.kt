@@ -16,10 +16,10 @@ class ExploreHomeController(
     private val exploreHomeService: ExploreHomeService,
 ) {
     @SecurityRequirements
-    @GetMapping("/api/v1/explore-home", "/api/v1/admin/explore-home")
+    @GetMapping("/v1/explore-home", "/v1/admin/explore-home")
     fun get(): ExploreHomeResponse = exploreHomeService.get()
 
-    @PutMapping("/api/v1/admin/explore-home")
+    @PutMapping("/v1/admin/explore-home")
     fun update(
         @CurrentUserId userId: Long,
         @Valid @RequestBody request: ExploreHomeUpdateRequest,

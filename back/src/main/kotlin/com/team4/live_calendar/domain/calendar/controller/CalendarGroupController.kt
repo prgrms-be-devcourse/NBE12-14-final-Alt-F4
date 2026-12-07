@@ -5,6 +5,8 @@ import com.team4.live_calendar.domain.calendar.dto.CalendarGroupResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarGroupWithCalendarsResponse
 import com.team4.live_calendar.domain.calendar.service.CalendarGroupService
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -21,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController
 
 // 노션 API 명세서의 그룹 수정은 PATCH /groups 이지만, 어떤 그룹인지 알아야 해서 /groups/{id} 로 받는다
 @RestController
-@RequestMapping("/api/v1/groups")
+@RequestMapping("/v1/groups")
 class CalendarGroupController(
     private val calendarGroupService: CalendarGroupService,
     private val idempotencyService: IdempotencyService,
@@ -48,7 +50,7 @@ class CalendarGroupController(
     @PatchMapping("/{id}")
     fun rename(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.GROUP) id: Long,
         @Valid @RequestBody request: CalendarGroupRequest,
     ): CalendarGroupResponse = calendarGroupService.rename(userId, id, request)
 
@@ -57,6 +59,6 @@ class CalendarGroupController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.GROUP) id: Long,
     ) = calendarGroupService.delete(userId, id)
 }

@@ -47,7 +47,7 @@ export function ShareSubscribeSection({ share }: { share: ShareDetail }) {
 function SubscribeForm({ share }: { share: ShareDetail }) {
   const groups = useGroups();
   const subscribe = useSubscribeFromShare();
-  const [unchecked, setUnchecked] = useState<ReadonlySet<number>>(new Set()); // 나머지는 모두 켠 채 시작한다
+  const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(new Set()); // 나머지는 모두 켠 채 시작한다
   const [nameError, setNameError] = useState<string | undefined>();
 
   const mine = useMemo(() => new Set((groups.data ?? []).flatMap((group) => group.calendars.map((calendar) => calendar.id))), [groups.data]);
@@ -64,7 +64,7 @@ function SubscribeForm({ share }: { share: ShareDetail }) {
   const selectable = share.calendars.filter((calendar) => !mine.has(calendar.calendarId));
   const picked = selectable.filter((calendar) => !unchecked.has(calendar.calendarId)).map((calendar) => calendar.calendarId);
 
-  function toggle(calendarId: number, on: boolean) {
+  function toggle(calendarId: string, on: boolean) {
     setUnchecked((previous) => {
       const next = new Set(previous);
       if (on) next.delete(calendarId);

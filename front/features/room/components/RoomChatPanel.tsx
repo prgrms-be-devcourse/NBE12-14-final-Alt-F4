@@ -20,7 +20,7 @@ export function RoomChatPanel({ roomId, text, setText }: { roomId: string; text:
 
   // 서버는 최신순으로 준다. 오래된 것이 위, 최신이 아래가 되게 뒤집는다
   const items = useMemo(() => (messages.data?.pages.flat() ?? []).slice().reverse(), [messages.data]);
-  const anchor = useRef<{ height: number; first: number } | null>(null);
+  const anchor = useRef<{ height: number; first: string } | null>(null);
   const oldestId = items[0]?.id;
   function loadOlder() {
     const list = listRef.current;
