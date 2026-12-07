@@ -4,33 +4,33 @@ import type { LoginRequest, Me, SignupRequest, TokenResponse } from "./types";
 
 // 로그인: Access 토큰은 메모리에, Refresh 토큰은 서버가 HttpOnly 쿠키로 준다
 export async function login(request: LoginRequest): Promise<void> {
-  const token = await api<TokenResponse>("/api/v1/auth/login", { method: "POST", body: request });
+  const token = await api<TokenResponse>("/v1/auth/login", { method: "POST", body: request });
   session.signIn(token.accessToken);
   announceToOtherTabs("login");
 }
 
 // 회원가입은 토큰을 주지 않는다 → 이어서 login()을 부른다
 export function signup(request: SignupRequest): Promise<{ userId: number }> {
-  return api("/api/v1/auth/signup", { method: "POST", body: request });
+  return api("/v1/auth/signup", { method: "POST", body: request });
 }
 
 // 서버가 Refresh 쿠키 폐기를 확인한 뒤 화면에서도 로그아웃한다. 실패하면 호출한 화면에서 재시도한다.
 export async function logout(): Promise<void> {
-  await api<void>("/api/v1/auth/logout", { method: "POST" });
+  await api<void>("/v1/auth/logout", { method: "POST" });
   session.signOut(true);
   announceToOtherTabs("logout");
 }
 
 export function fetchMe(): Promise<Me> {
-  return api<Me>("/api/v1/users/me");
+  return api<Me>("/v1/users/me");
 }
 
 export function updateMe(body: { nickname: string }): Promise<Me> {
-  return api<Me>("/api/v1/users/me", { method: "PATCH", body });
+  return api<Me>("/v1/users/me", { method: "PATCH", body });
 }
 
 export async function withdraw(body: { password: string }): Promise<void> {
-  await api<void>("/api/v1/users/me", { method: "DELETE", body });
+  await api<void>("/v1/users/me", { method: "DELETE", body });
   session.signOut(true);
   announceToOtherTabs("logout");
 }

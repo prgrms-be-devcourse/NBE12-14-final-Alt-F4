@@ -38,7 +38,7 @@ function send(path: string, { method = "GET", body, query, headers: extraHeaders
     method,
     headers,
     body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
-    // Refresh 쿠키(/api/v1/auth 경로)를 주고받으려면 필요하다
+    // Refresh 쿠키(/v1/auth 경로)를 주고받으려면 필요하다
     credentials: "include",
   });
 }
@@ -49,7 +49,7 @@ function canRetryAfterRefresh(path: string): boolean {
 }
 
 function isAuthPath(path: string): boolean {
-  return path.startsWith("/api/v1/auth/");
+  return path.startsWith("/v1/auth/");
 }
 
 async function codeOf(res: Response): Promise<string | undefined> {

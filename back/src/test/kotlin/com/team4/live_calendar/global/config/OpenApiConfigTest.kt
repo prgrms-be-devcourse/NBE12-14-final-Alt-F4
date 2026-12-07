@@ -34,8 +34,8 @@ class OpenApiConfigTest(
 
         // then
         result.andExpect {
-            jsonPath("$.paths['/api/v1/auth/login'].post.security") { isEmpty() }
-            jsonPath("$.paths['/api/v1/auth/refresh'].post.security") { isEmpty() }
+            jsonPath("$.paths['/v1/auth/login'].post.security") { isEmpty() }
+            jsonPath("$.paths['/v1/auth/refresh'].post.security") { isEmpty() }
         }
     }
 }

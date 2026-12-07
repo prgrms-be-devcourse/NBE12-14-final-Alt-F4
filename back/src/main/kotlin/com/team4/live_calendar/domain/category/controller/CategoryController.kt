@@ -19,9 +19,9 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
-// 카테고리 목록 API는 따로 없다. GET /api/v1/groups가 캘린더마다 categories로 보여 준다
+// 카테고리 목록 API는 따로 없다. GET /v1/groups가 캘린더마다 categories로 보여 준다
 @RestController
-@RequestMapping("/api/v1/categories")
+@RequestMapping("/v1/categories")
 class CategoryController(
     private val categoryService: CategoryService,
     private val idempotencyService: IdempotencyService,

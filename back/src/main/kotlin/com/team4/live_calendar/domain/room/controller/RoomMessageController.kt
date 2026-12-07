@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.*
 
 // 받기는 STOMP 방 주소(/topic/rooms/{방 코드})로 온다. 놓친 메시지는 이력으로 채운다
 @RestController
-@RequestMapping("/api/v1/rooms/{roomId}/messages")
+@RequestMapping("/v1/rooms/{roomId}/messages")
 class RoomMessageController(
     private val roomMessageService: RoomMessageService,
 ) {

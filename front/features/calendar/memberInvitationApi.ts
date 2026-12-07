@@ -23,20 +23,20 @@ export function sendCalendarMemberInvitation({ calendarId, inviteeTag, role }: {
   inviteeTag: string;
   role: CalendarInvitationRole;
 }) {
-  return api<{ id: number }>(`/api/v1/calendars/${calendarId}/invitations`, {
+  return api<{ id: number }>(`/v1/calendars/${calendarId}/invitations`, {
     method: "POST",
     body: { inviteeTag, role },
   });
 }
 
 export function fetchCalendarMemberInvitations() {
-  return api<CalendarMemberInvitation[]>("/api/v1/calendar-invitations");
+  return api<CalendarMemberInvitation[]>("/v1/calendar-invitations");
 }
 
 export type CalendarInvitationResponse = { id: number } & ({ action: "accept"; groupId: number } | { action: "decline" });
 
 export function respondToCalendarMemberInvitation(response: CalendarInvitationResponse) {
-  return api<void>(`/api/v1/calendar-invitations/${response.id}/${response.action}`, {
+  return api<void>(`/v1/calendar-invitations/${response.id}/${response.action}`, {
     method: "POST",
     body: response.action === "accept" ? { groupId: response.groupId } : undefined,
   });

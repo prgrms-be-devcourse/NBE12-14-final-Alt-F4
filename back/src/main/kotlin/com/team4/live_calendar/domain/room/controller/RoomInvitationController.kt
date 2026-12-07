@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*
 
 // 방장의 초대(/rooms/{roomId}/invitations)와 받은 사람의 조회·수락(/invitations)
 @RestController
-@RequestMapping("/api/v1")
+@RequestMapping("/v1")
 class RoomInvitationController(
     private val roomInvitationService: RoomInvitationService,
 ) {

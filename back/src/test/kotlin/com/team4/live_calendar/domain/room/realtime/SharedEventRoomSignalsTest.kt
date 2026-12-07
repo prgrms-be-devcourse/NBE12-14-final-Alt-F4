@@ -318,7 +318,7 @@ class SharedEventRoomSignalsTest(
 
         // when
         repeat(2) {
-            mockMvc.patch("/api/v1/events/$eventId") {
+            mockMvc.patch("/v1/events/$eventId") {
                 with(authentication(UsernamePasswordAuthenticationToken(guest.id.toString(), null, emptyList())))
                 header(IdempotencyService.HEADER, "same-key")
                 contentType = MediaType.APPLICATION_JSON

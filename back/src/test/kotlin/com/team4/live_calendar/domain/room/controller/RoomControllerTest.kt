@@ -104,7 +104,7 @@ class RoomControllerTest(
     @Test
     fun `방을 만들면 201과 방장 한 명이 참여한 방을 반환한다`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms") {
+        val result = mockMvc.post("/v1/rooms") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -149,7 +149,7 @@ class RoomControllerTest(
     @Test
     fun `남의 그룹을 고르면 404 GROUP_NOT_FOUND`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms") {
+        val result = mockMvc.post("/v1/rooms") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -166,7 +166,7 @@ class RoomControllerTest(
     @Test
     fun `끝 날짜가 시작 날짜보다 빠르면 400 INVALID_ROOM_PERIOD`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms") {
+        val result = mockMvc.post("/v1/rooms") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -183,7 +183,7 @@ class RoomControllerTest(
     @Test
     fun `끝 날짜를 보내지 않으면 끝 없는 방으로 만들어진다`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms") {
+        val result = mockMvc.post("/v1/rooms") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -201,7 +201,7 @@ class RoomControllerTest(
     @Test
     fun `자정을 넘는 시간 범위로도 방을 만들 수 있다`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms") {
+        val result = mockMvc.post("/v1/rooms") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -219,7 +219,7 @@ class RoomControllerTest(
     @Test
     fun `조율 기간 길이에는 제한이 없다`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms") {
+        val result = mockMvc.post("/v1/rooms") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -233,7 +233,7 @@ class RoomControllerTest(
     @Test
     fun `없는 시간대 이름이면 400 INVALID_INPUT`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms") {
+        val result = mockMvc.post("/v1/rooms") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -256,7 +256,7 @@ class RoomControllerTest(
         createRoom(by = other, group = otherGroup, name = "남의 방")
 
         // when
-        val result = mockMvc.get("/api/v1/rooms") { with(loginAs(owner)) }
+        val result = mockMvc.get("/v1/rooms") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
@@ -277,7 +277,7 @@ class RoomControllerTest(
         join(room.id, other, otherGroup)
 
         // when
-        val result = mockMvc.get("/api/v1/rooms/${room.id}") { with(loginAs(other)) }
+        val result = mockMvc.get("/v1/rooms/${room.id}") { with(loginAs(other)) }
 
         // then
         result.andExpect {
@@ -295,7 +295,7 @@ class RoomControllerTest(
         val room = createRoom()
 
         // when
-        val result = mockMvc.get("/api/v1/rooms/${room.id}") { with(loginAs(other)) }
+        val result = mockMvc.get("/v1/rooms/${room.id}") { with(loginAs(other)) }
 
         // then
         result.andExpect {
@@ -310,7 +310,7 @@ class RoomControllerTest(
         val missing = publicIds.room.encode(999_999L)
 
         // when
-        val result = mockMvc.get("/api/v1/rooms/$missing") { with(loginAs(owner)) }
+        val result = mockMvc.get("/v1/rooms/$missing") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
@@ -322,8 +322,8 @@ class RoomControllerTest(
     @Test
     fun `못 읽는 코드도 400이 아니라 404 ROOM_NOT_FOUND`() {
         // when: 6자 미만, Crockford에 없는 글자(U)
-        val tooShort = mockMvc.get("/api/v1/rooms/ZZ") { with(loginAs(owner)) }
-        val badChar = mockMvc.get("/api/v1/rooms/UUUUUU") { with(loginAs(owner)) }
+        val tooShort = mockMvc.get("/v1/rooms/ZZ") { with(loginAs(owner)) }
+        val badChar = mockMvc.get("/v1/rooms/UUUUUU") { with(loginAs(owner)) }
 
         // then
         tooShort.andExpect {
@@ -342,7 +342,7 @@ class RoomControllerTest(
         val room = createRoom()
 
         // when
-        val result = mockMvc.get("/api/v1/rooms/${room.id.lowercase()}") { with(loginAs(owner)) }
+        val result = mockMvc.get("/v1/rooms/${room.id.lowercase()}") { with(loginAs(owner)) }
 
         // then
         result.andExpect {

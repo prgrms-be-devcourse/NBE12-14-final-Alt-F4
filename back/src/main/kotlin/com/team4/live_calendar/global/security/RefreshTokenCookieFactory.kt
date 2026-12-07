@@ -22,7 +22,7 @@ class RefreshTokenCookieFactory(
             .httpOnly(true)
             .secure(cookieProperties.secure)
             .sameSite("Lax")
-            .path("/api/v1/auth")
+            .path("/v1/auth")
 
     companion object {
         const val COOKIE_NAME = "refresh_token"

@@ -88,7 +88,7 @@ class RoomInviteLinkControllerTest(
     @Test
     fun `방장이 링크를 발급하면 201과 43자 토큰을 받는다`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(owner)) }
+        val result = mockMvc.post("/v1/rooms/${room.id}/invite-links") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
@@ -103,7 +103,7 @@ class RoomInviteLinkControllerTest(
         acceptAsGuest(issueLink())
 
         // when
-        val result = mockMvc.post("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(guest)) }
+        val result = mockMvc.post("/v1/rooms/${room.id}/invite-links") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -115,7 +115,7 @@ class RoomInviteLinkControllerTest(
     @Test
     fun `참여자가 아닌 회원이 링크를 발급하면 404 ROOM_NOT_FOUND`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(guest)) }
+        val result = mockMvc.post("/v1/rooms/${room.id}/invite-links") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -131,7 +131,7 @@ class RoomInviteLinkControllerTest(
         issueLink()
 
         // when
-        val result = mockMvc.get("/api/v1/invite-links/$oldToken") { with(loginAs(guest)) }
+        val result = mockMvc.get("/v1/invite-links/$oldToken") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -144,11 +144,11 @@ class RoomInviteLinkControllerTest(
     fun `폐기한 링크로는 참여할 수 없다`() {
         // given
         val token = issueLink()
-        mockMvc.delete("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(owner)) }
+        mockMvc.delete("/v1/rooms/${room.id}/invite-links") { with(loginAs(owner)) }
             .andExpect { status { isNoContent() } }
 
         // when
-        val result = mockMvc.post("/api/v1/invite-links/$token/accept") {
+        val result = mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = joinJson()
@@ -166,7 +166,7 @@ class RoomInviteLinkControllerTest(
         val token = issueLink()
 
         // when
-        val result = mockMvc.get("/api/v1/invite-links/$token") { with(loginAs(guest)) }
+        val result = mockMvc.get("/v1/invite-links/$token") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -184,7 +184,7 @@ class RoomInviteLinkControllerTest(
         val token = issueLink()
 
         // when
-        val result = mockMvc.post("/api/v1/invite-links/$token/accept") {
+        val result = mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = joinJson()
@@ -208,7 +208,7 @@ class RoomInviteLinkControllerTest(
         val ownersGroup = persist(CalendarGroup.create(owner, "남의 그룹", null))
 
         // when
-        val result = mockMvc.post("/api/v1/invite-links/$token/accept") {
+        val result = mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = joinJson(ownersGroup)
@@ -229,7 +229,7 @@ class RoomInviteLinkControllerTest(
         acceptAsGuest(token)
 
         // when
-        mockMvc.post("/api/v1/invite-links/$token/accept") {
+        mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = joinJson()
@@ -253,7 +253,7 @@ class RoomInviteLinkControllerTest(
         em.clear()
 
         // when
-        val result = mockMvc.post("/api/v1/invite-links/$token/accept") {
+        val result = mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = joinJson()

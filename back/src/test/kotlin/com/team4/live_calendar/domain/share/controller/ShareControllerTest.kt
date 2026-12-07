@@ -109,7 +109,7 @@ class ShareControllerTest(
         val owner = persist(User.signUp("owner-json-share@mail.com", "{bcrypt}hash", "소유자"))
         val calendarId = createOwnedCalendar(owner, "정기 모임")
 
-        mockMvc.post("/api/v1/shares") {
+        mockMvc.post("/v1/shares") {
             with(authentication(
                 UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
             ))
@@ -128,7 +128,7 @@ class ShareControllerTest(
         val calendarId = createOwnedCalendar(owner, "정기 모임")
         val existingTag = persist(Tag.create("SpOrTs"))
 
-        val response = mockMvc.post("/api/v1/shares") {
+        val response = mockMvc.post("/v1/shares") {
             with(authentication(
                 UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
             ))
@@ -289,7 +289,7 @@ class ShareControllerTest(
         val share = persistShareWithCalendar(owner, "이전 제목", isPublic = false)
         val shareId = checkNotNull(share.id)
 
-        mockMvc.patch("/api/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
+        mockMvc.patch("/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
             with(authentication(
                 UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
             ))
@@ -314,7 +314,7 @@ class ShareControllerTest(
         share.assignImageObjectKey(oldObjectKey)
         val synchronizationCount = TransactionSynchronizationManager.getSynchronizations().size
 
-        mockMvc.delete("/api/v1/shares/{shareId}/image", publicIds.share.encode(shareId)) {
+        mockMvc.delete("/v1/shares/{shareId}/image", publicIds.share.encode(shareId)) {
             with(authentication(
                 UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
             ))
@@ -336,7 +336,7 @@ class ShareControllerTest(
         share.assignImageObjectKey(imageObjectKey)
         val synchronizationCount = TransactionSynchronizationManager.getSynchronizations().size
 
-        mockMvc.delete("/api/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
+        mockMvc.delete("/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
             with(authentication(
                 UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
             ))
@@ -385,7 +385,7 @@ class ShareControllerTest(
         isPublic: Boolean = true,
         image: MockMultipartFile? = null,
         tagsJson: String? = null,
-    ) = mockMvc.multipart("/api/v1/shares") {
+    ) = mockMvc.multipart("/v1/shares") {
         val tagsField = tagsJson?.let { """, "tags": $it""" }.orEmpty()
         file(
             MockMultipartFile(
@@ -458,7 +458,7 @@ class ShareControllerTest(
             .andReturn().response
         val shareCode = JsonPath.read<String>(shareResponse.contentAsString, "$.shareId")
 
-        val response = mockMvc.post("/api/v1/shares/{shareId}/subscriptions", shareCode) {
+        val response = mockMvc.post("/v1/shares/{shareId}/subscriptions", shareCode) {
             with(authentication(UsernamePasswordAuthenticationToken(subscriberId.toString(), null, emptyList())))
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupName": "  $groupName  ", "calendarIds": [${calendarIds.joinToString()}]}"""
@@ -498,7 +498,7 @@ class ShareControllerTest(
             .andReturn().response
         val shareCode = JsonPath.read<String>(shareResponse.contentAsString, "$.shareId")
 
-        mockMvc.post("/api/v1/shares/{shareId}/subscriptions", shareCode) {
+        mockMvc.post("/v1/shares/{shareId}/subscriptions", shareCode) {
             with(authentication(UsernamePasswordAuthenticationToken(subscriberId.toString(), null, emptyList())))
             contentType = MediaType.APPLICATION_JSON
             content = """
@@ -582,7 +582,7 @@ class ShareControllerTest(
 
     // user가 null이면 로그인하지 않은 요청
     private fun getShareDetail(user: User?, shareId: Long) =
-        mockMvc.get("/api/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
+        mockMvc.get("/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
             if (user != null) {
                 with(authentication(
                     UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()),
@@ -627,7 +627,7 @@ class ShareControllerTest(
         )
 
         fun deleteCalendar(calendarId: Long) {
-            mockMvc.delete("/api/v1/calendars/{calendarId}", calendarId) {
+            mockMvc.delete("/v1/calendars/{calendarId}", calendarId) {
                 with(ownerLogin)
             }.andExpect { status { isNoContent() } }
             em.flush()
@@ -674,7 +674,7 @@ class ShareControllerTest(
             status { isOk() }
             jsonPath("$[0]") { value("야구") }
         }
-        mockMvc.get("/api/v1/shares/mine") {
+        mockMvc.get("/v1/shares/mine") {
             with(ownerLogin)
         }.andExpect {
             status { isOk() }
@@ -685,7 +685,7 @@ class ShareControllerTest(
             jsonPath("$[0].tags[0]") { value("야구") }
         }
 
-        mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
+        mockMvc.patch("/v1/shares/{shareId}", shareCode) {
             with(ownerLogin)
             contentType = MediaType.APPLICATION_JSON
             content = """{"title":"동아리 공지","isPublic":true}"""
@@ -695,7 +695,7 @@ class ShareControllerTest(
         }
 
         val replacementCalendarId = createOwnedCalendar(owner, "새 야구 일정")
-        mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
+        mockMvc.patch("/v1/shares/{shareId}", shareCode) {
             with(ownerLogin)
             contentType = MediaType.APPLICATION_JSON
             content = """{"title":"동아리 공지","isPublic":false,"calendarIds":[$replacementCalendarId]}"""
@@ -710,7 +710,7 @@ class ShareControllerTest(
             jsonPath("$.code") { value("SHARE_NOT_FOUND") }
         }
 
-        mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
+        mockMvc.patch("/v1/shares/{shareId}", shareCode) {
             with(ownerLogin)
             contentType = MediaType.APPLICATION_JSON
             content = """{"title":"동아리 공지","isPublic":true}"""
@@ -730,7 +730,7 @@ class ShareControllerTest(
 
     @Test
     fun `태그 추천은 로그인해야 조회할 수 있다`() {
-        mockMvc.get("/api/v1/shares/tags").andExpect {
+        mockMvc.get("/v1/shares/tags").andExpect {
             status { isUnauthorized() }
             jsonPath("$.code") { value("UNAUTHORIZED") }
         }
@@ -781,7 +781,7 @@ class ShareControllerTest(
     }
 
     private fun getTagSuggestions(user: User, keyword: String) =
-        mockMvc.get("/api/v1/shares/tags") {
+        mockMvc.get("/v1/shares/tags") {
             with(authentication(
                 UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()),
             ))
@@ -812,7 +812,7 @@ class ShareControllerTest(
             .andReturn().response
         val shareCode = JsonPath.read<String>(response.contentAsString, "$.shareId")
 
-        mockMvc.post("/api/v1/shares") {
+        mockMvc.post("/v1/shares") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"title": "동아리 공지", "calendarIds": [$calendarId], "isPublic": true}"""
         }.andExpect {
@@ -820,7 +820,7 @@ class ShareControllerTest(
             jsonPath("$.code") { value("UNAUTHORIZED") }
         }
 
-        mockMvc.post("/api/v1/shares/{shareId}/subscriptions", shareCode) {
+        mockMvc.post("/v1/shares/{shareId}/subscriptions", shareCode) {
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupName": "운동", "calendarIds": [$calendarId]}"""
         }.andExpect {
@@ -837,14 +837,14 @@ class ShareControllerTest(
         )
         val invalidShareCode = "UUUUUU"
 
-        mockMvc.get("/api/v1/shares/{shareId}", invalidShareCode) {
+        mockMvc.get("/v1/shares/{shareId}", invalidShareCode) {
             with(login)
         }.andExpect {
             status { isNotFound() }
             jsonPath("$.code") { value("SHARE_NOT_FOUND") }
         }
 
-        mockMvc.post("/api/v1/shares/{shareId}/subscriptions", invalidShareCode) {
+        mockMvc.post("/v1/shares/{shareId}/subscriptions", invalidShareCode) {
             with(login)
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupName": "운동", "calendarIds": [31]}"""
@@ -1034,7 +1034,7 @@ class ShareControllerTest(
         persist(ShareTagConnection.create(othersPublic, study))
 
         // when
-        val response = mockMvc.get("/api/v1/shares/mine") {
+        val response = mockMvc.get("/v1/shares/mine") {
             with(authentication(
                 UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
             ))
@@ -1051,7 +1051,7 @@ class ShareControllerTest(
 
     // user가 null이면 로그인하지 않은 요청
     private fun getShareList(user: User?, keyword: String? = null, tag: String? = null, size: Int? = null) =
-        mockMvc.get("/api/v1/shares") {
+        mockMvc.get("/v1/shares") {
             if (user != null) {
                 with(authentication(
                     UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()),

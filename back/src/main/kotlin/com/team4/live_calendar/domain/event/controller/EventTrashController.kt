@@ -18,7 +18,7 @@ import java.time.OffsetDateTime
 
 // 캘린더별 일정 휴지통. 일정 편집 권한이 없으면 휴지통이 있는지도 알리지 않고 404
 @RestController
-@RequestMapping("/api/v1")
+@RequestMapping("/v1")
 class EventTrashController(
     private val eventService: EventService,
 ) {

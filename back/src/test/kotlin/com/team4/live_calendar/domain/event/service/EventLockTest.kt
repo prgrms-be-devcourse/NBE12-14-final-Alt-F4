@@ -765,7 +765,7 @@ class EventLockTest(
             transactionTemplate.execute { status ->
                 jdbcTemplate.execute("set session innodb_lock_wait_timeout = 1")
                 try {
-                    mockMvc.put("/api/v1/events/${event.id}/hidden") { with(loginAs(owner)) }.andReturn()
+                    mockMvc.put("/v1/events/${event.id}/hidden") { with(loginAs(owner)) }.andReturn()
                 } finally {
                     jdbcTemplate.execute("set session innodb_lock_wait_timeout = default")
                     status.setRollbackOnly()

@@ -74,7 +74,7 @@ class CalendarControllerTest(
         val group = persist(CalendarGroup.create(me, "운동", 0))
 
         // when
-        val result = mockMvc.post("/api/v1/calendars") {
+        val result = mockMvc.post("/v1/calendars") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
@@ -98,7 +98,7 @@ class CalendarControllerTest(
     fun `생성에서 이름이 비었거나 공백뿐이거나 101자이거나 색상이 #RRGGBB 형식이 아니면 400 INVALID_INPUT`() {
         listOf(json(""), json("   "), json("가".repeat(101)), json("야구", color = "#".repeat(31))).forEach { body ->
             // when
-            val result = mockMvc.post("/api/v1/calendars") {
+            val result = mockMvc.post("/v1/calendars") {
                 header(IdempotencyService.HEADER, UUID.randomUUID().toString())
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
@@ -116,7 +116,7 @@ class CalendarControllerTest(
     @Test
     fun `생성에서 잘못된 시간대는 400 INVALID_INPUT`() {
         // when
-        val result = mockMvc.post("/api/v1/calendars") {
+        val result = mockMvc.post("/v1/calendars") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
@@ -140,7 +140,7 @@ class CalendarControllerTest(
         join(other, calendar, CalendarRole.SUBSCRIBER)
 
         // when
-        val result = mockMvc.get("/api/v1/calendars/${calendar.id}") { with(loginAs(other)) }
+        val result = mockMvc.get("/v1/calendars/${calendar.id}") { with(loginAs(other)) }
 
         // then
         result.andExpect {
@@ -157,11 +157,11 @@ class CalendarControllerTest(
         val calendar = myCalendar()
 
         // when, then
-        mockMvc.get("/api/v1/calendars/${calendar.id}") { with(loginAs(other)) }.andExpect {
+        mockMvc.get("/v1/calendars/${calendar.id}") { with(loginAs(other)) }.andExpect {
             status { isForbidden() }
             jsonPath("$.code") { value("FORBIDDEN") }
         }
-        mockMvc.get("/api/v1/calendars/${Long.MAX_VALUE}") { with(loginAs(me)) }.andExpect {
+        mockMvc.get("/v1/calendars/${Long.MAX_VALUE}") { with(loginAs(me)) }.andExpect {
             status { isNotFound() }
             jsonPath("$.code") { value("CALENDAR_NOT_FOUND") }
         }
@@ -175,7 +175,7 @@ class CalendarControllerTest(
         val calendar = myCalendar()
 
         // when
-        val result = mockMvc.patch("/api/v1/calendars/${calendar.id}") {
+        val result = mockMvc.patch("/v1/calendars/${calendar.id}") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = json("프로야구")
@@ -198,7 +198,7 @@ class CalendarControllerTest(
         join(other, calendar, CalendarRole.EDITOR)
 
         // when
-        val result = mockMvc.patch("/api/v1/calendars/${calendar.id}") {
+        val result = mockMvc.patch("/v1/calendars/${calendar.id}") {
             with(loginAs(other))
             contentType = MediaType.APPLICATION_JSON
             content = json("내 거")
@@ -218,7 +218,7 @@ class CalendarControllerTest(
 
         listOf(json(""), json("   "), json("가".repeat(101)), json("야구", color = "#".repeat(31))).forEach { body ->
             // when
-            val result = mockMvc.patch("/api/v1/calendars/${calendar.id}") {
+            val result = mockMvc.patch("/v1/calendars/${calendar.id}") {
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
                 content = body
@@ -241,7 +241,7 @@ class CalendarControllerTest(
         val hobby = persist(CalendarGroup.create(me, "취미", 1))
 
         // when
-        val result = mockMvc.patch("/api/v1/calendars/${calendar.id}/group") {
+        val result = mockMvc.patch("/v1/calendars/${calendar.id}/group") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupId": ${hobby.id}}"""
@@ -260,7 +260,7 @@ class CalendarControllerTest(
         val calendar = myCalendar()
 
         // when
-        val result = mockMvc.patch("/api/v1/calendars/${calendar.id}/group") {
+        val result = mockMvc.patch("/v1/calendars/${calendar.id}/group") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = "{}"
@@ -281,7 +281,7 @@ class CalendarControllerTest(
         val othersGroup = persist(CalendarGroup.create(other, "남의 그룹", 0))
 
         // when
-        val result = mockMvc.patch("/api/v1/calendars/${calendar.id}/group") {
+        val result = mockMvc.patch("/v1/calendars/${calendar.id}/group") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupId": ${othersGroup.id}}"""
@@ -303,7 +303,7 @@ class CalendarControllerTest(
         join(other, calendar, CalendarRole.SUBSCRIBER)
 
         // when
-        val result = mockMvc.delete("/api/v1/calendars/${calendar.id}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/v1/calendars/${calendar.id}") { with(loginAs(me)) }
 
         // then
         result.andExpect { status { isNoContent() } }
@@ -327,7 +327,7 @@ class CalendarControllerTest(
         )
 
         // when
-        val result = mockMvc.delete("/api/v1/calendars/${calendar.id}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/v1/calendars/${calendar.id}") { with(loginAs(me)) }
 
         // then
         result.andExpect {
@@ -339,7 +339,7 @@ class CalendarControllerTest(
     @Test
     fun `로그인 없이 부르면 401 UNAUTHORIZED`() {
         // when
-        val result = mockMvc.get("/api/v1/calendars/1")
+        val result = mockMvc.get("/v1/calendars/1")
 
         // then
         result.andExpect {
@@ -356,7 +356,7 @@ class CalendarControllerTest(
         val calendar = myCalendar()
 
         // when
-        val result = mockMvc.patch("/api/v1/calendars/${calendar.id}/display") {
+        val result = mockMvc.patch("/v1/calendars/${calendar.id}/display") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = """{"isVisible": false, "color": "#00FF00"}"""
@@ -364,7 +364,7 @@ class CalendarControllerTest(
 
         // then
         result.andExpect { status { isNoContent() } }
-        mockMvc.get("/api/v1/groups") { with(loginAs(me)) }.andExpect {
+        mockMvc.get("/v1/groups") { with(loginAs(me)) }.andExpect {
             jsonPath("$[0].calendars[0].isVisible") { value(false) }
             jsonPath("$[0].calendars[0].myColor") { value("#00ff00") }
             jsonPath("$[0].calendars[0].color") { value("#00ff00") }
@@ -377,7 +377,7 @@ class CalendarControllerTest(
         val calendar = myCalendar()
 
         // when
-        val result = mockMvc.patch("/api/v1/calendars/${calendar.id}/display") {
+        val result = mockMvc.patch("/v1/calendars/${calendar.id}/display") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = """{"color": "#00FF00"}"""
@@ -397,7 +397,7 @@ class CalendarControllerTest(
         val calendar = myCalendar()
 
         // when
-        val result = mockMvc.patch("/api/v1/calendars/${calendar.id}/display") {
+        val result = mockMvc.patch("/v1/calendars/${calendar.id}/display") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = """{"isVisible": true, "color": "${"a".repeat(31)}"}"""
@@ -417,12 +417,12 @@ class CalendarControllerTest(
         val calendar = myCalendar()
 
         // when
-        val notFound = mockMvc.patch("/api/v1/calendars/-1/display") {
+        val notFound = mockMvc.patch("/v1/calendars/-1/display") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = """{"isVisible": false}"""
         }
-        val forbidden = mockMvc.patch("/api/v1/calendars/${calendar.id}/display") {
+        val forbidden = mockMvc.patch("/v1/calendars/${calendar.id}/display") {
             with(loginAs(other))
             contentType = MediaType.APPLICATION_JSON
             content = """{"isVisible": false}"""
@@ -445,7 +445,7 @@ class CalendarControllerTest(
         val calendar = myCalendar()
 
         // when & then
-        mockMvc.patch("/api/v1/calendars/${calendar.id}/display") {
+        mockMvc.patch("/v1/calendars/${calendar.id}/display") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"isVisible": false}"""
         }.andExpect {
@@ -457,7 +457,7 @@ class CalendarControllerTest(
     // ===== 입력 검증 (설명 길이, 색 형식) =====
 
     private fun postCalendar(body: String) =
-        mockMvc.post("/api/v1/calendars") {
+        mockMvc.post("/v1/calendars") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
@@ -465,14 +465,14 @@ class CalendarControllerTest(
         }
 
     private fun patchCalendar(calendar: Calendar, body: String) =
-        mockMvc.patch("/api/v1/calendars/${calendar.id}") {
+        mockMvc.patch("/v1/calendars/${calendar.id}") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = body
         }
 
     private fun patchDisplay(calendar: Calendar, body: String) =
-        mockMvc.patch("/api/v1/calendars/${calendar.id}/display") {
+        mockMvc.patch("/v1/calendars/${calendar.id}/display") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = body
