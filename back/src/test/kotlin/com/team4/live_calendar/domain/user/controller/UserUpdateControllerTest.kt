@@ -36,7 +36,7 @@ class UserUpdateControllerTest(
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
     private fun changeNickname(nickname: String, login: Boolean = true) =
-        mockMvc.patch("/api/v1/users/me") {
+        mockMvc.patch("/v1/users/me") {
             if (login) with(loginAs(user))
             contentType = MediaType.APPLICATION_JSON
             content = """{"nickname":"$nickname"}"""
@@ -57,7 +57,7 @@ class UserUpdateControllerTest(
             jsonPath("$.tag") { value(tag) }
             jsonPath("$.email") { value("member@mail.com") }
         }
-        mockMvc.get("/api/v1/users/me") { with(loginAs(user)) }
+        mockMvc.get("/v1/users/me") { with(loginAs(user)) }
             .andExpect { jsonPath("$.nickname") { value("새닉네임1") } }
     }
 
@@ -89,7 +89,7 @@ class UserUpdateControllerTest(
                 jsonPath("$.errors[0].field") { value("nickname") }
             }
         }
-        mockMvc.get("/api/v1/users/me") { with(loginAs(user)) }
+        mockMvc.get("/v1/users/me") { with(loginAs(user)) }
             .andExpect { jsonPath("$.nickname") { value("회원") } }
     }
 

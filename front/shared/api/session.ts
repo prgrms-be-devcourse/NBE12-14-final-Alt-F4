@@ -104,7 +104,7 @@ export function restoreSession(): Promise<boolean> {
 async function requestRefresh(startedAt: number): Promise<boolean> {
   if (generation !== startedAt) return status === "authenticated";
   try {
-    const res = await fetch(`${API_URL}/api/v1/auth/refresh`, { method: "POST", credentials: "include" });
+    const res = await fetch(`${API_URL}/v1/auth/refresh`, { method: "POST", credentials: "include" });
     if (generation !== startedAt) return status === "authenticated";
     if (res.status === 401) {
       session.signOut();

@@ -51,7 +51,7 @@ class NotificationControllerTest(
             Notification.create(user, calendar, NotificationType.EVENT_DELETED, mapOf("eventId" to 321L), history)
         )
 
-        mockMvc.get("/api/v1/notifications?page=0&size=10") {
+        mockMvc.get("/v1/notifications?page=0&size=10") {
             with(loginAs(user))
         }.andExpect {
             status { isOk() }
@@ -67,17 +67,17 @@ class NotificationControllerTest(
             jsonPath("$.totalElements") { value(1) }
         }
 
-        mockMvc.get("/api/v1/notifications/unread-count") {
+        mockMvc.get("/v1/notifications/unread-count") {
             with(loginAs(user))
         }.andExpect {
             status { isOk() }
             jsonPath("$.count") { value(1) }
         }
 
-        mockMvc.patch("/api/v1/notifications/${notification.id}") {
+        mockMvc.patch("/v1/notifications/${notification.id}") {
             with(loginAs(user))
         }.andExpect { status { isNoContent() } }
-        mockMvc.patch("/api/v1/notifications/${notification.id}") {
+        mockMvc.patch("/v1/notifications/${notification.id}") {
             with(loginAs(user))
         }.andExpect { status { isNoContent() } }
 
@@ -92,7 +92,7 @@ class NotificationControllerTest(
         val ownNotification = persistNotification(user, calendar, 401L)
         val otherNotification = persistNotification(other, calendar, 402L)
 
-        mockMvc.get("/api/v1/notifications") {
+        mockMvc.get("/v1/notifications") {
             with(loginAs(user))
         }.andExpect {
             status { isOk() }
@@ -100,14 +100,14 @@ class NotificationControllerTest(
             jsonPath("$.content[0].eventId") { value(401) }
         }
 
-        mockMvc.patch("/api/v1/notifications/${otherNotification.id}") {
+        mockMvc.patch("/v1/notifications/${otherNotification.id}") {
             with(loginAs(user))
         }.andExpect {
             status { isNotFound() }
             jsonPath("$.code") { value("NOTIFICATION_NOT_FOUND") }
         }
 
-        mockMvc.patch("/api/v1/notifications") {
+        mockMvc.patch("/v1/notifications") {
             with(loginAs(user))
         }.andExpect { status { isNoContent() } }
 
@@ -145,7 +145,7 @@ class NotificationControllerTest(
 
         listOf("nope", "createdAt,sideways").forEach { sort ->
             // when & then
-            mockMvc.get("/api/v1/notifications") {
+            mockMvc.get("/v1/notifications") {
                 with(loginAs(user))
                 param("sort", sort)
             }.andExpect {

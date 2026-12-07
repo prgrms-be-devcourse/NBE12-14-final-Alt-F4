@@ -4,7 +4,7 @@
 # ※ 위에서부터 순서대로 실행하세요. 그룹 생성 응답의 id를 groupId로 저장해 아래 요청에서 씁니다.
 
 ### 그룹 생성 (201) - 순서(displayOrder)는 내 그룹 중 가장 뒤
-POST {{baseUrl}}/api/v1/groups
+POST {{baseUrl}}/v1/groups
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -18,7 +18,7 @@ Content-Type: application/json
 %}
 
 ### 그룹 이름이 비어 있음 (400 INVALID_INPUT) - 앞뒤 공백만 있어도, 100자를 넘어도 400
-POST {{baseUrl}}/api/v1/groups
+POST {{baseUrl}}/v1/groups
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -28,11 +28,11 @@ Content-Type: application/json
 }
 
 ### 내 그룹과 그 안의 캘린더 조회 (200) - 그룹이 없으면 빈 목록. 캘린더의 id는 일정 API의 calendarId로 그대로 씁니다. 캘린더마다 categories(그 캘린더의 카테고리)가 같이 나옵니다
-GET {{baseUrl}}/api/v1/groups
+GET {{baseUrl}}/v1/groups
 Authorization: Bearer {{accessToken}}
 
 ### 그룹 이름 수정 (200) - 이름만 바뀝니다
-PATCH {{baseUrl}}/api/v1/groups/{{groupId}}
+PATCH {{baseUrl}}/v1/groups/{{groupId}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -41,7 +41,7 @@ Content-Type: application/json
 }
 
 ### 그룹에 캘린더 넣기 (201) - 캘린더 든 그룹 삭제를 확인하려고 만듭니다
-POST {{baseUrl}}/api/v1/calendars
+POST {{baseUrl}}/v1/calendars
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -56,17 +56,17 @@ Content-Type: application/json
 %}
 
 ### 캘린더가 든 그룹 삭제 (409 GROUP_NOT_EMPTY) - 먼저 다른 그룹으로 옮기거나 캘린더를 지워야 합니다
-DELETE {{baseUrl}}/api/v1/groups/{{groupId}}
+DELETE {{baseUrl}}/v1/groups/{{groupId}}
 Authorization: Bearer {{accessToken}}
 
 ### 그룹 안의 캘린더 지우기 (204)
-DELETE {{baseUrl}}/api/v1/calendars/{{groupCalendarId}}
+DELETE {{baseUrl}}/v1/calendars/{{groupCalendarId}}
 Authorization: Bearer {{accessToken}}
 
 ### 빈 그룹 삭제 (204) - 마지막 하나여도 지울 수 있습니다
-DELETE {{baseUrl}}/api/v1/groups/{{groupId}}
+DELETE {{baseUrl}}/v1/groups/{{groupId}}
 Authorization: Bearer {{accessToken}}
 
 ### 없는 그룹 삭제 (404 GROUP_NOT_FOUND) - 위에서 지운 그룹을 다시 지움
-DELETE {{baseUrl}}/api/v1/groups/{{groupId}}
+DELETE {{baseUrl}}/v1/groups/{{groupId}}
 Authorization: Bearer {{accessToken}}

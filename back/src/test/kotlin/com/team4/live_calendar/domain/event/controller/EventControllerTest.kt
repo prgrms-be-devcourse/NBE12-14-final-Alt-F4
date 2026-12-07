@@ -86,7 +86,7 @@ class EventControllerTest(
     @Test
     fun `일정을 생성하면 201과 UTC 시간으로 바뀐 일정을 반환한다`() {
         // when
-        val result = mockMvc.post("/api/v1/events") {
+        val result = mockMvc.post("/v1/events") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -110,7 +110,7 @@ class EventControllerTest(
     @Test
     fun `종일 일정은 보낸 날짜 그대로 UTC 자정으로 저장된다`() {
         // when
-        val result = mockMvc.post("/api/v1/events") {
+        val result = mockMvc.post("/v1/events") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -132,7 +132,7 @@ class EventControllerTest(
     @Test
     fun `제목이 비어 있으면 400 INVALID_INPUT`() {
         // when
-        val result = mockMvc.post("/api/v1/events") {
+        val result = mockMvc.post("/v1/events") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -150,7 +150,7 @@ class EventControllerTest(
     @Test
     fun `VIEWER가 일정을 생성하면 403 FORBIDDEN`() {
         // when
-        val result = mockMvc.post("/api/v1/events") {
+        val result = mockMvc.post("/v1/events") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(viewer))
             contentType = MediaType.APPLICATION_JSON
@@ -167,7 +167,7 @@ class EventControllerTest(
     @Test
     fun `로그인하지 않으면 일정 API를 호출할 수 없다`() {
         // when
-        val result = mockMvc.post("/api/v1/events") {
+        val result = mockMvc.post("/v1/events") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             contentType = MediaType.APPLICATION_JSON
             content = timedEventJson()
@@ -185,7 +185,7 @@ class EventControllerTest(
         val created = createEvent()
 
         // when
-        val result = mockMvc.get("/api/v1/events/${created.id}") { with(loginAs(viewer)) }
+        val result = mockMvc.get("/v1/events/${created.id}") { with(loginAs(viewer)) }
 
         // then
         result.andExpect {
@@ -199,7 +199,7 @@ class EventControllerTest(
     @Test
     fun `없는 일정을 조회하면 404 EVENT_NOT_FOUND`() {
         // when
-        val result = mockMvc.get("/api/v1/events/-1") { with(loginAs(owner)) }
+        val result = mockMvc.get("/v1/events/-1") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
@@ -214,7 +214,7 @@ class EventControllerTest(
         val created = createEvent()
 
         // when: 쿼리 파라미터의 +는 공백으로 바뀌므로 UTC(Z) 형식으로 보낸다
-        val result = mockMvc.get("/api/v1/events") {
+        val result = mockMvc.get("/v1/events") {
             with(loginAs(owner))
             param("from", "2026-11-17T15:00:00Z")
             param("to", "2026-11-18T15:00:00Z")
@@ -232,7 +232,7 @@ class EventControllerTest(
     @Test
     fun `조회 기간이 잘못되면 400 INVALID_DATE_RANGE`() {
         // when
-        val result = mockMvc.get("/api/v1/events") {
+        val result = mockMvc.get("/v1/events") {
             with(loginAs(owner))
             param("from", "2026-11-18T00:00:00Z")
             param("to", "2026-11-17T00:00:00Z")
@@ -253,7 +253,7 @@ class EventControllerTest(
         val created = createEvent()
 
         // when
-        val result = mockMvc.patch("/api/v1/events/${created.id}") {
+        val result = mockMvc.patch("/v1/events/${created.id}") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -277,7 +277,7 @@ class EventControllerTest(
         val created = createEvent()
 
         // when
-        val result = mockMvc.patch("/api/v1/events/${created.id}") {
+        val result = mockMvc.patch("/v1/events/${created.id}") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -303,7 +303,7 @@ class EventControllerTest(
             {"title": "제목 변경",
              "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T16:00:00+09:00", "version": 0}
         """
-        mockMvc.patch("/api/v1/events/${created.id}") {
+        mockMvc.patch("/v1/events/${created.id}") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -314,7 +314,7 @@ class EventControllerTest(
         }
 
         // when: 옛 version 0으로 다시 고친다
-        val result = mockMvc.patch("/api/v1/events/${created.id}") {
+        val result = mockMvc.patch("/v1/events/${created.id}") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -334,14 +334,14 @@ class EventControllerTest(
         val created = createEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/${created.id}") {
+        val result = mockMvc.delete("/v1/events/${created.id}") {
             with(loginAs(owner))
             param("version", created.version.toString())
         }
 
         // then
         result.andExpect { status { isNoContent() } }
-        mockMvc.get("/api/v1/events/${created.id}") { with(loginAs(owner)) }
+        mockMvc.get("/v1/events/${created.id}") { with(loginAs(owner)) }
             .andExpect { status { isNotFound() } }
     }
 
@@ -351,14 +351,14 @@ class EventControllerTest(
         val created = createEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/${created.id}") { with(loginAs(owner)) }
+        val result = mockMvc.delete("/v1/events/${created.id}") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
             status { isBadRequest() }
             jsonPath("$.code") { value("INVALID_INPUT") }
         }
-        mockMvc.get("/api/v1/events/${created.id}") { with(loginAs(owner)) }
+        mockMvc.get("/v1/events/${created.id}") { with(loginAs(owner)) }
             .andExpect { status { isOk() } }
     }
 
@@ -368,7 +368,7 @@ class EventControllerTest(
         val created = createEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/${created.id}") {
+        val result = mockMvc.delete("/v1/events/${created.id}") {
             with(loginAs(owner))
             param("version", (created.version + 1).toString())
         }
@@ -378,7 +378,7 @@ class EventControllerTest(
             status { isConflict() }
             jsonPath("$.code") { value("EVENT_VERSION_CONFLICT") }
         }
-        mockMvc.get("/api/v1/events/${created.id}") { with(loginAs(owner)) }
+        mockMvc.get("/v1/events/${created.id}") { with(loginAs(owner)) }
             .andExpect { status { isOk() } }
     }
 
@@ -394,7 +394,7 @@ class EventControllerTest(
     """
 
     private fun createRecurringEvent(): Long {
-        val body = mockMvc.post("/api/v1/events") {
+        val body = mockMvc.post("/v1/events") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -406,7 +406,7 @@ class EventControllerTest(
     @Test
     fun `반복 일정을 JSON으로 생성하면 정리된 rrule과 occurrenceStart를 반환한다`() {
         // when
-        val result = mockMvc.post("/api/v1/events") {
+        val result = mockMvc.post("/v1/events") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -426,7 +426,7 @@ class EventControllerTest(
     @Test
     fun `잘못된 반복 규칙으로 생성하면 400 INVALID_RECURRENCE`() {
         // when
-        val result = mockMvc.post("/api/v1/events") {
+        val result = mockMvc.post("/v1/events") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -446,7 +446,7 @@ class EventControllerTest(
         val id = createRecurringEvent()
 
         // when: 뉴욕 시간 화요일 10시 매주
-        val result = mockMvc.patch("/api/v1/events/$id") {
+        val result = mockMvc.patch("/v1/events/$id") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             param("scope", "ALL")
@@ -473,7 +473,7 @@ class EventControllerTest(
         val id = createRecurringEvent()
 
         // when: 한국 11/16 ~ 11/30 (+09:00은 param으로 넣으면 그대로 전달된다)
-        val result = mockMvc.get("/api/v1/events") {
+        val result = mockMvc.get("/v1/events") {
             with(loginAs(viewer))
             param("from", "2026-11-16T00:00:00+09:00")
             param("to", "2026-11-30T00:00:00+09:00")
@@ -500,7 +500,7 @@ class EventControllerTest(
         val id = createRecurringEvent()
 
         // when: 11/23 회차만 10시로 (+09:00은 param으로 넣으면 그대로 전달된다)
-        val result = mockMvc.patch("/api/v1/events/$id") {
+        val result = mockMvc.patch("/v1/events/$id") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             param("scope", "THIS")
@@ -529,7 +529,7 @@ class EventControllerTest(
         val id = createRecurringEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/$id") {
+        val result = mockMvc.delete("/v1/events/$id") {
             with(loginAs(owner))
             param("version", versionOf(id).toString())
             param("scope", "THIS")
@@ -538,7 +538,7 @@ class EventControllerTest(
 
         // then
         result.andExpect { status { isNoContent() } }
-        mockMvc.get("/api/v1/events") {
+        mockMvc.get("/v1/events") {
             with(loginAs(owner))
             param("from", "2026-11-16T00:00:00+09:00")
             param("to", "2026-12-01T00:00:00+09:00")
@@ -555,7 +555,7 @@ class EventControllerTest(
         val id = createRecurringEvent()
 
         // when: 12/7 회차부터 10시로
-        val body = mockMvc.patch("/api/v1/events/$id") {
+        val body = mockMvc.patch("/v1/events/$id") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             param("scope", "THIS_AND_FOLLOWING")
@@ -583,7 +583,7 @@ class EventControllerTest(
         val id = createRecurringEvent()
 
         // when: 12/7 회차부터인데 새 시작이 앞 회차(11/30 08:00~09:00) 도중
-        val result = mockMvc.patch("/api/v1/events/$id") {
+        val result = mockMvc.patch("/v1/events/$id") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             param("scope", "THIS_AND_FOLLOWING")
@@ -610,7 +610,7 @@ class EventControllerTest(
         val id = createRecurringEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/$id") {
+        val result = mockMvc.delete("/v1/events/$id") {
             with(loginAs(owner))
             param("version", versionOf(id).toString())
             param("scope", "THIS_AND_FOLLOWING")
@@ -627,7 +627,7 @@ class EventControllerTest(
         val id = createRecurringEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/$id") {
+        val result = mockMvc.delete("/v1/events/$id") {
             with(loginAs(owner))
             param("version", versionOf(id).toString())
         }
@@ -642,7 +642,7 @@ class EventControllerTest(
     @Test
     fun `기간 조회의 timezone이 잘못되면 400 INVALID_INPUT`() {
         // when
-        val result = mockMvc.get("/api/v1/events") {
+        val result = mockMvc.get("/v1/events") {
             with(loginAs(owner))
             param("from", "2026-11-16T00:00:00Z")
             param("to", "2026-11-17T00:00:00Z")
@@ -662,7 +662,7 @@ class EventControllerTest(
         val created = createEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/${created.id}") {
+        val result = mockMvc.delete("/v1/events/${created.id}") {
             with(loginAs(viewer))
             param("version", created.version.toString())
         }
@@ -682,10 +682,10 @@ class EventControllerTest(
         val created = createEvent()
 
         // when
-        val hide = mockMvc.put("/api/v1/events/${created.id}/hidden") { with(loginAs(viewer)) }
-        val listAfterHide = mockMvc.get("/api/v1/events/hidden") { with(loginAs(viewer)) }
-        val show = mockMvc.delete("/api/v1/events/${created.id}/hidden") { with(loginAs(viewer)) }
-        val listAfterShow = mockMvc.get("/api/v1/events/hidden") { with(loginAs(viewer)) }
+        val hide = mockMvc.put("/v1/events/${created.id}/hidden") { with(loginAs(viewer)) }
+        val listAfterHide = mockMvc.get("/v1/events/hidden") { with(loginAs(viewer)) }
+        val show = mockMvc.delete("/v1/events/${created.id}/hidden") { with(loginAs(viewer)) }
+        val listAfterShow = mockMvc.get("/v1/events/hidden") { with(loginAs(viewer)) }
 
         // then
         hide.andExpect { status { isNoContent() } }
@@ -704,8 +704,8 @@ class EventControllerTest(
     @Test
     fun `없는 일정을 숨기거나 복원하면 404 EVENT_NOT_FOUND`() {
         // when
-        val hide = mockMvc.put("/api/v1/events/-1/hidden") { with(loginAs(owner)) }
-        val show = mockMvc.delete("/api/v1/events/-1/hidden") { with(loginAs(owner)) }
+        val hide = mockMvc.put("/v1/events/-1/hidden") { with(loginAs(owner)) }
+        val show = mockMvc.delete("/v1/events/-1/hidden") { with(loginAs(owner)) }
 
         // then
         listOf(hide, show).forEach {
@@ -723,8 +723,8 @@ class EventControllerTest(
         val stranger = persist(User.signUp("stranger@mail.com", "{bcrypt}hash", "남"))
 
         // when
-        val hide = mockMvc.put("/api/v1/events/${created.id}/hidden") { with(loginAs(stranger)) }
-        val show = mockMvc.delete("/api/v1/events/${created.id}/hidden") { with(loginAs(stranger)) }
+        val hide = mockMvc.put("/v1/events/${created.id}/hidden") { with(loginAs(stranger)) }
+        val show = mockMvc.delete("/v1/events/${created.id}/hidden") { with(loginAs(stranger)) }
 
         // then
         listOf(hide, show).forEach {
@@ -741,18 +741,18 @@ class EventControllerTest(
         val created = createEvent()
 
         // when & then
-        mockMvc.put("/api/v1/events/${created.id}/hidden").andExpect {
+        mockMvc.put("/v1/events/${created.id}/hidden").andExpect {
             status { isUnauthorized() }
             jsonPath("$.code") { value("UNAUTHORIZED") }
         }
-        mockMvc.delete("/api/v1/events/${created.id}/hidden").andExpect { status { isUnauthorized() } }
-        mockMvc.get("/api/v1/events/hidden").andExpect { status { isUnauthorized() } }
+        mockMvc.delete("/v1/events/${created.id}/hidden").andExpect { status { isUnauthorized() } }
+        mockMvc.get("/v1/events/hidden").andExpect { status { isUnauthorized() } }
     }
 
     // ===== 입력 검증 =====
 
     private fun postEvent(body: String) =
-        mockMvc.post("/api/v1/events") {
+        mockMvc.post("/v1/events") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -780,7 +780,7 @@ class EventControllerTest(
     fun `일정 수정에서 설명이 5,001자면 400 INVALID_INPUT이고 5,000자는 200`() {
         // given
         val created = createEvent()
-        fun patch(description: String, version: Long) = mockMvc.patch("/api/v1/events/${created.id}") {
+        fun patch(description: String, version: Long) = mockMvc.patch("/v1/events/${created.id}") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
@@ -925,13 +925,13 @@ class EventControllerTest(
     @Test
     fun `기간 조회는 2200년 12월 월 보기 범위까지 200이고 9999년은 400 INVALID_DATE_RANGE`() {
         // when & then: 2200년 12월 월 보기(42칸)의 마지막 화면
-        mockMvc.get("/api/v1/events") {
+        mockMvc.get("/v1/events") {
             with(loginAs(owner))
             param("from", "2200-11-30T00:00:00+09:00")
             param("to", "2201-01-11T00:00:00+09:00")
             param("timezone", "Asia/Seoul")
         }.andExpect { status { isOk() } }
-        mockMvc.get("/api/v1/events") {
+        mockMvc.get("/v1/events") {
             with(loginAs(owner))
             param("from", "2200-12-01T00:00:00Z")
             param("to", "2201-01-13T00:00:00Z")
@@ -941,7 +941,7 @@ class EventControllerTest(
             "1899-11-01T00:00:00Z" to "1899-11-30T00:00:00Z",
             "2201-01-20T00:00:00Z" to "2201-02-02T00:00:00Z",
         ).forEach { (from, to) ->
-            mockMvc.get("/api/v1/events") {
+            mockMvc.get("/v1/events") {
                 with(loginAs(owner))
                 param("from", from)
                 param("to", to)

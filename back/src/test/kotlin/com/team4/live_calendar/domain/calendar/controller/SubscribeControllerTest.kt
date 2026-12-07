@@ -47,7 +47,7 @@ class SubscribeControllerTest(
         val subscriber = persist(User.signUp("subscriber@mail.com", "{bcrypt}hash", "구독자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.delete("/api/v1/calendars/$calendarId/subscription") {
+        mockMvc.delete("/v1/calendars/$calendarId/subscription") {
             with(loginAs(subscriber))
         }.andExpect {
             status { isNoContent() }
@@ -67,13 +67,13 @@ class SubscribeControllerTest(
         val ownerGroup = persist(CalendarGroup.create(owner, "소유자 그룹", null))
         persist(Subscribe.create(owner, ownerGroup, ownerCalendar, CalendarRole.OWNER, null))
 
-        mockMvc.patch("/api/v1/calendars/$subscriberCalendarId/notification") {
+        mockMvc.patch("/v1/calendars/$subscriberCalendarId/notification") {
             with(loginAs(subscriber))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
         }.andExpect { status { isNoContent() } }
 
-        mockMvc.patch("/api/v1/calendars/${ownerCalendar.id}/notification") {
+        mockMvc.patch("/v1/calendars/${ownerCalendar.id}/notification") {
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
@@ -93,13 +93,13 @@ class SubscribeControllerTest(
         val subscriber = persist(User.signUp("notify-groups@mail.com", "{bcrypt}hash", "구독자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.patch("/api/v1/calendars/$calendarId/notification") {
+        mockMvc.patch("/v1/calendars/$calendarId/notification") {
             with(loginAs(subscriber))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
         }.andExpect { status { isNoContent() } }
 
-        mockMvc.get("/api/v1/groups") {
+        mockMvc.get("/v1/groups") {
             with(loginAs(subscriber))
         }.andExpect {
             status { isOk() }
@@ -114,7 +114,7 @@ class SubscribeControllerTest(
         val requester = persist(User.signUp("notify-requester@mail.com", "{bcrypt}hash", "요청자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.patch("/api/v1/calendars/$calendarId/notification") {
+        mockMvc.patch("/v1/calendars/$calendarId/notification") {
             with(loginAs(requester))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
@@ -130,7 +130,7 @@ class SubscribeControllerTest(
         val requester = persist(User.signUp("requester@mail.com", "{bcrypt}hash", "요청자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.delete("/api/v1/calendars/$calendarId/subscription") {
+        mockMvc.delete("/v1/calendars/$calendarId/subscription") {
             with(loginAs(requester))
         }.andExpect {
             status { isNotFound() }
@@ -245,7 +245,7 @@ class SubscribeControllerTest(
         calendarId: Long,
         groupName: String = group.name,
     ) =
-        mockMvc.post("/api/v1/shares/{shareId}/subscriptions", publicIds.share.encode(shareId)) {
+        mockMvc.post("/v1/shares/{shareId}/subscriptions", publicIds.share.encode(shareId)) {
             with(loginAs(group.user))
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupName": "$groupName", "calendarIds": [$calendarId]}"""

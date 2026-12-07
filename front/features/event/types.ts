@@ -1,4 +1,4 @@
-// GET /api/v1/events 응답의 일정 하나 (반복 일정은 회차마다 하나씩, id는 시리즈와 같다)
+// GET /v1/events 응답의 일정 하나 (반복 일정은 회차마다 하나씩, id는 시리즈와 같다)
 // 시각은 UTC ISO 문자열 (예: "2026-11-25T09:00:00Z")
 // 종일 일정: startAt·endAt이 UTC 자정이고 endAt은 끝 다음 날 (11/18~19 → 18일 00:00Z ~ 20일 00:00Z)
 export type EventItem = {
@@ -19,7 +19,7 @@ export type EventItem = {
   updatedAt: string;
 };
 
-// GET /api/v1/calendars/{calendarId}/trash 의 한 줄 (최근 삭제순, 30일 지난 것은 빠짐)
+// GET /v1/calendars/{calendarId}/trash 의 한 줄 (최근 삭제순, 30일 지난 것은 빠짐)
 // kind EVENT: 전체 삭제한 일정 (반복 일정은 시리즈 값 그대로 한 줄), occurrenceStart는 null
 // kind OCCURRENCE: "이 일정만" 삭제한 회차. occurrenceStart는 원래 회차 시작, 시각은 바꿔 둔 회차면 바꾼 값
 // deletedBy는 지운 사람이 없어졌으면(탈퇴 등) null

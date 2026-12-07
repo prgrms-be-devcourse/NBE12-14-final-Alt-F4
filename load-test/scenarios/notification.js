@@ -130,7 +130,7 @@ function openOnce(token, until, tags, onNotification) {
   const timeoutSec = Math.max(1, Math.ceil((until - Date.now()) / 1000));
   const w = { res: null, opened: false, connectedAt: null, closeAt: null, streamError: null };
   let closed = false;
-  w.res = sse.open(`${ENV.baseUrl}/api/v1/notifications/stream`, {
+  w.res = sse.open(`${ENV.baseUrl}/v1/notifications/stream`, {
     headers: { Authorization: `Bearer ${token}` },
     tags: { ...tags, kind: 'sse', name: 'GET /notifications/stream' },
     timeout: `${timeoutSec}s`,

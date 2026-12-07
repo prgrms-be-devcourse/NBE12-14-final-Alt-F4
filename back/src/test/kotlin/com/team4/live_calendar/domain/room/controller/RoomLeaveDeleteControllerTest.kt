@@ -136,22 +136,22 @@ class RoomLeaveDeleteControllerTest(
         ).id
 
     private fun leave(user: User) =
-        mockMvc.delete("/api/v1/rooms/${room.id}/members/me") { with(loginAs(user)) }
+        mockMvc.delete("/v1/rooms/${room.id}/members/me") { with(loginAs(user)) }
 
     // 조율 기간(11/24~28 서울)을 덮는 조회 구간 (공유 일정·빈 시간은 from·to가 필요하다, PR4·5)
-    private fun sharedEvents(user: User) = mockMvc.get("/api/v1/rooms/${room.id}/shared-events") {
+    private fun sharedEvents(user: User) = mockMvc.get("/v1/rooms/${room.id}/shared-events") {
         with(loginAs(user))
         param("from", "2026-11-23T15:00:00Z")
         param("to", "2026-11-28T15:00:00Z")
     }
 
-    private fun freeTimes(user: User) = mockMvc.get("/api/v1/rooms/${room.id}/free-times") {
+    private fun freeTimes(user: User) = mockMvc.get("/v1/rooms/${room.id}/free-times") {
         with(loginAs(user))
         param("from", "2026-11-23T15:00:00Z")
         param("to", "2026-11-28T15:00:00Z")
     }
 
-    private fun myCalendar(user: User) = mockMvc.get("/api/v1/events") {
+    private fun myCalendar(user: User) = mockMvc.get("/v1/events") {
         with(loginAs(user))
         param("from", "2026-11-24T00:00:00Z")
         param("to", "2026-11-29T00:00:00Z")
@@ -165,9 +165,9 @@ class RoomLeaveDeleteControllerTest(
         leave(guest).andExpect { status { isNoContent() } }
 
         // then
-        mockMvc.get("/api/v1/rooms") { with(loginAs(guest)) }
+        mockMvc.get("/v1/rooms") { with(loginAs(guest)) }
             .andExpect { jsonPath("$.length()") { value(0) } }
-        mockMvc.get("/api/v1/rooms/${room.id}") { with(loginAs(guest)) }
+        mockMvc.get("/v1/rooms/${room.id}") { with(loginAs(guest)) }
             .andExpect {
                 status { isNotFound() }
                 jsonPath("$.code") { value("ROOM_NOT_FOUND") }
@@ -240,7 +240,7 @@ class RoomLeaveDeleteControllerTest(
         val token = roomInviteLinkService.issue(requireNotNull(owner.id), room.id).token
 
         // when
-        mockMvc.post("/api/v1/invite-links/$token/accept") {
+        mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupId": ${guestGroup.id}}"""
@@ -283,22 +283,22 @@ class RoomLeaveDeleteControllerTest(
         confirm(by = guest)
 
         // when
-        mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(owner)) }
+        mockMvc.delete("/v1/rooms/${room.id}") { with(loginAs(owner)) }
             .andExpect { status { isNoContent() } }
 
         // then
-        mockMvc.get("/api/v1/rooms") { with(loginAs(guest)) }
+        mockMvc.get("/v1/rooms") { with(loginAs(guest)) }
             .andExpect { jsonPath("$.length()") { value(0) } }
         myCalendar(guest).andExpect { jsonPath("$.length()") { value(0) } }
         myCalendar(owner).andExpect { jsonPath("$.length()") { value(0) } }
-        mockMvc.get("/api/v1/rooms/${room.id}") { with(loginAs(owner)) }
+        mockMvc.get("/v1/rooms/${room.id}") { with(loginAs(owner)) }
             .andExpect { status { isNotFound() } }
     }
 
     @Test
     fun `방을 삭제하면 공통 캘린더에 캘린더 삭제 신호를 보낸다`() {
         // when
-        mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(owner)) }
+        mockMvc.delete("/v1/rooms/${room.id}") { with(loginAs(owner)) }
             .andExpect { status { isNoContent() } }
 
         // then
@@ -317,7 +317,7 @@ class RoomLeaveDeleteControllerTest(
         val newcomerGroup = persist(CalendarGroup.create(newcomer, "모임", null))
 
         // when
-        val result = mockMvc.post("/api/v1/invite-links/$token/accept") {
+        val result = mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(newcomer))
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupId": ${newcomerGroup.id}}"""
@@ -330,7 +330,7 @@ class RoomLeaveDeleteControllerTest(
     @Test
     fun `참여자가 방을 삭제하면 403 NOT_ROOM_OWNER`() {
         // when
-        val result = mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(guest)) }
+        val result = mockMvc.delete("/v1/rooms/${room.id}") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -374,11 +374,11 @@ class RoomLeaveDeleteControllerTest(
     fun `방장은 삭제 응답 유실 뒤 다시 삭제해도 성공하고 신호는 한 번이다`() {
         events.clear()
         repeat(2) {
-            mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(owner)) }
+            mockMvc.delete("/v1/rooms/${room.id}") { with(loginAs(owner)) }
                 .andExpect { status { isNoContent() } }
         }
         assertEquals(1, events.stream(CalendarChangedEvent::class.java).count().toInt())
-        mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(guest)) }
+        mockMvc.delete("/v1/rooms/${room.id}") { with(loginAs(guest)) }
             .andExpect { status { isNotFound() } }
     }
 

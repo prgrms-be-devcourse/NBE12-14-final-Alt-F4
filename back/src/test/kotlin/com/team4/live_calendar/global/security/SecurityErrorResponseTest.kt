@@ -27,7 +27,7 @@ class SecurityErrorResponseTest(
     @Test
     fun `토큰 없이 인증 API를 호출하면 401 ProblemDetail과 WWW-Authenticate 헤더를 준다`() {
         // when
-        val result = mockMvc.get("/api/v1/users/me")
+        val result = mockMvc.get("/v1/users/me")
 
         // then
         result.andExpect {
@@ -36,14 +36,14 @@ class SecurityErrorResponseTest(
             header { string(HttpHeaders.WWW_AUTHENTICATE, startsWith("Bearer")) }
             jsonPath("$.code") { value("UNAUTHORIZED") }
             jsonPath("$.status") { value(401) }
-            jsonPath("$.instance") { value("/api/v1/users/me") }
+            jsonPath("$.instance") { value("/v1/users/me") }
         }
     }
 
     @Test
     fun `깨진 토큰이면 401 ProblemDetail이고 헤더에 invalid_token을 알린다`() {
         // when
-        val result = mockMvc.get("/api/v1/users/me") {
+        val result = mockMvc.get("/v1/users/me") {
             header(HttpHeaders.AUTHORIZATION, "Bearer invalid.token.value")
         }
 
@@ -58,7 +58,7 @@ class SecurityErrorResponseTest(
     @Test
     fun `권한이 없으면 403 ProblemDetail을 준다`() {
         // given
-        val request = MockHttpServletRequest("GET", "/api/v1/users/me")
+        val request = MockHttpServletRequest("GET", "/v1/users/me")
         val response = MockHttpServletResponse()
 
         // when

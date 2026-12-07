@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*
 
 // 방장의 링크 관리(/rooms/{roomId}/invite-links)와 받은 사람의 확인·수락(/invite-links/{token})
 @RestController
-@RequestMapping("/api/v1")
+@RequestMapping("/v1")
 class RoomInviteLinkController(
     private val roomInviteLinkService: RoomInviteLinkService,
 ) {

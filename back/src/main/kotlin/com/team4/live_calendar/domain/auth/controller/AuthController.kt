@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.*
 // 인증 API는 토큰 없이 호출한다. Swagger가 Authorization 헤더를 붙이지 않게 전역 인증 표시를 비운다
 @SecurityRequirements
 @RestController
-@RequestMapping("/api/v1/auth")
+@RequestMapping("/v1/auth")
 class AuthController(
     private val authService: AuthService,
     private val cookieFactory: RefreshTokenCookieFactory,

@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*
 import java.time.OffsetDateTime
 
 @RestController
-@RequestMapping("/api/v1/rooms/{roomId}/events")
+@RequestMapping("/v1/rooms/{roomId}/events")
 class RoomEventController(
     private val roomEventService: RoomEventService,
     private val idempotencyService: IdempotencyService,

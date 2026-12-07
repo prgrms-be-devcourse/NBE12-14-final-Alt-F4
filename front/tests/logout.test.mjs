@@ -37,7 +37,7 @@ test("로그아웃 성공을 확인한 뒤 세션과 캐시를 지우고 로그�
   try {
     await app.mount(); await clickLogout(app);
     assert.equal(app.session.getStatus(), "authenticated");
-    assert.equal(app.requests[0].url, "https://api.example.test/api/v1/auth/logout");
+    assert.equal(app.requests[0].url, "https://api.example.test/v1/auth/logout");
     assert.equal(app.requests[0].options.credentials, "include");
     assert.equal(app.requests[0].options.headers.has("Authorization"), false);
     await finish(app, 204);
