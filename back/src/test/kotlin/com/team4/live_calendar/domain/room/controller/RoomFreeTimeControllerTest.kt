@@ -114,7 +114,7 @@ class RoomFreeTimeControllerTest(
         roomId: Long = room.id,
         from: String = "2026-11-23T15:00:00Z",
         to: String = "2026-11-25T15:00:00Z",
-    ) = mockMvc.get("/api/v1/rooms/{roomId}/free-times", publicIds.encode(PublicIdKind.ROOM, roomId)) {
+    ) = mockMvc.get("/v1/rooms/{roomId}/free-times", publicIds.encode(PublicIdKind.ROOM, roomId)) {
         with(loginAs(user))
         param("from", from)
         param("to", to)

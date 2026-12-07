@@ -70,7 +70,7 @@ class EventIdempotencyTest(
     """
 
     private fun postEvent(key: String?, json: String = createJson()): ResultActionsDsl =
-        mockMvc.post("/api/v1/events") {
+        mockMvc.post("/v1/events") {
             with(loginAs(owner))
             if (key != null) header(IdempotencyService.HEADER, key)
             contentType = MediaType.APPLICATION_JSON
@@ -78,7 +78,7 @@ class EventIdempotencyTest(
         }
 
     private fun patchEvent(id: Long, key: String, json: String, scope: String? = null, occurrenceStart: String? = null): ResultActionsDsl =
-        mockMvc.patch("/api/v1/events/${code(PublicIdKind.EVENT, id)}") {
+        mockMvc.patch("/v1/events/${code(PublicIdKind.EVENT, id)}") {
             with(loginAs(owner))
             header(IdempotencyService.HEADER, key)
             if (scope != null) param("scope", scope)

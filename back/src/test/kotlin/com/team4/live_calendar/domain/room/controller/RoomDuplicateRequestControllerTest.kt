@@ -105,7 +105,7 @@ class RoomDuplicateRequestControllerTest(
         """{"title":"$title","startAt":"2026-11-25T$start:00+09:00","endAt":"2026-11-25T15:30:00+09:00"${version?.let { ",\"version\":$it" } ?: ""}}"""
 
     private fun createRoom(key: String?, name: String = "스터디") =
-        mockMvc.post("/api/v1/rooms") {
+        mockMvc.post("/v1/rooms") {
             with(loginAs(owner))
             key?.let { header(IdempotencyService.HEADER, it) }
             contentType = MediaType.APPLICATION_JSON
@@ -113,7 +113,7 @@ class RoomDuplicateRequestControllerTest(
         }
 
     private fun confirm(key: String?, body: String = eventJson()) =
-        mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events") {
+        mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events") {
             with(loginAs(owner))
             key?.let { header(IdempotencyService.HEADER, it) }
             contentType = MediaType.APPLICATION_JSON
@@ -121,7 +121,7 @@ class RoomDuplicateRequestControllerTest(
         }
 
     private fun update(by: User, eventId: Long, key: String, body: String) =
-        mockMvc.patch("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, eventId)}") {
+        mockMvc.patch("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, eventId)}") {
             with(loginAs(by))
             header(IdempotencyService.HEADER, key)
             contentType = MediaType.APPLICATION_JSON
@@ -129,20 +129,20 @@ class RoomDuplicateRequestControllerTest(
         }
 
     private fun cancel(eventId: Long, key: String) =
-        mockMvc.delete("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, eventId)}") {
+        mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, eventId)}") {
             with(loginAs(owner))
             header(IdempotencyService.HEADER, key)
         }
 
     private fun sendChat(by: User, text: String, clientMessageId: String?) =
-        mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
+        mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
             content = clientMessageId?.let { """{"content":"$text","clientMessageId":"$it"}""" } ?: """{"content":"$text"}"""
         }
 
     private fun roomEventCount(): Int =
-        mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events") {
+        mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events") {
             with(loginAs(owner))
             param("from", "2026-11-23T15:00:00Z")
             param("to", "2026-11-28T15:00:00Z")
@@ -256,7 +256,7 @@ class RoomDuplicateRequestControllerTest(
             status { isCreated() }
             jsonPath("$.id") { value(first) }
         }
-        mockMvc.get("/api/v1/rooms") { with(loginAs(owner)) }
+        mockMvc.get("/v1/rooms") { with(loginAs(owner)) }
             .andExpect { jsonPath("$.length()") { value(2) } } // setUp의 방 + 새 방 하나
     }
 
@@ -304,13 +304,13 @@ class RoomDuplicateRequestControllerTest(
         em.clear()
 
         // when
-        mockMvc.delete("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/members/me") { with(loginAs(guest)) }
+        mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/members/me") { with(loginAs(guest)) }
             .andExpect { status { isNoContent() } }
 
         // then: 남아 있던 초대로 새 초대 없이 돌아올 수 없다
-        mockMvc.get("/api/v1/invitations") { with(loginAs(guest)) }
+        mockMvc.get("/v1/invitations") { with(loginAs(guest)) }
             .andExpect { jsonPath("$.length()") { value(0) } }
-        mockMvc.post("/api/v1/invitations/${code(PublicIdKind.ROOM_INVITATION, invitation.id)}/accept") {
+        mockMvc.post("/v1/invitations/${code(PublicIdKind.ROOM_INVITATION, invitation.id)}/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupId": "${code(PublicIdKind.GROUP, guestGroup.id)}"}"""

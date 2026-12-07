@@ -69,7 +69,7 @@ class CreateIdempotencyTest(
         // given: 그룹이 없는 회원, groupId 없이 보낸다
 
         // when
-        val (first, second) = postTwice("/api/v1/calendars", """{"name": "야구"}""")
+        val (first, second) = postTwice("/v1/calendars", """{"name": "야구"}""")
 
         // then
         assertEquals(first, second)
@@ -80,7 +80,7 @@ class CreateIdempotencyTest(
     @Test
     fun `같은 키로 그룹을 두 번 만들면 하나만 생긴다`() {
         // when
-        val (first, second) = postTwice("/api/v1/groups", """{"name": "운동"}""")
+        val (first, second) = postTwice("/v1/groups", """{"name": "운동"}""")
 
         // then
         assertEquals(first, second)
@@ -94,7 +94,7 @@ class CreateIdempotencyTest(
         persist(Subscribe.create(me, persist(CalendarGroup.create(me, "내 그룹", 0)), calendar, CalendarRole.OWNER, null))
 
         // when
-        val (first, second) = postTwice("/api/v1/categories", """{"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "name": "경기"}""")
+        val (first, second) = postTwice("/v1/categories", """{"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "name": "경기"}""")
 
         // then
         assertEquals(first, second)
@@ -108,9 +108,9 @@ class CreateIdempotencyTest(
         val calendar = persist(Calendar.create("야구", null, null))
         persist(Subscribe.create(me, persist(CalendarGroup.create(me, "내 그룹", 0)), calendar, CalendarRole.OWNER, null))
         val requests = listOf(
-            "/api/v1/calendars" to """{"name": "축구"}""",
-            "/api/v1/groups" to """{"name": "운동"}""",
-            "/api/v1/categories" to """{"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "name": "경기"}""",
+            "/v1/calendars" to """{"name": "축구"}""",
+            "/v1/groups" to """{"name": "운동"}""",
+            "/v1/categories" to """{"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "name": "경기"}""",
         )
 
         // when & then

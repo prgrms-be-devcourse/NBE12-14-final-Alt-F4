@@ -6,19 +6,19 @@ import type { NotificationItem, NotificationPage, UnreadNotificationCount } from
 const PAGE_SIZE = 20;
 
 export function fetchNotifications(page: number) {
-  return api<NotificationPage>("/api/v1/notifications", { query: { page, size: PAGE_SIZE } });
+  return api<NotificationPage>("/v1/notifications", { query: { page, size: PAGE_SIZE } });
 }
 
 export function fetchUnreadNotificationCount() {
-  return api<UnreadNotificationCount>("/api/v1/notifications/unread-count");
+  return api<UnreadNotificationCount>("/v1/notifications/unread-count");
 }
 
 export function markNotificationRead(id: string) {
-  return api<void>(`/api/v1/notifications/${id}`, { method: "PATCH" });
+  return api<void>(`/v1/notifications/${id}`, { method: "PATCH" });
 }
 
 export function markAllNotificationsRead() {
-  return api<void>("/api/v1/notifications", { method: "PATCH" });
+  return api<void>("/v1/notifications", { method: "PATCH" });
 }
 
 export async function connectNotificationStream(
@@ -60,7 +60,7 @@ async function requestNotificationStream(signal: AbortSignal): Promise<Response>
     if (!(await refreshSession()) || signal.aborted) return new Response(null, { status: 401 });
     return requestNotificationStream(signal);
   }
-  return fetch(`${API_URL}/api/v1/notifications/stream`, {
+  return fetch(`${API_URL}/v1/notifications/stream`, {
     headers: { Accept: "text/event-stream", Authorization: `Bearer ${token}` },
     credentials: "include",
     signal,

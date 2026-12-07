@@ -447,18 +447,18 @@ class CalendarMemberInvitationControllerTest(
         calendarId: Long = checkNotNull(calendar.id),
         tag: String = publicIds.encode(PublicIdKind.USER, checkNotNull(invitee.id)),
         role: CalendarRole = CalendarRole.EDITOR,
-    ) = mockMvc.post("/api/v1/calendars/{calendarId}/invitations", code(PublicIdKind.CALENDAR, calendarId)) {
+    ) = mockMvc.post("/v1/calendars/{calendarId}/invitations", code(PublicIdKind.CALENDAR, calendarId)) {
         with(loginAs(requester))
         contentType = MediaType.APPLICATION_JSON
         content = """{"inviteeTag": "$tag", "role": "$role"}"""
     }
 
-    private fun getReceivedInvitations(user: User) = mockMvc.get("/api/v1/calendar-invitations") {
+    private fun getReceivedInvitations(user: User) = mockMvc.get("/v1/calendar-invitations") {
         with(loginAs(user))
     }
 
     private fun acceptRequest(invitationId: Long, groupId: Any?, requester: User = invitee) =
-        mockMvc.post("/api/v1/calendar-invitations/{invitationId}/accept", code(PublicIdKind.CALENDAR_INVITATION, invitationId)) {
+        mockMvc.post("/v1/calendar-invitations/{invitationId}/accept", code(PublicIdKind.CALENDAR_INVITATION, invitationId)) {
             with(loginAs(requester))
             contentType = MediaType.APPLICATION_JSON
             content = when (groupId) {
@@ -469,7 +469,7 @@ class CalendarMemberInvitationControllerTest(
         }
 
     private fun declineRequest(invitationId: Long, requester: User = invitee) =
-        mockMvc.post("/api/v1/calendar-invitations/{invitationId}/decline", code(PublicIdKind.CALENDAR_INVITATION, invitationId)) {
+        mockMvc.post("/v1/calendar-invitations/{invitationId}/decline", code(PublicIdKind.CALENDAR_INVITATION, invitationId)) {
             with(loginAs(requester))
         }
 

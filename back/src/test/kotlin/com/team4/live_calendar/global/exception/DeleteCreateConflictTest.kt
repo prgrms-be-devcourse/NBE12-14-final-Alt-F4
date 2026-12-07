@@ -102,7 +102,7 @@ class DeleteCreateConflictTest(
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
     private fun postEvent(categoryId: Long, key: String): MvcResult =
-        mockMvc.post("/api/v1/events") {
+        mockMvc.post("/v1/events") {
             with(loginAs(owner))
             header(IdempotencyService.HEADER, key)
             contentType = MediaType.APPLICATION_JSON
@@ -113,7 +113,7 @@ class DeleteCreateConflictTest(
         }.andReturn()
 
     private fun deleteGroup(groupId: Long): MvcResult =
-        mockMvc.delete("/api/v1/groups/${code(PublicIdKind.GROUP, groupId)}") { with(loginAs(owner)) }.andReturn()
+        mockMvc.delete("/v1/groups/${code(PublicIdKind.GROUP, groupId)}") { with(loginAs(owner)) }.andReturn()
 
     private fun countEventsInCalendar(): Long =
         jdbcTemplate.queryForObject("select count(*) from events where calendar_id = ?", Long::class.java, calendar.id)!!

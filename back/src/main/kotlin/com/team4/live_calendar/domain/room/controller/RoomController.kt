@@ -13,7 +13,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
 
 @RestController
-@RequestMapping("/api/v1/rooms")
+@RequestMapping("/v1/rooms")
 class RoomController(
     private val roomService: RoomService,
     private val idempotencyService: IdempotencyService,

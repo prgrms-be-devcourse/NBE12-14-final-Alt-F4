@@ -119,7 +119,7 @@ class RoomSharedEventControllerTest(
     ).id
 
     // 조율 기간(11/24~28 서울)을 덮는 조회 구간
-    private fun sharedEvents(user: User) = mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
+    private fun sharedEvents(user: User) = mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
         with(loginAs(user))
         param("from", "2026-11-23T15:00:00Z")
         param("to", "2026-11-28T15:00:00Z")
@@ -136,7 +136,7 @@ class RoomSharedEventControllerTest(
         val ids = listOf(createEvent("A"), createEvent("B"), createEvent("C"))
 
         // when
-        val result = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = """{"eventIds": [${ids.joinToString { "\"${code(PublicIdKind.EVENT, it)}\"" }}]}"""
@@ -179,7 +179,7 @@ class RoomSharedEventControllerTest(
         )
 
         // when
-        val result = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = """{"eventIds": ["${code(PublicIdKind.EVENT, confirmed)}"]}"""
@@ -202,7 +202,7 @@ class RoomSharedEventControllerTest(
         val game = createEvent(calendarId = requireNotNull(publicCalendar.id), by = publisher)
 
         // when
-        val result = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = """{"eventIds": ["${code(PublicIdKind.EVENT, game)}"]}"""
@@ -259,7 +259,7 @@ class RoomSharedEventControllerTest(
     @Test
     fun `조회 구간이 93일을 넘으면 400 INVALID_DATE_RANGE`() {
         // when
-        val result = mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
+        val result = mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
             with(loginAs(owner))
             param("from", "2026-11-01T00:00:00Z")
             param("to", "2027-03-01T00:00:00Z")
@@ -291,7 +291,7 @@ class RoomSharedEventControllerTest(
         roomSharedEventService.share(requireNotNull(guest.id), openRoom.id, SharedEventCreateRequest(listOf(eventId)))
 
         // when: 2/22 주 (서울)
-        val result = mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, openRoom.id)}/shared-events") {
+        val result = mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, openRoom.id)}/shared-events") {
             with(loginAs(guest))
             param("from", "2027-02-21T15:00:00Z")
             param("to", "2027-02-28T15:00:00Z")
@@ -313,7 +313,7 @@ class RoomSharedEventControllerTest(
         val ownerEvent = createEvent(calendarId = requireNotNull(ownerCalendar.id), by = owner)
 
         // when
-        val result = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = """{"eventIds": ["${code(PublicIdKind.EVENT, ownerEvent)}"]}"""
@@ -379,7 +379,7 @@ class RoomSharedEventControllerTest(
             createEvent("B", "2026-11-26T10:00:00+09:00", "2026-11-26T11:00:00+09:00"))
 
         // when
-        mockMvc.patch("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events/${code(PublicIdKind.SHARED_EVENT, sharedIds[0])}") {
+        mockMvc.patch("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events/${code(PublicIdKind.SHARED_EVENT, sharedIds[0])}") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = """{"displayMode": "CALENDAR_NAME_AND_TIME"}"""
@@ -452,7 +452,7 @@ class RoomSharedEventControllerTest(
         val sharedId = share(createEvent()).first()
 
         // when
-        val result = mockMvc.patch("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events/${code(PublicIdKind.SHARED_EVENT, sharedId)}") {
+        val result = mockMvc.patch("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events/${code(PublicIdKind.SHARED_EVENT, sharedId)}") {
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """{"displayMode": "CALENDAR_NAME_AND_TIME"}"""

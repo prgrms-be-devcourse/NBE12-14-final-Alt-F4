@@ -83,7 +83,7 @@ class RoomInvitationControllerTest(
     private fun invite(target: User = invitee): Long =
         roomInvitationService.invite(requireNotNull(owner.id), room.id, RoomInvitationCreateRequest(requireNotNull(target.id))).id
 
-    private fun inviteRequest(tag: String) = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invitations") {
+    private fun inviteRequest(tag: String) = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invitations") {
         with(loginAs(owner))
         contentType = MediaType.APPLICATION_JSON
         content = """{"inviteeTag": "$tag"}"""
@@ -92,7 +92,7 @@ class RoomInvitationControllerTest(
     private fun inviteRequest(target: User) = inviteRequest(tagOf(target))
 
     private fun acceptRequest(invitationId: Long, by: User, group: CalendarGroup) =
-        mockMvc.post("/api/v1/invitations/${code(PublicIdKind.ROOM_INVITATION, invitationId)}/accept") {
+        mockMvc.post("/v1/invitations/${code(PublicIdKind.ROOM_INVITATION, invitationId)}/accept") {
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupId": "${code(PublicIdKind.GROUP, group.id)}"}"""
@@ -103,7 +103,7 @@ class RoomInvitationControllerTest(
     @Test
     fun `태그로 찾으면 그 회원의 태그와 닉네임만 나온다`() {
         // when
-        val result = mockMvc.get("/api/v1/users/tags/${tagOf(invitee)}") { with(loginAs(owner)) }
+        val result = mockMvc.get("/v1/users/tags/${tagOf(invitee)}") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
@@ -118,7 +118,7 @@ class RoomInvitationControllerTest(
     @Test
     fun `태그는 소문자로 보내도 같은 회원이다`() {
         // when
-        val result = mockMvc.get("/api/v1/users/tags/${tagOf(invitee).lowercase()}") { with(loginAs(owner)) }
+        val result = mockMvc.get("/v1/users/tags/${tagOf(invitee).lowercase()}") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
@@ -133,7 +133,7 @@ class RoomInvitationControllerTest(
         val twin = persist(User.signUp("twin@mail.com", "{bcrypt}hash", "초대받은회원"))
 
         // when
-        val result = mockMvc.get("/api/v1/users/tags/${tagOf(twin)}") { with(loginAs(owner)) }
+        val result = mockMvc.get("/v1/users/tags/${tagOf(twin)}") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
@@ -151,7 +151,7 @@ class RoomInvitationControllerTest(
 
         tags.forEach { tag ->
             // when
-            val result = mockMvc.get("/api/v1/users/tags/${tag}") { with(loginAs(owner)) }
+            val result = mockMvc.get("/v1/users/tags/${tag}") { with(loginAs(owner)) }
 
             // then
             result.andExpect {
@@ -164,7 +164,7 @@ class RoomInvitationControllerTest(
     @Test
     fun `내 태그로 찾으면 나도 나오지만 나를 초대하면 409 ALREADY_ROOM_MEMBER`() {
         // when
-        val found = mockMvc.get("/api/v1/users/tags/${tagOf(owner)}") { with(loginAs(owner)) }
+        val found = mockMvc.get("/v1/users/tags/${tagOf(owner)}") { with(loginAs(owner)) }
         val invited = inviteRequest(owner)
 
         // then
@@ -178,7 +178,7 @@ class RoomInvitationControllerTest(
     @Test
     fun `내 정보에 내 태그가 나온다`() {
         // when
-        val result = mockMvc.get("/api/v1/users/me") { with(loginAs(invitee)) }
+        val result = mockMvc.get("/v1/users/me") { with(loginAs(invitee)) }
 
         // then
         result.andExpect {
@@ -250,7 +250,7 @@ class RoomInvitationControllerTest(
         invite()
 
         // when
-        val result = mockMvc.get("/api/v1/invitations") { with(loginAs(invitee)) }
+        val result = mockMvc.get("/v1/invitations") { with(loginAs(invitee)) }
 
         // then
         result.andExpect {
@@ -274,7 +274,7 @@ class RoomInvitationControllerTest(
             jsonPath("$.roomId") { value(code(PublicIdKind.ROOM, room.id)) }
         }
         assertNotNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(invitee.id)))
-        mockMvc.get("/api/v1/invitations") { with(loginAs(invitee)) }
+        mockMvc.get("/v1/invitations") { with(loginAs(invitee)) }
             .andExpect { jsonPath("$.length()") { value(0) } }
     }
 
@@ -286,7 +286,7 @@ class RoomInvitationControllerTest(
         roomInviteLinkService.accept(requireNotNull(invitee.id), token, RoomJoinRequest(requireNotNull(inviteeGroup.id)))
 
         // when
-        val list = mockMvc.get("/api/v1/invitations") { with(loginAs(invitee)) }
+        val list = mockMvc.get("/v1/invitations") { with(loginAs(invitee)) }
         val accepted = acceptRequest(invitationId, invitee, inviteeGroup)
 
         // then
@@ -327,7 +327,7 @@ class RoomInvitationControllerTest(
             status { isNotFound() }
             jsonPath("$.code") { value("GROUP_NOT_FOUND") }
         }
-        mockMvc.get("/api/v1/invitations") { with(loginAs(invitee)) }
+        mockMvc.get("/v1/invitations") { with(loginAs(invitee)) }
             .andExpect { jsonPath("$.length()") { value(1) } }
     }
 

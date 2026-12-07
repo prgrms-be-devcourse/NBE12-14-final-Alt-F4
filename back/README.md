@@ -146,11 +146,11 @@ IntelliJ에서 `LiveCalendarApplication`을 실행합니다. `local` 프로필�
 ### API 호출해 보기 (Swagger UI)
 
 1. [`/swagger-ui.html`](http://localhost:8080/swagger-ui.html)을 엽니다.
-2. `POST /api/v1/auth/login`을 실행하고 응답의 `accessToken` 값을 복사합니다.
+2. `POST /v1/auth/login`을 실행하고 응답의 `accessToken` 값을 복사합니다.
 3. 오른쪽 위 **Authorize**에 값을 붙여 넣습니다. `Bearer `는 Swagger가 붙이므로 토큰 값만 넣습니다.
-4. 자물쇠가 표시된 API를 실행합니다. 인증 API(`/api/v1/auth/*`)는 토큰 없이 호출됩니다.
+4. 자물쇠가 표시된 API를 실행합니다. 인증 API(`/v1/auth/*`)는 토큰 없이 호출됩니다.
 
-Access Token은 30분 뒤 만료됩니다. 그때는 `POST /api/v1/auth/refresh`로 새 토큰을 받아 다시 Authorize에 넣습니다(Refresh Token 쿠키는 브라우저가 자동으로 보냅니다).
+Access Token은 30분 뒤 만료됩니다. 그때는 `POST /v1/auth/refresh`로 새 토큰을 받아 다시 Authorize에 넣습니다(Refresh Token 쿠키는 브라우저가 자동으로 보냅니다).
 
 ### WebSocket 연결해 보기 (브라우저 콘솔)
 
@@ -164,10 +164,10 @@ Access Token은 30분 뒤 만료됩니다. 그때는 `POST /api/v1/auth/refresh`
 | 기타 | 하트비트 10초, 메시지 최대 8KB. 허용 Origin은 HTTP CORS와 같은 `app.cors.allowed-origins`입니다 |
 
 1. 앱을 실행하고 [`/actuator/health`](http://localhost:8080/actuator/health)를 엽니다. 같은 출처(`localhost:8080`)는 Origin 목록과 상관없이 연결됩니다.
-2. 개발자 도구 Console에서 아래를 실행합니다. 이메일·비밀번호·캘린더 ID는 내 값으로 바꿉니다(캘린더 ID는 `GET /api/v1/groups`에서 확인). 처음 붙여 넣을 때 크롬이 `allow pasting` 입력을 요구할 수 있습니다.
+2. 개발자 도구 Console에서 아래를 실행합니다. 이메일·비밀번호·캘린더 ID는 내 값으로 바꿉니다(캘린더 ID는 `GET /v1/groups`에서 확인). 처음 붙여 넣을 때 크롬이 `allow pasting` 입력을 요구할 수 있습니다.
 
 ```js
-const res = await fetch("/api/v1/auth/login", {
+const res = await fetch("/v1/auth/login", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ email: "내 이메일", password: "내 비밀번호" }),

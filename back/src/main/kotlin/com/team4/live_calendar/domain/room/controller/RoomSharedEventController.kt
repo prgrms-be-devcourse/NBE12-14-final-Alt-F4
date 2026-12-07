@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.*
 
 // 명세서의 /shared-schedules를 일정 API 이름(/events)에 맞춰 /shared-events로 쓴다
 @RestController
-@RequestMapping("/api/v1/rooms/{roomId}/shared-events")
+@RequestMapping("/v1/rooms/{roomId}/shared-events")
 class RoomSharedEventController(
     private val roomSharedEventService: RoomSharedEventService,
 ) {

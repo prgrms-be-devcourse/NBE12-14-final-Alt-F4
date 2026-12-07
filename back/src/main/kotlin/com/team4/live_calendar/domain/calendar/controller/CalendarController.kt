@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController
 
 // 구독 해지(DELETE /{calendarId}/subscription)는 SubscribeController가 같은 기본 경로에서 맡는다
 @RestController
-@RequestMapping("/api/v1/calendars")
+@RequestMapping("/v1/calendars")
 class CalendarController(
     private val calendarService: CalendarService,
     private val idempotencyService: IdempotencyService,

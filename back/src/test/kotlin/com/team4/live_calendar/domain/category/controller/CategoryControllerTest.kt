@@ -81,7 +81,7 @@ class CategoryControllerTest(
         val calendar = myCalendar()
 
         // when
-        val result = mockMvc.post("/api/v1/categories") {
+        val result = mockMvc.post("/v1/categories") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
@@ -110,7 +110,7 @@ class CategoryControllerTest(
             createJson(calendar.id, "멘토링", color = "#".repeat(31)),
         ).forEach { body ->
             // when
-            val result = mockMvc.post("/api/v1/categories") {
+            val result = mockMvc.post("/v1/categories") {
                 header(IdempotencyService.HEADER, UUID.randomUUID().toString())
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
@@ -128,7 +128,7 @@ class CategoryControllerTest(
     @Test
     fun `생성에서 calendarId가 없으면 400 INVALID_INPUT이고 errors에 calendarId가 나온다`() {
         // when
-        val result = mockMvc.post("/api/v1/categories") {
+        val result = mockMvc.post("/v1/categories") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
@@ -149,7 +149,7 @@ class CategoryControllerTest(
         val calendar = myCalendar()
 
         // when
-        val result = mockMvc.post("/api/v1/categories") {
+        val result = mockMvc.post("/v1/categories") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
@@ -166,7 +166,7 @@ class CategoryControllerTest(
         val calendar = myCalendar()
 
         // when
-        val result = mockMvc.post("/api/v1/categories") {
+        val result = mockMvc.post("/v1/categories") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(other))
             contentType = MediaType.APPLICATION_JSON
@@ -183,7 +183,7 @@ class CategoryControllerTest(
     @Test
     fun `없는 캘린더에 만들면 404 CALENDAR_NOT_FOUND`() {
         // when
-        val result = mockMvc.post("/api/v1/categories") {
+        val result = mockMvc.post("/v1/categories") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
@@ -205,7 +205,7 @@ class CategoryControllerTest(
         val category = myCategory()
 
         // when
-        val result = mockMvc.patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
+        val result = mockMvc.patch("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = updateJson("1:1 멘토링", "#34A853")
@@ -233,7 +233,7 @@ class CategoryControllerTest(
             updateJson("멘토링", color = "#".repeat(31)),
         ).forEach { body ->
             // when
-            val result = mockMvc.patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
+            val result = mockMvc.patch("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
                 content = body
@@ -254,7 +254,7 @@ class CategoryControllerTest(
         join(other, category.calendar, CalendarRole.VIEWER)
 
         // when
-        val result = mockMvc.patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
+        val result = mockMvc.patch("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
             with(loginAs(other))
             contentType = MediaType.APPLICATION_JSON
             content = updateJson("1:1 멘토링")
@@ -270,7 +270,7 @@ class CategoryControllerTest(
     @Test
     fun `없는 카테고리를 고치면 404 CATEGORY_NOT_FOUND`() {
         // when
-        val result = mockMvc.patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, Long.MAX_VALUE)}") {
+        val result = mockMvc.patch("/v1/categories/${code(PublicIdKind.CATEGORY, Long.MAX_VALUE)}") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = updateJson("1:1 멘토링")
@@ -291,7 +291,7 @@ class CategoryControllerTest(
         val category = myCategory()
 
         // when
-        val result = mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") { with(loginAs(me)) }
 
         // then
         result.andExpect { status { isNoContent() } }
@@ -306,7 +306,7 @@ class CategoryControllerTest(
         join(other, category.calendar, CalendarRole.VIEWER)
 
         // when
-        val result = mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") { with(loginAs(other)) }
+        val result = mockMvc.delete("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") { with(loginAs(other)) }
 
         // then
         result.andExpect {
@@ -318,7 +318,7 @@ class CategoryControllerTest(
     @Test
     fun `없는 카테고리를 지우면 404 CATEGORY_NOT_FOUND`() {
         // when
-        val result = mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, Long.MAX_VALUE)}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/v1/categories/${code(PublicIdKind.CATEGORY, Long.MAX_VALUE)}") { with(loginAs(me)) }
 
         // then
         result.andExpect {
@@ -330,7 +330,7 @@ class CategoryControllerTest(
     @Test
     fun `로그인 없이 부르면 401 UNAUTHORIZED`() {
         // when
-        val result = mockMvc.post("/api/v1/categories") {
+        val result = mockMvc.post("/v1/categories") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             contentType = MediaType.APPLICATION_JSON
             content = createJson(1)
@@ -352,8 +352,8 @@ class CategoryControllerTest(
         join(other, category.calendar, CalendarRole.VIEWER)
 
         // when
-        val hide = mockMvc.put("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
-        val show = mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
+        val hide = mockMvc.put("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
+        val show = mockMvc.delete("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
 
         // then
         hide.andExpect { status { isNoContent() } }
@@ -363,8 +363,8 @@ class CategoryControllerTest(
     @Test
     fun `없는 카테고리를 숨기거나 복원하면 404 CATEGORY_NOT_FOUND`() {
         // when
-        val hide = mockMvc.put("/api/v1/categories/-1/hidden") { with(loginAs(me)) }
-        val show = mockMvc.delete("/api/v1/categories/-1/hidden") { with(loginAs(me)) }
+        val hide = mockMvc.put("/v1/categories/-1/hidden") { with(loginAs(me)) }
+        val show = mockMvc.delete("/v1/categories/-1/hidden") { with(loginAs(me)) }
 
         // then
         listOf(hide, show).forEach {
@@ -381,8 +381,8 @@ class CategoryControllerTest(
         val category = myCategory()
 
         // when
-        val hide = mockMvc.put("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
-        val show = mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
+        val hide = mockMvc.put("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
+        val show = mockMvc.delete("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
 
         // then
         listOf(hide, show).forEach {
@@ -399,11 +399,11 @@ class CategoryControllerTest(
         val category = myCategory()
 
         // when & then
-        mockMvc.put("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden").andExpect {
+        mockMvc.put("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden").andExpect {
             status { isUnauthorized() }
             jsonPath("$.code") { value("UNAUTHORIZED") }
         }
-        mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden").andExpect { status { isUnauthorized() } }
+        mockMvc.delete("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden").andExpect { status { isUnauthorized() } }
     }
 
     // ===== 색 형식 =====
@@ -415,7 +415,7 @@ class CategoryControllerTest(
         val category = myCategory()
 
         // when & then
-        mockMvc.post("/api/v1/categories") {
+        mockMvc.post("/v1/categories") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
@@ -425,7 +425,7 @@ class CategoryControllerTest(
             jsonPath("$.color") { value("#3b82f6") }
         }
         listOf("abc", "red", "", "#12345", "javascript:alert(1)").forEach { color ->
-            mockMvc.post("/api/v1/categories") {
+            mockMvc.post("/v1/categories") {
                 header(IdempotencyService.HEADER, UUID.randomUUID().toString())
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
@@ -435,7 +435,7 @@ class CategoryControllerTest(
                 jsonPath("$.code") { value("INVALID_INPUT") }
                 jsonPath("$.errors[0].field") { value("color") }
             }
-            mockMvc.patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
+            mockMvc.patch("/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
                 content = updateJson("멘토링", color)

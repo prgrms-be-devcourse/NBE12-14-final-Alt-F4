@@ -92,7 +92,7 @@ class UserWithdrawControllerTest(
     // 탈퇴할 회원은 가입 API로 만들어 진짜 비밀번호 해시를 갖게 한다
     @BeforeEach
     fun setUp() {
-        mockMvc.post("/api/v1/auth/signup") {
+        mockMvc.post("/v1/auth/signup") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"email":"$EMAIL","password":"$PASSWORD","nickname":"회원"}"""
         }.andExpect { status { isCreated() } }
@@ -105,7 +105,7 @@ class UserWithdrawControllerTest(
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
     private fun withdraw(password: String = PASSWORD) =
-        mockMvc.delete("/api/v1/users/me") {
+        mockMvc.delete("/v1/users/me") {
             with(loginAs(member))
             contentType = MediaType.APPLICATION_JSON
             content = """{"password":"$password"}"""
@@ -196,11 +196,11 @@ class UserWithdrawControllerTest(
         withdraw().andExpect { status { isNoContent() } }
 
         // when
-        val login = mockMvc.post("/api/v1/auth/login") {
+        val login = mockMvc.post("/v1/auth/login") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"email":"$EMAIL","password":"$PASSWORD"}"""
         }
-        val signup = mockMvc.post("/api/v1/auth/signup") {
+        val signup = mockMvc.post("/v1/auth/signup") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"email":"$EMAIL","password":"$PASSWORD","nickname":"새회원"}"""
         }
@@ -213,14 +213,14 @@ class UserWithdrawControllerTest(
     @Test
     fun `탈퇴하면 Refresh Token으로 재발급할 수 없다`() {
         // given: 로그인해서 받은 Refresh Token
-        val refreshToken = mockMvc.post("/api/v1/auth/login") {
+        val refreshToken = mockMvc.post("/v1/auth/login") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"email":"$EMAIL","password":"$PASSWORD"}"""
         }.andReturn().response.getCookie(RefreshTokenCookieFactory.COOKIE_NAME)!!.value
         withdraw().andExpect { status { isNoContent() } }
 
         // when
-        val result = mockMvc.post("/api/v1/auth/refresh") {
+        val result = mockMvc.post("/v1/auth/refresh") {
             cookie(Cookie(RefreshTokenCookieFactory.COOKIE_NAME, refreshToken))
         }
 
@@ -235,8 +235,8 @@ class UserWithdrawControllerTest(
         withdraw().andExpect { status { isNoContent() } }
 
         // when
-        val me = mockMvc.get("/api/v1/users/me") { with(loginAs(member)) }
-        val byTag = mockMvc.get("/api/v1/users/tags/${tag}") { with(loginAs(other)) }
+        val me = mockMvc.get("/v1/users/me") { with(loginAs(member)) }
+        val byTag = mockMvc.get("/v1/users/tags/${tag}") { with(loginAs(other)) }
 
         // then
         me.andExpect { jsonPath("$.code") { value("USER_NOT_FOUND") } }
@@ -269,7 +269,7 @@ class UserWithdrawControllerTest(
         assertTrue(calendarInvitationRepository.findAllByCalendarIdAndStatus(sharedCalendar, InvitationStatus.ACTIVE).isEmpty())
         // 남은 이용자는 계속 보고 편집한다 (캘린더가 사라지지 않는다)
         assertNotNull(subscribeRepository.findByUserIdAndCalendarId(requireNotNull(other.id), sharedCalendar))
-        mockMvc.get("/api/v1/calendars/${code(PublicIdKind.CALENDAR, sharedCalendar)}") { with(loginAs(other)) }
+        mockMvc.get("/v1/calendars/${code(PublicIdKind.CALENDAR, sharedCalendar)}") { with(loginAs(other)) }
             .andExpect { status { isOk() } }
         assertNotNull(createEvent(other, sharedCalendar))
     }
@@ -347,7 +347,7 @@ class UserWithdrawControllerTest(
         assertNull(subscribeRepository.findByUserIdAndCalendarId(requireNotNull(member.id), joinedRoom.calendarId))
         val messages = roomMessageRepository.findRecent(roomPk(joinedRoom), null, org.springframework.data.domain.PageRequest.of(0, 10))
         assertEquals(User.WITHDRAWN_NICKNAME, messages.single().member.user.nickname)
-        mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, joinedRoom.id)}/messages") { with(loginAs(other)) }
+        mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, joinedRoom.id)}/messages") { with(loginAs(other)) }
             .andExpect { jsonPath("$[0].nickname") { value(User.WITHDRAWN_NICKNAME) } }
     }
 
@@ -373,7 +373,7 @@ class UserWithdrawControllerTest(
         withdraw().andExpect { status { isNoContent() } }
 
         // when
-        val result = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, ownerRoom.id)}/invitations") {
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, ownerRoom.id)}/invitations") {
             with(loginAs(other))
             contentType = MediaType.APPLICATION_JSON
             content = """{"inviteeTag":"$tag"}"""

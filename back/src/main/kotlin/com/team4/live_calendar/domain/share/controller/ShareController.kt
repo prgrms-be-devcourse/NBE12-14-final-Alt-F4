@@ -38,7 +38,7 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
 
 @RestController
-@RequestMapping("/api/v1/shares")
+@RequestMapping("/v1/shares")
 class ShareController(
     private val shareService: ShareService,
     private val subscribeService: SubscribeService,

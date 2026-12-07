@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController
 
 // 노션 API 명세서는 /schedules 이지만, 엔티티·테이블 이름(Event)에 맞춰 /events 로 통일
 @RestController
-@RequestMapping("/api/v1/events")
+@RequestMapping("/v1/events")
 class EventController(
     private val eventService: EventService,
     private val idempotencyService: IdempotencyService,

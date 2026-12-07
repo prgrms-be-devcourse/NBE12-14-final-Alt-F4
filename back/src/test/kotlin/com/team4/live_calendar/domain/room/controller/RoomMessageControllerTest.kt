@@ -86,14 +86,14 @@ class RoomMessageControllerTest(
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
     private fun send(by: User, text: String, clientMessageId: String = UUID.randomUUID().toString()) =
-        mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
+        mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
             content = """{"content": "$text", "clientMessageId": "$clientMessageId"}"""
         }
 
     private fun messages(user: User, before: Long? = null) =
-        mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
+        mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
             with(loginAs(user))
             before?.let { param("before", code(PublicIdKind.ROOM_MESSAGE, it)) }
         }

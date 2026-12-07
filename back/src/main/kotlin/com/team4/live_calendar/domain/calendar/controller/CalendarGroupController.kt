@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController
 
 // 노션 API 명세서의 그룹 수정은 PATCH /groups 이지만, 어떤 그룹인지 알아야 해서 /groups/{id} 로 받는다
 @RestController
-@RequestMapping("/api/v1/groups")
+@RequestMapping("/v1/groups")
 class CalendarGroupController(
     private val calendarGroupService: CalendarGroupService,
     private val idempotencyService: IdempotencyService,

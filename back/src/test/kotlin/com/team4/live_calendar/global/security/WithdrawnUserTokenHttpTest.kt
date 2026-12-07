@@ -30,7 +30,7 @@ class WithdrawnUserTokenHttpTest(
     private fun newUser(): User = User.signUp("token@mail.com", "{bcrypt}hash", "회원").also { em.persist(it) }
 
     private fun getGroups(token: String) =
-        mockMvc.get("/api/v1/groups") { header(HttpHeaders.AUTHORIZATION, "Bearer $token") }
+        mockMvc.get("/v1/groups") { header(HttpHeaders.AUTHORIZATION, "Bearer $token") }
 
     @Test
     fun `탈퇴한 회원의 남은 Access Token은 조회 API에서도 401이다`() {

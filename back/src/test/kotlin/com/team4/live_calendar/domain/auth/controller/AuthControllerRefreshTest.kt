@@ -37,14 +37,14 @@ class AuthControllerRefreshTest(
 
     @BeforeEach
     fun setUp() {
-        mockMvc.post("/api/v1/auth/signup") {
+        mockMvc.post("/v1/auth/signup") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"email":"test@mail.com","password":"password1!","nickname":"test"}"""
         }
     }
 
     private fun loginAndGetRefreshCookie(): Cookie {
-        val response = mockMvc.post("/api/v1/auth/login") {
+        val response = mockMvc.post("/v1/auth/login") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"email":"test@mail.com","password":"password1!"}"""
         }.andReturn().response
@@ -52,7 +52,7 @@ class AuthControllerRefreshTest(
     }
 
     private fun refresh(cookie: Cookie) =
-        mockMvc.post("/api/v1/auth/refresh") { cookie(cookie) }
+        mockMvc.post("/v1/auth/refresh") { cookie(cookie) }
 
     @Test
     fun `로그인하면 HttpOnly Refresh Token 쿠키가 발급된다`() {
@@ -61,7 +61,7 @@ class AuthControllerRefreshTest(
 
         // then
         assertTrue(cookie.isHttpOnly)
-        assertEquals("/api/v1/auth", cookie.path)
+        assertEquals("/v1/auth", cookie.path)
     }
 
     @Test
@@ -123,7 +123,7 @@ class AuthControllerRefreshTest(
         val renewed = assertNotNull(refresh(old).andReturn().response.getCookie(cookieName))
 
         // when
-        mockMvc.post("/api/v1/auth/logout") { cookie(renewed) }.andExpect { status { isNoContent() } }
+        mockMvc.post("/v1/auth/logout") { cookie(renewed) }.andExpect { status { isNoContent() } }
 
         // then: 30초 안이라도 옛 토큰으로 다시 받을 수 없다
         refresh(old).andExpect { status { isUnauthorized() } }
@@ -142,7 +142,7 @@ class AuthControllerRefreshTest(
     @Test
     fun `쿠키 없이 재발급하면 401`() {
         // when
-        val result = mockMvc.post("/api/v1/auth/refresh")
+        val result = mockMvc.post("/v1/auth/refresh")
 
         // then
         result.andExpect { status { isUnauthorized() } }
@@ -154,7 +154,7 @@ class AuthControllerRefreshTest(
         val cookie = loginAndGetRefreshCookie()
 
         // when
-        val logoutResponse = mockMvc.post("/api/v1/auth/logout") { cookie(cookie) }
+        val logoutResponse = mockMvc.post("/v1/auth/logout") { cookie(cookie) }
             .andExpect { status { isNoContent() } }
             .andReturn().response
 
@@ -166,22 +166,22 @@ class AuthControllerRefreshTest(
     @Test
     fun `로그아웃 응답이 유실돼 같은 쿠키로 다시 요청해도 성공하고 쿠키를 만료시킨다`() {
         val cookie = loginAndGetRefreshCookie()
-        mockMvc.post("/api/v1/auth/logout") { cookie(cookie) }
+        mockMvc.post("/v1/auth/logout") { cookie(cookie) }
             .andExpect { status { isNoContent() } }
 
-        val retried = mockMvc.post("/api/v1/auth/logout") { cookie(cookie) }
+        val retried = mockMvc.post("/v1/auth/logout") { cookie(cookie) }
             .andExpect { status { isNoContent() } }
             .andReturn().response
 
         val expired = assertNotNull(retried.getCookie(cookieName))
         assertEquals(0, expired.maxAge)
-        assertEquals("/api/v1/auth", expired.path)
+        assertEquals("/v1/auth", expired.path)
         refresh(cookie).andExpect { status { isUnauthorized() } }
     }
 
     @Test
     fun `Refresh 쿠키가 이미 없어도 로그아웃은 성공하고 만료 쿠키를 보낸다`() {
-        val response = mockMvc.post("/api/v1/auth/logout")
+        val response = mockMvc.post("/v1/auth/logout")
             .andExpect { status { isNoContent() } }
             .andReturn().response
 
@@ -230,7 +230,7 @@ class AuthControllerRefreshTest(
         val cookie = loginAndGetRefreshCookie()
 
         // when
-        val result = mockMvc.post("/api/v1/auth/refresh") {
+        val result = mockMvc.post("/v1/auth/refresh") {
             cookie(cookie)
             header(HttpHeaders.AUTHORIZATION, "Bearer invalid.token.value")
         }

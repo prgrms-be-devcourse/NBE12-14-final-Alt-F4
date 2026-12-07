@@ -35,10 +35,10 @@ class SecurityConfig(
                 sessionCreationPolicy = SessionCreationPolicy.STATELESS
             }
             authorizeHttpRequests {
-                authorize(HttpMethod.POST, "/api/v1/auth/signup", permitAll)
-                authorize(HttpMethod.POST, "/api/v1/auth/login", permitAll)
-                authorize(HttpMethod.POST, "/api/v1/auth/refresh", permitAll)
-                authorize(HttpMethod.POST, "/api/v1/auth/logout", permitAll)
+                authorize(HttpMethod.POST, "/v1/auth/signup", permitAll)
+                authorize(HttpMethod.POST, "/v1/auth/login", permitAll)
+                authorize(HttpMethod.POST, "/v1/auth/refresh", permitAll)
+                authorize(HttpMethod.POST, "/v1/auth/logout", permitAll)
 
                 authorize("/actuator/health", permitAll)
                 authorize("/actuator/info", permitAll)
@@ -52,13 +52,13 @@ class SecurityConfig(
                 authorize("/ws", permitAll)
 
                 // 공개 캘린더 둘러보기: 로그인하지 않아도 본다 (공개 공유만 돌려준다. 공유 만들기·구독은 로그인 필요)
-                authorize(HttpMethod.GET, "/api/v1/shares/mine", authenticated)
-                authorize(HttpMethod.GET, "/api/v1/shares/tags", authenticated)
-                authorize(HttpMethod.GET, "/api/v1/shares", permitAll)
-                authorize(HttpMethod.GET, "/api/v1/shares/*", permitAll)
-                authorize(HttpMethod.GET, "/api/v1/shares/*/calendars/*", permitAll)
-                authorize(HttpMethod.GET, "/api/v1/explore-home", permitAll)
-                authorize(HttpMethod.GET, "/api/v1/admin/explore-home", permitAll)
+                authorize(HttpMethod.GET, "/v1/shares/mine", authenticated)
+                authorize(HttpMethod.GET, "/v1/shares/tags", authenticated)
+                authorize(HttpMethod.GET, "/v1/shares", permitAll)
+                authorize(HttpMethod.GET, "/v1/shares/*", permitAll)
+                authorize(HttpMethod.GET, "/v1/shares/*/calendars/*", permitAll)
+                authorize(HttpMethod.GET, "/v1/explore-home", permitAll)
+                authorize(HttpMethod.GET, "/v1/admin/explore-home", permitAll)
 
                 authorize(anyRequest, authenticated)
             }

@@ -165,7 +165,7 @@ class UpdateDeleteConflictTest(
         // when: 요청2는 UPDATE에서 기다리다가, 요청1이 커밋하면 고칠 줄이 없어 0줄이 된다
         val (deleted, updated) = race(
             { categoryService.delete(owner.id!!, categoryId) },
-            { patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, categoryId)}", body) },
+            { patch("/v1/categories/${code(PublicIdKind.CATEGORY, categoryId)}", body) },
             "%update event_categories%",
         )
 
@@ -173,7 +173,7 @@ class UpdateDeleteConflictTest(
         assertTrue(deleted.isSuccess, "요청1 실패: ${deleted.exceptionOrNull()}")
         assertConflict(updated)
 
-        val retry = patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, categoryId)}", body).response
+        val retry = patch("/v1/categories/${code(PublicIdKind.CATEGORY, categoryId)}", body).response
         assertEquals(404, retry.status, retry.contentAsString)
         assertTrue(retry.contentAsString.contains("\"code\":\"CATEGORY_NOT_FOUND\""), retry.contentAsString)
     }
@@ -186,7 +186,7 @@ class UpdateDeleteConflictTest(
         // when
         val (deleted, updated) = race(
             { calendarService.delete(owner.id!!, calendar.id!!) },
-            { patch("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}", body) },
+            { patch("/v1/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}", body) },
             "%update calendars%",
         )
 
@@ -195,7 +195,7 @@ class UpdateDeleteConflictTest(
         assertConflict(updated)
         assertFalse(calendarRepository.existsById(calendar.id!!))
 
-        val retry = patch("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}", body).response
+        val retry = patch("/v1/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}", body).response
         assertEquals(404, retry.status, retry.contentAsString)
         assertTrue(retry.contentAsString.contains("\"code\":\"CALENDAR_NOT_FOUND\""), retry.contentAsString)
     }
@@ -209,7 +209,7 @@ class UpdateDeleteConflictTest(
         // when
         val (deleted, renamed) = race(
             { calendarGroupService.delete(owner.id!!, emptyGroup.id!!) },
-            { patch("/api/v1/groups/${code(PublicIdKind.GROUP, emptyGroup.id)}", body) },
+            { patch("/v1/groups/${code(PublicIdKind.GROUP, emptyGroup.id)}", body) },
             "%update calendar_groups%",
         )
 
@@ -218,7 +218,7 @@ class UpdateDeleteConflictTest(
         assertConflict(renamed)
         assertFalse(calendarGroupRepository.existsById(emptyGroup.id!!))
 
-        val retry = patch("/api/v1/groups/${code(PublicIdKind.GROUP, emptyGroup.id)}", body).response
+        val retry = patch("/v1/groups/${code(PublicIdKind.GROUP, emptyGroup.id)}", body).response
         assertEquals(404, retry.status, retry.contentAsString)
         assertTrue(retry.contentAsString.contains("\"code\":\"GROUP_NOT_FOUND\""), retry.contentAsString)
     }

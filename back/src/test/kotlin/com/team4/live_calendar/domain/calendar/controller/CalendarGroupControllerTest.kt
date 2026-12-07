@@ -57,7 +57,7 @@ class CalendarGroupControllerTest(
     @Test
     fun `그룹을 만들면 201과 그룹을 반환한다`() {
         // when
-        val result = mockMvc.post("/api/v1/groups") {
+        val result = mockMvc.post("/v1/groups") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
@@ -77,7 +77,7 @@ class CalendarGroupControllerTest(
     fun `그룹 이름이 비었거나 공백뿐이거나 100자를 넘으면 400 INVALID_INPUT`() {
         listOf("", "   ", "가".repeat(101)).forEach { name ->
             // when
-            val result = mockMvc.post("/api/v1/groups") {
+            val result = mockMvc.post("/v1/groups") {
                 header(IdempotencyService.HEADER, UUID.randomUUID().toString())
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
@@ -96,7 +96,7 @@ class CalendarGroupControllerTest(
     @Test
     fun `그룹 이름 칸이 없으면 400`() {
         // when
-        val result = mockMvc.post("/api/v1/groups") {
+        val result = mockMvc.post("/v1/groups") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
@@ -118,7 +118,7 @@ class CalendarGroupControllerTest(
         persist(Subscribe.create(me, sports, baseball, CalendarRole.OWNER, null))
 
         // when
-        val result = mockMvc.get("/api/v1/groups") { with(loginAs(me)) }
+        val result = mockMvc.get("/v1/groups") { with(loginAs(me)) }
 
         // then
         result.andExpect {
@@ -148,7 +148,7 @@ class CalendarGroupControllerTest(
         persist(EventCategory.create(baseball, "응원", null))
 
         // when
-        val result = mockMvc.get("/api/v1/groups") { with(loginAs(me)) }
+        val result = mockMvc.get("/v1/groups") { with(loginAs(me)) }
 
         // then
         result.andExpect {
@@ -164,7 +164,7 @@ class CalendarGroupControllerTest(
     @Test
     fun `로그인 없이 부르면 401`() {
         // when
-        val result = mockMvc.get("/api/v1/groups")
+        val result = mockMvc.get("/v1/groups")
 
         // then
         result.andExpect { status { isUnauthorized() } }
@@ -178,7 +178,7 @@ class CalendarGroupControllerTest(
         val group = persist(CalendarGroup.create(me, "운동", 0))
 
         // when
-        val result = mockMvc.patch("/api/v1/groups/${code(PublicIdKind.GROUP, group.id)}") {
+        val result = mockMvc.patch("/v1/groups/${code(PublicIdKind.GROUP, group.id)}") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = nameJson("스포츠")
@@ -198,7 +198,7 @@ class CalendarGroupControllerTest(
         val othersGroup = persist(CalendarGroup.create(other, "남의 그룹", 0))
 
         // when
-        val result = mockMvc.patch("/api/v1/groups/${code(PublicIdKind.GROUP, othersGroup.id)}") {
+        val result = mockMvc.patch("/v1/groups/${code(PublicIdKind.GROUP, othersGroup.id)}") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = nameJson("내 거")
@@ -219,7 +219,7 @@ class CalendarGroupControllerTest(
         val group = persist(CalendarGroup.create(me, "운동", 0))
 
         // when
-        val result = mockMvc.delete("/api/v1/groups/${code(PublicIdKind.GROUP, group.id)}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/v1/groups/${code(PublicIdKind.GROUP, group.id)}") { with(loginAs(me)) }
 
         // then
         result.andExpect { status { isNoContent() } }
@@ -232,7 +232,7 @@ class CalendarGroupControllerTest(
         persist(Subscribe.create(me, group, persist(Calendar.create("야구", null, null)), CalendarRole.OWNER, null))
 
         // when
-        val result = mockMvc.delete("/api/v1/groups/${code(PublicIdKind.GROUP, group.id)}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/v1/groups/${code(PublicIdKind.GROUP, group.id)}") { with(loginAs(me)) }
 
         // then
         result.andExpect {
@@ -247,7 +247,7 @@ class CalendarGroupControllerTest(
         val othersGroup = persist(CalendarGroup.create(other, "남의 그룹", 0))
 
         // when
-        val result = mockMvc.delete("/api/v1/groups/${code(PublicIdKind.GROUP, othersGroup.id)}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/v1/groups/${code(PublicIdKind.GROUP, othersGroup.id)}") { with(loginAs(me)) }
 
         // then
         result.andExpect {
@@ -266,7 +266,7 @@ class CalendarGroupControllerTest(
         subscribe.changeDisplay(false, "#00FF00")
 
         // when
-        val result = mockMvc.get("/api/v1/groups") { with(loginAs(me)) }
+        val result = mockMvc.get("/v1/groups") { with(loginAs(me)) }
 
         // then
         result.andExpect {
@@ -284,7 +284,7 @@ class CalendarGroupControllerTest(
         persist(Subscribe.create(me, persist(CalendarGroup.create(me, "운동", 0)), calendar, CalendarRole.OWNER, null))
 
         // when
-        val result = mockMvc.get("/api/v1/groups") { with(loginAs(me)) }
+        val result = mockMvc.get("/v1/groups") { with(loginAs(me)) }
 
         // then
         result.andExpect {
@@ -302,7 +302,7 @@ class CalendarGroupControllerTest(
         persist(CategoryOption.create(subscribe, category, calendar, isVisible = false))
 
         // when
-        val result = mockMvc.get("/api/v1/groups") { with(loginAs(me)) }
+        val result = mockMvc.get("/v1/groups") { with(loginAs(me)) }
 
         // then
         result.andExpect {

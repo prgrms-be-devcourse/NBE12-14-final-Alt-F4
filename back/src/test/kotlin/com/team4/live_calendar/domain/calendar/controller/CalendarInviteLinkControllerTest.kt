@@ -400,24 +400,24 @@ class CalendarInviteLinkControllerTest(
         calendarId: Long = checkNotNull(calendar.id),
         requester: User? = owner,
         role: CalendarRole? = CalendarRole.VIEWER,
-    ) = mockMvc.post("/api/v1/calendars/{calendarId}/invite-links", code(PublicIdKind.CALENDAR, calendarId)) {
+    ) = mockMvc.post("/v1/calendars/{calendarId}/invite-links", code(PublicIdKind.CALENDAR, calendarId)) {
         requester?.let { with(loginAs(it)) }
         contentType = MediaType.APPLICATION_JSON
         content = if (role == null) "{}" else """{"role": "$role"}"""
     }
 
     private fun revokeRequest(calendarId: Long = checkNotNull(calendar.id), requester: User = owner) =
-        mockMvc.delete("/api/v1/calendars/{calendarId}/invite-links", code(PublicIdKind.CALENDAR, calendarId)) {
+        mockMvc.delete("/v1/calendars/{calendarId}/invite-links", code(PublicIdKind.CALENDAR, calendarId)) {
             with(loginAs(requester))
         }
 
     private fun previewRequest(token: String, requester: User?) =
-        mockMvc.get("/api/v1/calendar-invite-links/{token}", token) {
+        mockMvc.get("/v1/calendar-invite-links/{token}", token) {
             requester?.let { with(loginAs(it)) }
         }
 
     private fun acceptRequest(token: String, requester: User?, groupId: Any?) =
-        mockMvc.post("/api/v1/calendar-invite-links/{token}/accept", token) {
+        mockMvc.post("/v1/calendar-invite-links/{token}/accept", token) {
             requester?.let { with(loginAs(it)) }
             contentType = MediaType.APPLICATION_JSON
             content = when (groupId) {

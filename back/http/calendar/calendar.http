@@ -2,10 +2,10 @@
 # ※ auth.http의 로그인 성공 요청을 먼저 실행하세요. 받은 accessToken을 Authorization 헤더로 보냅니다.
 # ※ 캘린더를 만든 사람이 OWNER가 됩니다. 수정·삭제는 OWNER만, 상세 조회와 그룹 이동은 이용 관계가 있는 사람 누구나 할 수 있습니다.
 # ※ 위에서부터 순서대로 실행하세요. 생성 응답의 id를 calendarId로 저장해 아래 요청에서 씁니다.
-# ※ 구독 해지는 같은 경로 아래 DELETE /api/v1/calendars/{calendarId}/subscription 입니다 (구독 담당 API).
+# ※ 구독 해지는 같은 경로 아래 DELETE /v1/calendars/{calendarId}/subscription 입니다 (구독 담당 API).
 
 ### 그룹 없이 캘린더 생성 (201) - 그룹이 하나도 없으면 "내 캘린더" 그룹이 생기고, 있으면 내 첫 그룹에 들어갑니다
-POST {{baseUrl}}/api/v1/calendars
+POST {{baseUrl}}/v1/calendars
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -22,7 +22,7 @@ Content-Type: application/json
 %}
 
 ### 잘못된 시간대 (400 INVALID_INPUT) - 이름이 비었거나 100자를 넘어도 400
-POST {{baseUrl}}/api/v1/calendars
+POST {{baseUrl}}/v1/calendars
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -33,11 +33,11 @@ Content-Type: application/json
 }
 
 ### 캘린더 상세 (200) - role, groupId는 내 이용 관계의 값
-GET {{baseUrl}}/api/v1/calendars/{{calendarId}}
+GET {{baseUrl}}/v1/calendars/{{calendarId}}
 Authorization: Bearer {{accessToken}}
 
 ### 캘린더 수정 (200) - 모든 칸 보내기. 안 보낸 description, color는 비워지고, timezone만 안 보내면 기존 값 유지
-PATCH {{baseUrl}}/api/v1/calendars/{{calendarId}}
+PATCH {{baseUrl}}/v1/calendars/{{calendarId}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -47,7 +47,7 @@ Content-Type: application/json
 }
 
 ### 옮길 그룹 만들기 (201)
-POST {{baseUrl}}/api/v1/groups
+POST {{baseUrl}}/v1/groups
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -61,7 +61,7 @@ Content-Type: application/json
 %}
 
 ### 내 그룹 옮기기 (200) - 내 배치만 바뀌고 다른 사람의 배치는 그대로
-PATCH {{baseUrl}}/api/v1/calendars/{{calendarId}}/group
+PATCH {{baseUrl}}/v1/calendars/{{calendarId}}/group
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -71,7 +71,7 @@ Content-Type: application/json
 
 ### 내 화면에서 캘린더 끄기 (204) - 기간 조회에서 이 캘린더 일정이 빠집니다 (calendarIds로 골라도). 모든 칸 보내기
 # 내 이용 관계만 바뀌고 원본과 다른 사람 화면은 그대로입니다. 이용 관계만 있으면 역할과 상관없이 바꿀 수 있습니다
-PATCH {{baseUrl}}/api/v1/calendars/{{calendarId}}/display
+PATCH {{baseUrl}}/v1/calendars/{{calendarId}}/display
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -81,7 +81,7 @@ Content-Type: application/json
 }
 
 ### 다시 켜고 내 색 정하기 (204) - 그룹 조회의 color·myColor가 내 색이 됩니다
-PATCH {{baseUrl}}/api/v1/calendars/{{calendarId}}/display
+PATCH {{baseUrl}}/v1/calendars/{{calendarId}}/display
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -91,7 +91,7 @@ Content-Type: application/json
 }
 
 ### 내 색 지우기 (204) - color를 빼고 보내면 내 색이 지워지고 원본 색으로 보입니다 (myColor: null)
-PATCH {{baseUrl}}/api/v1/calendars/{{calendarId}}/display
+PATCH {{baseUrl}}/v1/calendars/{{calendarId}}/display
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
@@ -100,9 +100,9 @@ Content-Type: application/json
 }
 
 ### 캘린더 삭제 (204) - 일정·카테고리·다른 사람의 구독까지 같이 지워집니다. 조율방이 쓰는 캘린더는 409 CALENDAR_IN_USE_BY_ROOM
-DELETE {{baseUrl}}/api/v1/calendars/{{calendarId}}
+DELETE {{baseUrl}}/v1/calendars/{{calendarId}}
 Authorization: Bearer {{accessToken}}
 
 ### 없는 캘린더 상세 (404 CALENDAR_NOT_FOUND) - 위에서 지운 캘린더
-GET {{baseUrl}}/api/v1/calendars/{{calendarId}}
+GET {{baseUrl}}/v1/calendars/{{calendarId}}
 Authorization: Bearer {{accessToken}}
