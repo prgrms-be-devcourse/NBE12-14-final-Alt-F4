@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.category.controller
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -61,7 +63,7 @@ class CategoryControllerTest(
     private fun myCategory(): EventCategory = persist(EventCategory.create(myCalendar(), "멘토링", "#4285F4"))
 
     private fun createJson(calendarId: Long?, name: String = "멘토링", color: String? = null): String {
-        val calendarPart = calendarId?.let { "\"calendarId\": $it, " } ?: ""
+        val calendarPart = calendarId?.let { """"calendarId": "${code(PublicIdKind.CALENDAR, it)}", """ } ?: ""
         val colorPart = color?.let { ", \"color\": \"$it\"" } ?: ""
         return """{$calendarPart"name": "$name"$colorPart}"""
     }
@@ -90,7 +92,7 @@ class CategoryControllerTest(
         result.andExpect {
             status { isCreated() }
             jsonPath("$.id") { exists() }
-            jsonPath("$.calendarId") { value(calendar.id!!) }
+            jsonPath("$.calendarId") { value(code(PublicIdKind.CALENDAR, calendar.id)) }
             jsonPath("$.name") { value("멘토링") }
             jsonPath("$.color") { value("#4285f4") }
         }
@@ -151,7 +153,7 @@ class CategoryControllerTest(
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"calendarId": ${calendar.id}}"""
+            content = """{"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}"}"""
         }
 
         // then
@@ -203,7 +205,7 @@ class CategoryControllerTest(
         val category = myCategory()
 
         // when
-        val result = mockMvc.patch("/api/v1/categories/${category.id}") {
+        val result = mockMvc.patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = updateJson("1:1 멘토링", "#34A853")
@@ -212,8 +214,8 @@ class CategoryControllerTest(
         // then
         result.andExpect {
             status { isOk() }
-            jsonPath("$.id") { value(category.id!!) }
-            jsonPath("$.calendarId") { value(category.calendar.id!!) }
+            jsonPath("$.id") { value(code(PublicIdKind.CATEGORY, category.id)) }
+            jsonPath("$.calendarId") { value(code(PublicIdKind.CALENDAR, category.calendar.id)) }
             jsonPath("$.name") { value("1:1 멘토링") }
             jsonPath("$.color") { value("#34a853") }
         }
@@ -231,7 +233,7 @@ class CategoryControllerTest(
             updateJson("멘토링", color = "#".repeat(31)),
         ).forEach { body ->
             // when
-            val result = mockMvc.patch("/api/v1/categories/${category.id}") {
+            val result = mockMvc.patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
                 content = body
@@ -252,7 +254,7 @@ class CategoryControllerTest(
         join(other, category.calendar, CalendarRole.VIEWER)
 
         // when
-        val result = mockMvc.patch("/api/v1/categories/${category.id}") {
+        val result = mockMvc.patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
             with(loginAs(other))
             contentType = MediaType.APPLICATION_JSON
             content = updateJson("1:1 멘토링")
@@ -268,7 +270,7 @@ class CategoryControllerTest(
     @Test
     fun `없는 카테고리를 고치면 404 CATEGORY_NOT_FOUND`() {
         // when
-        val result = mockMvc.patch("/api/v1/categories/${Long.MAX_VALUE}") {
+        val result = mockMvc.patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, Long.MAX_VALUE)}") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = updateJson("1:1 멘토링")
@@ -289,7 +291,7 @@ class CategoryControllerTest(
         val category = myCategory()
 
         // when
-        val result = mockMvc.delete("/api/v1/categories/${category.id}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") { with(loginAs(me)) }
 
         // then
         result.andExpect { status { isNoContent() } }
@@ -304,7 +306,7 @@ class CategoryControllerTest(
         join(other, category.calendar, CalendarRole.VIEWER)
 
         // when
-        val result = mockMvc.delete("/api/v1/categories/${category.id}") { with(loginAs(other)) }
+        val result = mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") { with(loginAs(other)) }
 
         // then
         result.andExpect {
@@ -316,7 +318,7 @@ class CategoryControllerTest(
     @Test
     fun `없는 카테고리를 지우면 404 CATEGORY_NOT_FOUND`() {
         // when
-        val result = mockMvc.delete("/api/v1/categories/${Long.MAX_VALUE}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, Long.MAX_VALUE)}") { with(loginAs(me)) }
 
         // then
         result.andExpect {
@@ -350,8 +352,8 @@ class CategoryControllerTest(
         join(other, category.calendar, CalendarRole.VIEWER)
 
         // when
-        val hide = mockMvc.put("/api/v1/categories/${category.id}/hidden") { with(loginAs(other)) }
-        val show = mockMvc.delete("/api/v1/categories/${category.id}/hidden") { with(loginAs(other)) }
+        val hide = mockMvc.put("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
+        val show = mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
 
         // then
         hide.andExpect { status { isNoContent() } }
@@ -379,8 +381,8 @@ class CategoryControllerTest(
         val category = myCategory()
 
         // when
-        val hide = mockMvc.put("/api/v1/categories/${category.id}/hidden") { with(loginAs(other)) }
-        val show = mockMvc.delete("/api/v1/categories/${category.id}/hidden") { with(loginAs(other)) }
+        val hide = mockMvc.put("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
+        val show = mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden") { with(loginAs(other)) }
 
         // then
         listOf(hide, show).forEach {
@@ -397,11 +399,11 @@ class CategoryControllerTest(
         val category = myCategory()
 
         // when & then
-        mockMvc.put("/api/v1/categories/${category.id}/hidden").andExpect {
+        mockMvc.put("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden").andExpect {
             status { isUnauthorized() }
             jsonPath("$.code") { value("UNAUTHORIZED") }
         }
-        mockMvc.delete("/api/v1/categories/${category.id}/hidden").andExpect { status { isUnauthorized() } }
+        mockMvc.delete("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}/hidden").andExpect { status { isUnauthorized() } }
     }
 
     // ===== 색 형식 =====
@@ -433,7 +435,7 @@ class CategoryControllerTest(
                 jsonPath("$.code") { value("INVALID_INPUT") }
                 jsonPath("$.errors[0].field") { value("color") }
             }
-            mockMvc.patch("/api/v1/categories/${category.id}") {
+            mockMvc.patch("/api/v1/categories/${code(PublicIdKind.CATEGORY, category.id)}") {
                 with(loginAs(me))
                 contentType = MediaType.APPLICATION_JSON
                 content = updateJson("멘토링", color)

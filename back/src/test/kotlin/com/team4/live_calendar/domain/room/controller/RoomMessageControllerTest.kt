@@ -86,16 +86,16 @@ class RoomMessageControllerTest(
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
     private fun send(by: User, text: String, clientMessageId: String = UUID.randomUUID().toString()) =
-        mockMvc.post("/api/v1/rooms/${room.id}/messages") {
+        mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
             content = """{"content": "$text", "clientMessageId": "$clientMessageId"}"""
         }
 
     private fun messages(user: User, before: Long? = null) =
-        mockMvc.get("/api/v1/rooms/${room.id}/messages") {
+        mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
             with(loginAs(user))
-            before?.let { param("before", it.toString()) }
+            before?.let { param("before", code(PublicIdKind.ROOM_MESSAGE, it)) }
         }
 
     private fun saveMessage(by: User, content: String): Long =
@@ -178,7 +178,7 @@ class RoomMessageControllerTest(
         latest.andExpect {
             jsonPath("$.length()") { value(3) }
             jsonPath("$[0].content") { value("셋째") }
-            jsonPath("$[2].id") { value(first) }
+            jsonPath("$[2].id") { value(code(PublicIdKind.ROOM_MESSAGE, first)) }
         }
         older.andExpect {
             jsonPath("$.length()") { value(2) }

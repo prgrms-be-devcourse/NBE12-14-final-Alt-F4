@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.calendar.controller
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.jayway.jsonpath.JsonPath
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
@@ -214,7 +216,7 @@ class CalendarInviteLinkControllerTest(
 
         val response = previewRequest(token, guest).andExpect {
             status { isOk() }
-            jsonPath("$.calendarId") { value(checkNotNull(calendar.id)) }
+            jsonPath("$.calendarId") { value(code(PublicIdKind.CALENDAR, checkNotNull(calendar.id))) }
             jsonPath("$.calendarName") { value(calendar.name) }
             jsonPath("$.role") { value("EDITOR") }
             jsonPath("$.alreadyMember") { value(false) }
@@ -234,7 +236,7 @@ class CalendarInviteLinkControllerTest(
 
         acceptRequest(token, guest, group.id).andExpect {
             status { isOk() }
-            jsonPath("$.calendarId") { value(checkNotNull(calendar.id)) }
+            jsonPath("$.calendarId") { value(code(PublicIdKind.CALENDAR, checkNotNull(calendar.id))) }
         }
         em.flush()
         em.clear()
@@ -249,7 +251,7 @@ class CalendarInviteLinkControllerTest(
 
         acceptRequest(token, guest, anotherGroup.id).andExpect {
             status { isOk() }
-            jsonPath("$.calendarId") { value(checkNotNull(calendar.id)) }
+            jsonPath("$.calendarId") { value(code(PublicIdKind.CALENDAR, checkNotNull(calendar.id))) }
         }
         em.flush()
         em.clear()
@@ -275,7 +277,7 @@ class CalendarInviteLinkControllerTest(
         }
         acceptRequest(token, guest, newGroup.id).andExpect {
             status { isOk() }
-            jsonPath("$.calendarId") { value(checkNotNull(calendar.id)) }
+            jsonPath("$.calendarId") { value(code(PublicIdKind.CALENDAR, checkNotNull(calendar.id))) }
         }
         em.flush()
         em.clear()
@@ -363,11 +365,11 @@ class CalendarInviteLinkControllerTest(
     }
 
     @Test
-    fun `그룹 ID가 누락되거나 양수가 아니면 400 INVALID_INPUT을 반환한다`() {
+    fun `그룹 ID가 누락되거나 읽을 수 없는 코드면 400 INVALID_INPUT을 반환한다`() {
         val guest = createGuest()
         val token = issueToken(CalendarRole.VIEWER)
 
-        listOf(null, 0L, -1L).forEach { groupId ->
+        listOf(null, "!!", "0").forEach { groupId ->
             acceptRequest(token, guest, groupId).andExpect {
                 status { isBadRequest() }
                 jsonPath("$.code") { value("INVALID_INPUT") }
@@ -398,14 +400,14 @@ class CalendarInviteLinkControllerTest(
         calendarId: Long = checkNotNull(calendar.id),
         requester: User? = owner,
         role: CalendarRole? = CalendarRole.VIEWER,
-    ) = mockMvc.post("/api/v1/calendars/{calendarId}/invite-links", calendarId) {
+    ) = mockMvc.post("/api/v1/calendars/{calendarId}/invite-links", code(PublicIdKind.CALENDAR, calendarId)) {
         requester?.let { with(loginAs(it)) }
         contentType = MediaType.APPLICATION_JSON
         content = if (role == null) "{}" else """{"role": "$role"}"""
     }
 
     private fun revokeRequest(calendarId: Long = checkNotNull(calendar.id), requester: User = owner) =
-        mockMvc.delete("/api/v1/calendars/{calendarId}/invite-links", calendarId) {
+        mockMvc.delete("/api/v1/calendars/{calendarId}/invite-links", code(PublicIdKind.CALENDAR, calendarId)) {
             with(loginAs(requester))
         }
 
@@ -414,11 +416,15 @@ class CalendarInviteLinkControllerTest(
             requester?.let { with(loginAs(it)) }
         }
 
-    private fun acceptRequest(token: String, requester: User?, groupId: Long?) =
+    private fun acceptRequest(token: String, requester: User?, groupId: Any?) =
         mockMvc.post("/api/v1/calendar-invite-links/{token}/accept", token) {
             requester?.let { with(loginAs(it)) }
             contentType = MediaType.APPLICATION_JSON
-            content = if (groupId == null) "{}" else """{"groupId": $groupId}"""
+            content = when (groupId) {
+                null -> "{}"
+                is String -> """{"groupId": "$groupId"}""" // 읽을 수 없는 코드를 그대로 보낸다
+                else -> """{"groupId": "${code(PublicIdKind.GROUP, groupId as Long)}"}"""
+            }
         }
 
     private fun issueToken(role: CalendarRole): String {

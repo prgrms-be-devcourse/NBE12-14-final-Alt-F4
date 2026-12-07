@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.calendar.controller
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -122,11 +124,11 @@ class CalendarGroupControllerTest(
         result.andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(2) }
-            jsonPath("$[0].id") { value(sports.id!!) }
+            jsonPath("$[0].id") { value(code(PublicIdKind.GROUP, sports.id)) }
             jsonPath("$[0].name") { value("운동") }
             jsonPath("$[0].displayOrder") { value(0) }
             jsonPath("$[0].calendars.length()") { value(1) }
-            jsonPath("$[0].calendars[0].id") { value(baseball.id!!) }
+            jsonPath("$[0].calendars[0].id") { value(code(PublicIdKind.CALENDAR, baseball.id)) }
             jsonPath("$[0].calendars[0].name") { value("야구") }
             jsonPath("$[0].calendars[0].color") { value("#FF0000") }
             jsonPath("$[0].calendars[0].role") { value("OWNER") }
@@ -152,7 +154,7 @@ class CalendarGroupControllerTest(
         result.andExpect {
             status { isOk() }
             jsonPath("$[0].calendars[0].categories.length()") { value(2) }
-            jsonPath("$[0].calendars[0].categories[0].id") { value(category.id!!) }
+            jsonPath("$[0].calendars[0].categories[0].id") { value(code(PublicIdKind.CATEGORY, category.id)) }
             jsonPath("$[0].calendars[0].categories[0].name") { value("경기") }
             jsonPath("$[0].calendars[0].categories[0].color") { value("#4285F4") }
             jsonPath("$[0].calendars[0].categories[1].name") { value("응원") }
@@ -176,7 +178,7 @@ class CalendarGroupControllerTest(
         val group = persist(CalendarGroup.create(me, "운동", 0))
 
         // when
-        val result = mockMvc.patch("/api/v1/groups/${group.id}") {
+        val result = mockMvc.patch("/api/v1/groups/${code(PublicIdKind.GROUP, group.id)}") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = nameJson("스포츠")
@@ -185,7 +187,7 @@ class CalendarGroupControllerTest(
         // then
         result.andExpect {
             status { isOk() }
-            jsonPath("$.id") { value(group.id!!) }
+            jsonPath("$.id") { value(code(PublicIdKind.GROUP, group.id)) }
             jsonPath("$.name") { value("스포츠") }
         }
     }
@@ -196,7 +198,7 @@ class CalendarGroupControllerTest(
         val othersGroup = persist(CalendarGroup.create(other, "남의 그룹", 0))
 
         // when
-        val result = mockMvc.patch("/api/v1/groups/${othersGroup.id}") {
+        val result = mockMvc.patch("/api/v1/groups/${code(PublicIdKind.GROUP, othersGroup.id)}") {
             with(loginAs(me))
             contentType = MediaType.APPLICATION_JSON
             content = nameJson("내 거")
@@ -217,7 +219,7 @@ class CalendarGroupControllerTest(
         val group = persist(CalendarGroup.create(me, "운동", 0))
 
         // when
-        val result = mockMvc.delete("/api/v1/groups/${group.id}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/api/v1/groups/${code(PublicIdKind.GROUP, group.id)}") { with(loginAs(me)) }
 
         // then
         result.andExpect { status { isNoContent() } }
@@ -230,7 +232,7 @@ class CalendarGroupControllerTest(
         persist(Subscribe.create(me, group, persist(Calendar.create("야구", null, null)), CalendarRole.OWNER, null))
 
         // when
-        val result = mockMvc.delete("/api/v1/groups/${group.id}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/api/v1/groups/${code(PublicIdKind.GROUP, group.id)}") { with(loginAs(me)) }
 
         // then
         result.andExpect {
@@ -245,7 +247,7 @@ class CalendarGroupControllerTest(
         val othersGroup = persist(CalendarGroup.create(other, "남의 그룹", 0))
 
         // when
-        val result = mockMvc.delete("/api/v1/groups/${othersGroup.id}") { with(loginAs(me)) }
+        val result = mockMvc.delete("/api/v1/groups/${code(PublicIdKind.GROUP, othersGroup.id)}") { with(loginAs(me)) }
 
         // then
         result.andExpect {

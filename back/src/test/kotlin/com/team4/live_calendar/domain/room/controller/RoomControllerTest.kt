@@ -73,7 +73,7 @@ class RoomControllerTest(
     ) = """
         {"name": "친구 모임", "startDate": "$startDate", ${endDate?.let { "\"endDate\": \"$it\"," } ?: ""}
          "dailyStartTime": "$dailyStartTime", "dailyEndTime": "$dailyEndTime", "timezone": "$timezone",
-         "groupId": $groupId}
+         "groupId": "${code(PublicIdKind.GROUP, groupId)}"}
     """
 
     private fun createRoom(
@@ -269,9 +269,9 @@ class RoomControllerTest(
         result.andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(1) }
-            jsonPath("$[0].id") { value(mine.id) }
+            jsonPath("$[0].id") { value(code(PublicIdKind.ROOM, mine.id)) }
             jsonPath("$[0].isOwner") { value(true) }
-            jsonPath("$[0].calendarId") { value(mine.calendarId) }
+            jsonPath("$[0].calendarId") { value(code(PublicIdKind.CALENDAR, mine.calendarId)) }
         }
     }
 
@@ -284,7 +284,7 @@ class RoomControllerTest(
         join(room.id, other, otherGroup)
 
         // when
-        val result = mockMvc.get("/api/v1/rooms/${room.id}") { with(loginAs(other)) }
+        val result = mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}") { with(loginAs(other)) }
 
         // then
         result.andExpect {
@@ -302,7 +302,7 @@ class RoomControllerTest(
         val room = createRoom()
 
         // when
-        val result = mockMvc.get("/api/v1/rooms/${room.id}") { with(loginAs(other)) }
+        val result = mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}") { with(loginAs(other)) }
 
         // then
         result.andExpect {
@@ -317,7 +317,7 @@ class RoomControllerTest(
         val missing = publicIds.encode(PublicIdKind.ROOM, 999_999L)
 
         // when
-        val result = mockMvc.get("/api/v1/rooms/$missing") { with(loginAs(owner)) }
+        val result = mockMvc.get("/api/v1/rooms/${missing}") { with(loginAs(owner)) }
 
         // then
         result.andExpect {

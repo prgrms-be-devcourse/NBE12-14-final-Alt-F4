@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.room.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
 import com.team4.live_calendar.domain.room.dto.RoomDetailResponse
@@ -82,7 +83,7 @@ class RoomInvitationControllerTest(
     private fun invite(target: User = invitee): Long =
         roomInvitationService.invite(requireNotNull(owner.id), room.id, RoomInvitationCreateRequest(requireNotNull(target.id))).id
 
-    private fun inviteRequest(tag: String) = mockMvc.post("/api/v1/rooms/${room.id}/invitations") {
+    private fun inviteRequest(tag: String) = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invitations") {
         with(loginAs(owner))
         contentType = MediaType.APPLICATION_JSON
         content = """{"inviteeTag": "$tag"}"""
@@ -91,10 +92,10 @@ class RoomInvitationControllerTest(
     private fun inviteRequest(target: User) = inviteRequest(tagOf(target))
 
     private fun acceptRequest(invitationId: Long, by: User, group: CalendarGroup) =
-        mockMvc.post("/api/v1/invitations/$invitationId/accept") {
+        mockMvc.post("/api/v1/invitations/${code(PublicIdKind.ROOM_INVITATION, invitationId)}/accept") {
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"groupId": ${group.id}}"""
+            content = """{"groupId": "${code(PublicIdKind.GROUP, group.id)}"}"""
         }
 
     // ===== 태그로 회원 찾기 =====
@@ -150,7 +151,7 @@ class RoomInvitationControllerTest(
 
         tags.forEach { tag ->
             // when
-            val result = mockMvc.get("/api/v1/users/tags/$tag") { with(loginAs(owner)) }
+            val result = mockMvc.get("/api/v1/users/tags/${tag}") { with(loginAs(owner)) }
 
             // then
             result.andExpect {
@@ -255,7 +256,7 @@ class RoomInvitationControllerTest(
         result.andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(1) }
-            jsonPath("$[0].roomId") { value(room.id) }
+            jsonPath("$[0].roomId") { value(code(PublicIdKind.ROOM, room.id)) }
         }
     }
 
@@ -270,7 +271,7 @@ class RoomInvitationControllerTest(
         // then
         result.andExpect {
             status { isOk() }
-            jsonPath("$.roomId") { value(room.id) }
+            jsonPath("$.roomId") { value(code(PublicIdKind.ROOM, room.id)) }
         }
         assertNotNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(invitee.id)))
         mockMvc.get("/api/v1/invitations") { with(loginAs(invitee)) }

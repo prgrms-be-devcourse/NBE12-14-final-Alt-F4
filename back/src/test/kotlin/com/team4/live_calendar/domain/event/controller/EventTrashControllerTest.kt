@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.event.controller
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -80,15 +82,15 @@ class EventTrashControllerTest(
         val event = trashedEvent()
 
         // when
-        val result = mockMvc.get("/api/v1/calendars/${calendar.id}/trash") { with(loginAs(owner)) }
+        val result = mockMvc.get("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}/trash") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
             status { isOk() }
             jsonPath("$[0].kind") { value("EVENT") }
             jsonPath("$[0].occurrenceStart") { value(null) }
-            jsonPath("$[0].id") { value(event.id) }
-            jsonPath("$[0].calendarId") { value(calendar.id!!) }
+            jsonPath("$[0].id") { value(code(PublicIdKind.EVENT, event.id)) }
+            jsonPath("$[0].calendarId") { value(code(PublicIdKind.CALENDAR, calendar.id)) }
             jsonPath("$[0].title") { value("팀 회의") }
             jsonPath("$[0].startAt") { value("2026-11-18T05:00:00Z") }
             jsonPath("$[0].isAllDay") { value(false) }
@@ -101,7 +103,7 @@ class EventTrashControllerTest(
 
     @Test
     fun `VIEWER가 휴지통 목록을 보면 404 CALENDAR_NOT_FOUND다`() {
-        mockMvc.get("/api/v1/calendars/${calendar.id}/trash") { with(loginAs(viewer)) }
+        mockMvc.get("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}/trash") { with(loginAs(viewer)) }
             .andExpect {
                 status { isNotFound() }
                 jsonPath("$.code") { value("CALENDAR_NOT_FOUND") }
@@ -114,15 +116,15 @@ class EventTrashControllerTest(
         val event = trashedEvent()
 
         // when
-        val result = mockMvc.post("/api/v1/events/${event.id}/restore") { with(loginAs(owner)) }
+        val result = mockMvc.post("/api/v1/events/${code(PublicIdKind.EVENT, event.id)}/restore") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
             status { isOk() }
-            jsonPath("$.id") { value(event.id) }
+            jsonPath("$.id") { value(code(PublicIdKind.EVENT, event.id)) }
             jsonPath("$.version") { value(2) }
         }
-        mockMvc.get("/api/v1/events/${event.id}") { with(loginAs(owner)) }.andExpect { status { isOk() } }
+        mockMvc.get("/api/v1/events/${code(PublicIdKind.EVENT, event.id)}") { with(loginAs(owner)) }.andExpect { status { isOk() } }
     }
 
     @Test
@@ -131,7 +133,7 @@ class EventTrashControllerTest(
         val event = trashedEvent()
 
         // when, then
-        mockMvc.post("/api/v1/events/${event.id}/restore") { with(loginAs(viewer)) }
+        mockMvc.post("/api/v1/events/${code(PublicIdKind.EVENT, event.id)}/restore") { with(loginAs(viewer)) }
             .andExpect {
                 status { isNotFound() }
                 jsonPath("$.code") { value("EVENT_NOT_FOUND") }
@@ -146,11 +148,11 @@ class EventTrashControllerTest(
         val event = trashedEvent()
 
         // when
-        val result = mockMvc.delete("/api/v1/events/${event.id}/permanent") { with(loginAs(owner)) }
+        val result = mockMvc.delete("/api/v1/events/${code(PublicIdKind.EVENT, event.id)}/permanent") { with(loginAs(owner)) }
 
         // then
         result.andExpect { status { isNoContent() } }
-        mockMvc.delete("/api/v1/events/${event.id}/permanent") { with(loginAs(owner)) }
+        mockMvc.delete("/api/v1/events/${code(PublicIdKind.EVENT, event.id)}/permanent") { with(loginAs(owner)) }
             .andExpect {
                 status { isNotFound() }
                 jsonPath("$.code") { value("EVENT_NOT_FOUND") }
@@ -175,10 +177,10 @@ class EventTrashControllerTest(
         )
 
         // when, then: 목록
-        mockMvc.get("/api/v1/calendars/${calendar.id}/trash") { with(loginAs(owner)) }.andExpect {
+        mockMvc.get("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}/trash") { with(loginAs(owner)) }.andExpect {
             status { isOk() }
             jsonPath("$[0].kind") { value("OCCURRENCE") }
-            jsonPath("$[0].id") { value(created.id) }
+            jsonPath("$[0].id") { value(code(PublicIdKind.EVENT, created.id)) }
             jsonPath("$[0].occurrenceStart") { value("2026-11-22T23:00:00Z") }
             jsonPath("$[0].startAt") { value("2026-11-22T23:00:00Z") }
             jsonPath("$[0].endAt") { value("2026-11-23T00:00:00Z") }
@@ -187,18 +189,18 @@ class EventTrashControllerTest(
             jsonPath("$[0].expiresAt") { exists() }
         }
         // 복원
-        mockMvc.post("/api/v1/events/${created.id}/restore") {
+        mockMvc.post("/api/v1/events/${code(PublicIdKind.EVENT, created.id)}/restore") {
             with(loginAs(owner))
             param("occurrenceStart", "2026-11-23T08:00:00+09:00")
         }.andExpect {
             status { isOk() }
-            jsonPath("$.id") { value(created.id) }
+            jsonPath("$.id") { value(code(PublicIdKind.EVENT, created.id)) }
             jsonPath("$.startAt") { value("2026-11-22T23:00:00Z") }
             jsonPath("$.occurrenceStart") { value("2026-11-22T23:00:00Z") }
             jsonPath("$.version") { value(2) }
         }
         // 다시 복원·휴지통에 없는 회차 영구 삭제는 404 OCCURRENCE_NOT_FOUND
-        mockMvc.post("/api/v1/events/${created.id}/restore") {
+        mockMvc.post("/api/v1/events/${code(PublicIdKind.EVENT, created.id)}/restore") {
             with(loginAs(owner))
             param("occurrenceStart", "2026-11-23T08:00:00+09:00")
         }.andExpect {
@@ -210,11 +212,11 @@ class EventTrashControllerTest(
             owner.id!!, created.id, versionOf(created.id), RecurrenceScope.THIS,
             OffsetDateTime.parse("2026-11-23T08:00:00+09:00"),
         )
-        mockMvc.delete("/api/v1/events/${created.id}/permanent") {
+        mockMvc.delete("/api/v1/events/${code(PublicIdKind.EVENT, created.id)}/permanent") {
             with(loginAs(owner))
             param("occurrenceStart", "2026-11-22T23:00:00Z")
         }.andExpect { status { isNoContent() } }
-        mockMvc.get("/api/v1/calendars/${calendar.id}/trash") { with(loginAs(owner)) }.andExpect {
+        mockMvc.get("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}/trash") { with(loginAs(owner)) }.andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(0) }
         }
@@ -235,14 +237,14 @@ class EventTrashControllerTest(
 
         listOf("9999-12-27T08:00:00+09:00", "+10000-01-03T08:00:00+09:00", "1800-01-06T08:00:00+09:00").forEach { start ->
             // when & then
-            mockMvc.post("/api/v1/events/${created.id}/restore") {
+            mockMvc.post("/api/v1/events/${code(PublicIdKind.EVENT, created.id)}/restore") {
                 with(loginAs(owner))
                 param("occurrenceStart", start)
             }.andExpect {
                 status { isNotFound() }
                 jsonPath("$.code") { value("OCCURRENCE_NOT_FOUND") }
             }
-            mockMvc.delete("/api/v1/events/${created.id}/permanent") {
+            mockMvc.delete("/api/v1/events/${code(PublicIdKind.EVENT, created.id)}/permanent") {
                 with(loginAs(owner))
                 param("occurrenceStart", start)
             }.andExpect {
@@ -254,7 +256,7 @@ class EventTrashControllerTest(
 
     @Test
     fun `로그인하지 않으면 휴지통 API는 401이다`() {
-        mockMvc.get("/api/v1/calendars/${calendar.id}/trash").andExpect { status { isUnauthorized() } }
+        mockMvc.get("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}/trash").andExpect { status { isUnauthorized() } }
         mockMvc.post("/api/v1/events/1/restore").andExpect { status { isUnauthorized() } }
         mockMvc.delete("/api/v1/events/1/permanent").andExpect { status { isUnauthorized() } }
     }

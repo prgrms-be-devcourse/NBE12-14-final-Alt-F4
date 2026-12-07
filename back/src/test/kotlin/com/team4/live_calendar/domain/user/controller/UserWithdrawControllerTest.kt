@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.user.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.dto.CalendarCreateRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateRequest
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
@@ -235,7 +236,7 @@ class UserWithdrawControllerTest(
 
         // when
         val me = mockMvc.get("/api/v1/users/me") { with(loginAs(member)) }
-        val byTag = mockMvc.get("/api/v1/users/tags/$tag") { with(loginAs(other)) }
+        val byTag = mockMvc.get("/api/v1/users/tags/${tag}") { with(loginAs(other)) }
 
         // then
         me.andExpect { jsonPath("$.code") { value("USER_NOT_FOUND") } }
@@ -268,7 +269,7 @@ class UserWithdrawControllerTest(
         assertTrue(calendarInvitationRepository.findAllByCalendarIdAndStatus(sharedCalendar, InvitationStatus.ACTIVE).isEmpty())
         // 남은 이용자는 계속 보고 편집한다 (캘린더가 사라지지 않는다)
         assertNotNull(subscribeRepository.findByUserIdAndCalendarId(requireNotNull(other.id), sharedCalendar))
-        mockMvc.get("/api/v1/calendars/$sharedCalendar") { with(loginAs(other)) }
+        mockMvc.get("/api/v1/calendars/${code(PublicIdKind.CALENDAR, sharedCalendar)}") { with(loginAs(other)) }
             .andExpect { status { isOk() } }
         assertNotNull(createEvent(other, sharedCalendar))
     }
@@ -346,7 +347,7 @@ class UserWithdrawControllerTest(
         assertNull(subscribeRepository.findByUserIdAndCalendarId(requireNotNull(member.id), joinedRoom.calendarId))
         val messages = roomMessageRepository.findRecent(roomPk(joinedRoom), null, org.springframework.data.domain.PageRequest.of(0, 10))
         assertEquals(User.WITHDRAWN_NICKNAME, messages.single().member.user.nickname)
-        mockMvc.get("/api/v1/rooms/${joinedRoom.id}/messages") { with(loginAs(other)) }
+        mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, joinedRoom.id)}/messages") { with(loginAs(other)) }
             .andExpect { jsonPath("$[0].nickname") { value(User.WITHDRAWN_NICKNAME) } }
     }
 
@@ -372,7 +373,7 @@ class UserWithdrawControllerTest(
         withdraw().andExpect { status { isNoContent() } }
 
         // when
-        val result = mockMvc.post("/api/v1/rooms/${ownerRoom.id}/invitations") {
+        val result = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, ownerRoom.id)}/invitations") {
             with(loginAs(other))
             contentType = MediaType.APPLICATION_JSON
             content = """{"inviteeTag":"$tag"}"""

@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.room.controller
 
+import com.team4.live_calendar.global.publicid.code
+import com.team4.live_calendar.global.publicid.pk
 import com.jayway.jsonpath.JsonPath
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
@@ -97,7 +99,7 @@ class RoomDuplicateRequestControllerTest(
     )
 
     private fun roomJson(name: String) =
-        """{"name":"$name","startDate":"2026-11-24","endDate":"2026-11-28","dailyStartTime":"09:00","dailyEndTime":"18:00","timezone":"Asia/Seoul","groupId":${ownerGroup.id}}"""
+        """{"name":"$name","startDate":"2026-11-24","endDate":"2026-11-28","dailyStartTime":"09:00","dailyEndTime":"18:00","timezone":"Asia/Seoul","groupId": "${code(PublicIdKind.GROUP, ownerGroup.id)}"}"""
 
     private fun eventJson(title: String = "저녁 약속", start: String = "14:00", version: Long? = null) =
         """{"title":"$title","startAt":"2026-11-25T$start:00+09:00","endAt":"2026-11-25T15:30:00+09:00"${version?.let { ",\"version\":$it" } ?: ""}}"""
@@ -111,7 +113,7 @@ class RoomDuplicateRequestControllerTest(
         }
 
     private fun confirm(key: String?, body: String = eventJson()) =
-        mockMvc.post("/api/v1/rooms/${room.id}/events") {
+        mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events") {
             with(loginAs(owner))
             key?.let { header(IdempotencyService.HEADER, it) }
             contentType = MediaType.APPLICATION_JSON
@@ -119,7 +121,7 @@ class RoomDuplicateRequestControllerTest(
         }
 
     private fun update(by: User, eventId: Long, key: String, body: String) =
-        mockMvc.patch("/api/v1/rooms/${room.id}/events/$eventId") {
+        mockMvc.patch("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, eventId)}") {
             with(loginAs(by))
             header(IdempotencyService.HEADER, key)
             contentType = MediaType.APPLICATION_JSON
@@ -127,20 +129,20 @@ class RoomDuplicateRequestControllerTest(
         }
 
     private fun cancel(eventId: Long, key: String) =
-        mockMvc.delete("/api/v1/rooms/${room.id}/events/$eventId") {
+        mockMvc.delete("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, eventId)}") {
             with(loginAs(owner))
             header(IdempotencyService.HEADER, key)
         }
 
     private fun sendChat(by: User, text: String, clientMessageId: String?) =
-        mockMvc.post("/api/v1/rooms/${room.id}/messages") {
+        mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
             content = clientMessageId?.let { """{"content":"$text","clientMessageId":"$it"}""" } ?: """{"content":"$text"}"""
         }
 
     private fun roomEventCount(): Int =
-        mockMvc.get("/api/v1/rooms/${room.id}/events") {
+        mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events") {
             with(loginAs(owner))
             param("from", "2026-11-23T15:00:00Z")
             param("to", "2026-11-28T15:00:00Z")
@@ -205,7 +207,7 @@ class RoomDuplicateRequestControllerTest(
     @Test
     fun `수정을 같은 키로 다시 보내면 409가 아니라 첫 응답을 받고 다른 사람의 옛 version은 여전히 409`() {
         // given
-        val eventId = (confirm(UUID.randomUUID().toString()).json("$.id") as Number).toLong()
+        val eventId = pk(PublicIdKind.EVENT, confirm(UUID.randomUUID().toString()).json("$.id") as String)
         val key = UUID.randomUUID().toString()
         val body = eventJson(start = "15:00", version = 0)
         val first = update(owner, eventId, key, body).andExpect { status { isOk() } }.json("$.version")
@@ -228,7 +230,7 @@ class RoomDuplicateRequestControllerTest(
     @Test
     fun `취소를 같은 키로 다시 보내면 404가 아니라 204`() {
         // given
-        val eventId = (confirm(UUID.randomUUID().toString()).json("$.id") as Number).toLong()
+        val eventId = pk(PublicIdKind.EVENT, confirm(UUID.randomUUID().toString()).json("$.id") as String)
         val key = UUID.randomUUID().toString()
         cancel(eventId, key).andExpect { status { isNoContent() } }
 
@@ -302,16 +304,16 @@ class RoomDuplicateRequestControllerTest(
         em.clear()
 
         // when
-        mockMvc.delete("/api/v1/rooms/${room.id}/members/me") { with(loginAs(guest)) }
+        mockMvc.delete("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/members/me") { with(loginAs(guest)) }
             .andExpect { status { isNoContent() } }
 
         // then: 남아 있던 초대로 새 초대 없이 돌아올 수 없다
         mockMvc.get("/api/v1/invitations") { with(loginAs(guest)) }
             .andExpect { jsonPath("$.length()") { value(0) } }
-        mockMvc.post("/api/v1/invitations/${invitation.id}/accept") {
+        mockMvc.post("/api/v1/invitations/${code(PublicIdKind.ROOM_INVITATION, invitation.id)}/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"groupId":${guestGroup.id}}"""
+            content = """{"groupId": "${code(PublicIdKind.GROUP, guestGroup.id)}"}"""
         }.andExpect {
             status { isConflict() }
             jsonPath("$.code") { value("INVITATION_ALREADY_RESPONDED") }

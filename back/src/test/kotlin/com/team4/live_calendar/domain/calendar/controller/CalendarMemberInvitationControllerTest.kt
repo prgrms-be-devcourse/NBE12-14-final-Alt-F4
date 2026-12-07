@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.calendar.controller
 
+import com.team4.live_calendar.global.publicid.code
+import com.team4.live_calendar.global.publicid.pk
 import com.jayway.jsonpath.JsonPath
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
@@ -73,10 +75,10 @@ class CalendarMemberInvitationControllerTest(
     fun `소유자가 초대하면 201과 초대 ID를 반환하고 대기 상태로 저장한다`() {
         val response = inviteRequest().andExpect {
             status { isCreated() }
-            jsonPath("$.id") { isNumber() }
+            jsonPath("$.id") { isString() }
         }.andReturn().response
 
-        val invitationId = JsonPath.read<Number>(response.contentAsString, "$.id").toLong()
+        val invitationId = pk(PublicIdKind.CALENDAR_INVITATION, JsonPath.read<String>(response.contentAsString, "$.id"))
         em.clear()
         val invitation = assertNotNull(em.find(CalendarMemberInvitation::class.java, invitationId))
         assertEquals(calendar.id, invitation.calendar.id)
@@ -88,11 +90,10 @@ class CalendarMemberInvitationControllerTest(
     }
 
     @Test
-    fun `회원 태그가 공백이면 400 INVALID_INPUT을 반환한다`() {
+    fun `회원 태그가 공백이면 404 USER_NOT_FOUND를 반환한다`() {
         inviteRequest(tag = "   ").andExpect {
-            status { isBadRequest() }
-            jsonPath("$.code") { value("INVALID_INPUT") }
-            jsonPath("$.errors[0].field") { value("inviteeTag") }
+            status { isNotFound() }
+            jsonPath("$.code") { value("USER_NOT_FOUND") }
         }
     }
 
@@ -181,14 +182,14 @@ class CalendarMemberInvitationControllerTest(
         getReceivedInvitations(invitee).andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(2) }
-            jsonPath("$[0].id") { value(checkNotNull(latest.id)) }
-            jsonPath("$[0].calendarId") { value(checkNotNull(anotherCalendar.id)) }
+            jsonPath("$[0].id") { value(code(PublicIdKind.CALENDAR_INVITATION, latest.id)) }
+            jsonPath("$[0].calendarId") { value(code(PublicIdKind.CALENDAR, checkNotNull(anotherCalendar.id))) }
             jsonPath("$[0].calendarName") { value("공동 작업") }
             jsonPath("$[0].inviterNickname") { value("소유자") }
             jsonPath("$[0].role") { value("EDITOR") }
             jsonPath("$[0].status") { value("PENDING") }
             jsonPath("$[0].createdAt") { exists() }
-            jsonPath("$[1].id") { value(checkNotNull(first.id)) }
+            jsonPath("$[1].id") { value(code(PublicIdKind.CALENDAR_INVITATION, first.id)) }
         }
     }
 
@@ -247,12 +248,12 @@ class CalendarMemberInvitationControllerTest(
         val response = inviteRequest(role = CalendarRole.VIEWER).andExpect {
             status { isCreated() }
         }.andReturn().response
-        val newInvitationId = JsonPath.read<Number>(response.contentAsString, "$.id").toLong()
+        val newInvitationId = pk(PublicIdKind.CALENDAR_INVITATION, JsonPath.read<String>(response.contentAsString, "$.id"))
         assertNotEquals(invitationId, newInvitationId)
         getReceivedInvitations(invitee).andExpect {
             status { isOk() }
             jsonPath("$.length()") { value(1) }
-            jsonPath("$[0].id") { value(newInvitationId) }
+            jsonPath("$[0].id") { value(code(PublicIdKind.CALENDAR_INVITATION, newInvitationId)) }
             jsonPath("$[0].status") { value("PENDING") }
         }
     }
@@ -357,10 +358,10 @@ class CalendarMemberInvitationControllerTest(
     }
 
     @Test
-    fun `그룹 ID가 누락되거나 양수가 아니면 400 INVALID_INPUT을 반환한다`() {
+    fun `그룹 ID가 누락되거나 읽을 수 없는 코드면 400 INVALID_INPUT을 반환한다`() {
         val invitation = persist(CalendarMemberInvitation.create(calendar, owner, invitee, CalendarRole.VIEWER))
 
-        listOf(null, 0L, -1L).forEach { groupId ->
+        listOf(null, "!!", "0").forEach { groupId ->
             acceptRequest(checkNotNull(invitation.id), groupId).andExpect {
                 status { isBadRequest() }
                 jsonPath("$.code") { value("INVALID_INPUT") }
@@ -446,7 +447,7 @@ class CalendarMemberInvitationControllerTest(
         calendarId: Long = checkNotNull(calendar.id),
         tag: String = publicIds.encode(PublicIdKind.USER, checkNotNull(invitee.id)),
         role: CalendarRole = CalendarRole.EDITOR,
-    ) = mockMvc.post("/api/v1/calendars/{calendarId}/invitations", calendarId) {
+    ) = mockMvc.post("/api/v1/calendars/{calendarId}/invitations", code(PublicIdKind.CALENDAR, calendarId)) {
         with(loginAs(requester))
         contentType = MediaType.APPLICATION_JSON
         content = """{"inviteeTag": "$tag", "role": "$role"}"""
@@ -456,15 +457,19 @@ class CalendarMemberInvitationControllerTest(
         with(loginAs(user))
     }
 
-    private fun acceptRequest(invitationId: Long, groupId: Long?, requester: User = invitee) =
-        mockMvc.post("/api/v1/calendar-invitations/{invitationId}/accept", invitationId) {
+    private fun acceptRequest(invitationId: Long, groupId: Any?, requester: User = invitee) =
+        mockMvc.post("/api/v1/calendar-invitations/{invitationId}/accept", code(PublicIdKind.CALENDAR_INVITATION, invitationId)) {
             with(loginAs(requester))
             contentType = MediaType.APPLICATION_JSON
-            content = if (groupId == null) "{}" else """{"groupId": $groupId}"""
+            content = when (groupId) {
+                null -> "{}"
+                is String -> """{"groupId": "$groupId"}""" // 읽을 수 없는 코드를 그대로 보낸다
+                else -> """{"groupId": "${code(PublicIdKind.GROUP, groupId as Long)}"}"""
+            }
         }
 
     private fun declineRequest(invitationId: Long, requester: User = invitee) =
-        mockMvc.post("/api/v1/calendar-invitations/{invitationId}/decline", invitationId) {
+        mockMvc.post("/api/v1/calendar-invitations/{invitationId}/decline", code(PublicIdKind.CALENDAR_INVITATION, invitationId)) {
             with(loginAs(requester))
         }
 

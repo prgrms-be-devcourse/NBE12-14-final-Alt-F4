@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.room.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
@@ -115,7 +116,7 @@ class RoomEventControllerTest(
         }
 
     private fun patchEvent(eventId: Long, by: User, body: String) =
-        mockMvc.patch("/api/v1/rooms/${room.id}/events/$eventId") {
+        mockMvc.patch("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, eventId)}") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
@@ -124,7 +125,7 @@ class RoomEventControllerTest(
 
     // 방 확정 일정 조회. 기본은 조율 기간(11/24~28 서울)을 덮는 구간
     private fun roomEvents(user: User, from: String = "2026-11-23T15:00:00Z", to: String = "2026-11-28T15:00:00Z") =
-        mockMvc.get("/api/v1/rooms/${room.id}/events") {
+        mockMvc.get("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events") {
             with(loginAs(user))
             param("from", from)
             param("to", to)
@@ -146,7 +147,7 @@ class RoomEventControllerTest(
         // then
         result.andExpect {
             status { isCreated() }
-            jsonPath("$.calendarId") { value(room.calendarId) }
+            jsonPath("$.calendarId") { value(code(PublicIdKind.CALENDAR, room.calendarId)) }
             jsonPath("$.timezone") { value("Asia/Seoul") }
             jsonPath("$.startAt") { value("2026-11-25T05:00:00Z") }
         }
@@ -223,7 +224,7 @@ class RoomEventControllerTest(
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """
-                {"calendarId": ${room.calendarId}, "title": "우회", "timezone": "Asia/Seoul",
+                {"calendarId": "${code(PublicIdKind.CALENDAR, room.calendarId)}", "title": "우회", "timezone": "Asia/Seoul",
                  "startAt": "2026-12-25T20:00:00+09:00", "endAt": "2026-12-25T21:00:00+09:00"}
             """
         }
@@ -380,7 +381,7 @@ class RoomEventControllerTest(
         val event = confirm()
 
         // when
-        mockMvc.delete("/api/v1/rooms/${room.id}/events/${event.id}") { with(loginAs(guest)); header(IdempotencyService.HEADER, UUID.randomUUID().toString()) }
+        mockMvc.delete("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, event.id)}") { with(loginAs(guest)); header(IdempotencyService.HEADER, UUID.randomUUID().toString()) }
             .andExpect { status { isNoContent() } }
 
         // then
@@ -415,7 +416,7 @@ class RoomEventControllerTest(
         val stranger = persist(User.signUp("stranger@mail.com", "{bcrypt}hash", "모르는회원"))
 
         // when
-        val result = mockMvc.delete("/api/v1/rooms/${room.id}/events/${event.id}") { with(loginAs(stranger)); header(IdempotencyService.HEADER, UUID.randomUUID().toString()) }
+        val result = mockMvc.delete("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, event.id)}") { with(loginAs(stranger)); header(IdempotencyService.HEADER, UUID.randomUUID().toString()) }
 
         // then
         result.andExpect {

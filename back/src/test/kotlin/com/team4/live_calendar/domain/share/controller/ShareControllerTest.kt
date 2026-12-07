@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.share.controller
 
+import com.team4.live_calendar.global.publicid.code
+import com.team4.live_calendar.global.publicid.pk
 import com.jayway.jsonpath.JsonPath
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
@@ -115,7 +117,7 @@ class ShareControllerTest(
                 UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
             ))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"title":"JSON 공유","calendarIds":[$calendarId],"isPublic":true}"""
+            content = """{"title":"JSON 공유","calendarIds": ["${code(PublicIdKind.CALENDAR, calendarId)}"],"isPublic":true}"""
         }.andExpect {
             status { isCreated() }
             jsonPath("$.shareId") { exists() }
@@ -137,7 +139,7 @@ class ShareControllerTest(
             content = """
                 {
                     "title": "태그가 있는 공유",
-                    "calendarIds": [$calendarId],
+                    "calendarIds": ["${code(PublicIdKind.CALENDAR, calendarId)}"],
                     "isPublic": true,
                     "tags": ["  Sports ", "sports", "야구"]
                 }
@@ -396,7 +398,7 @@ class ShareControllerTest(
                 """
                 {
                     "title": "동아리 공지",
-                    "calendarIds": [${calendarIds.joinToString()}],
+                    "calendarIds": [${calendarIds.joinToString { "\"${code(PublicIdKind.CALENDAR, it)}\"" }}],
                     "isPublic": $isPublic$tagsField
                 }
                 """.trimIndent().toByteArray(),
@@ -462,18 +464,18 @@ class ShareControllerTest(
         val response = mockMvc.post("/api/v1/shares/{shareId}/subscriptions", shareCode) {
             with(authentication(UsernamePasswordAuthenticationToken(subscriberId.toString(), null, emptyList())))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"groupName": "  $groupName  ", "calendarIds": [${calendarIds.joinToString()}]}"""
+            content = """{"groupName": "  $groupName  ", "calendarIds": [${calendarIds.joinToString { "\"${code(PublicIdKind.CALENDAR, it)}\"" }}]}"""
         }.andExpect {
             status { isCreated() }
             jsonPath("$.subscriptionIds.length()") { value(2) }
         }.andReturn().response
 
-        val subscriptionIds = JsonPath.read<List<Number>>(response.contentAsString, "$.subscriptionIds")
+        val subscriptionIds = JsonPath.read<List<String>>(response.contentAsString, "$.subscriptionIds").map { pk(PublicIdKind.SUBSCRIPTION, it) }
         em.flush()
         em.clear()
 
         val saved = subscriptionIds.map { id ->
-            checkNotNull(em.find(Subscribe::class.java, id.toLong()))
+            checkNotNull(em.find(Subscribe::class.java, id))
         }
         assertEquals(calendarIds, saved.map { it.calendar.id })
         assertTrue(saved.all { it.role == CalendarRole.SUBSCRIBER })
@@ -503,7 +505,7 @@ class ShareControllerTest(
             with(authentication(UsernamePasswordAuthenticationToken(subscriberId.toString(), null, emptyList())))
             contentType = MediaType.APPLICATION_JSON
             content = """
-            {"groupName": "운동", "calendarIds": [$sharedCalendarId, $unsharedCalendarId]}
+            {"groupName": "운동", "calendarIds": ["${code(PublicIdKind.CALENDAR, sharedCalendarId)}", "${code(PublicIdKind.CALENDAR, unsharedCalendarId)}"]}
         """.trimIndent()
         }.andExpect {
             status { isNotFound() }
@@ -534,9 +536,9 @@ class ShareControllerTest(
             jsonPath("$.shareId") { value(publicIds.encode(PublicIdKind.SHARE, shareId)) }
             jsonPath("$.title") { value("동아리 공지") }
             jsonPath("$.calendars.length()") { value(2) }
-            jsonPath("$.calendars[0].calendarId") { value(secondId) }
+            jsonPath("$.calendars[0].calendarId") { value(code(PublicIdKind.CALENDAR, secondId)) }
             jsonPath("$.calendars[0].name") { value("축구") }
-            jsonPath("$.calendars[1].calendarId") { value(firstId) }
+            jsonPath("$.calendars[1].calendarId") { value(code(PublicIdKind.CALENDAR, firstId)) }
             jsonPath("$.calendars[1].name") { value("야구") }
             jsonPath("$.imageUrl") { value(null) }
         }
@@ -608,7 +610,7 @@ class ShareControllerTest(
         }
         getShareDetail(null, shareId).andExpect {
             status { isOk() }
-            jsonPath("$.calendars[0].calendarId") { value(calendarId) }
+            jsonPath("$.calendars[0].calendarId") { value(code(PublicIdKind.CALENDAR, calendarId)) }
         }
     }
 
@@ -628,7 +630,7 @@ class ShareControllerTest(
         )
 
         fun deleteCalendar(calendarId: Long) {
-            mockMvc.delete("/api/v1/calendars/{calendarId}", calendarId) {
+            mockMvc.delete("/api/v1/calendars/{calendarId}", code(PublicIdKind.CALENDAR, calendarId)) {
                 with(ownerLogin)
             }.andExpect { status { isNoContent() } }
             em.flush()
@@ -645,7 +647,7 @@ class ShareControllerTest(
         getShareDetail(null, shareId).andExpect {
             status { isOk() }
             jsonPath("$.calendars.length()") { value(1) }
-            jsonPath("$.calendars[0].calendarId") { value(lastCalendarId) }
+            jsonPath("$.calendars[0].calendarId") { value(code(PublicIdKind.CALENDAR, lastCalendarId)) }
         }
         getTagSuggestions(reader, "야구").andExpect {
             status { isOk() }
@@ -699,7 +701,7 @@ class ShareControllerTest(
         mockMvc.patch("/api/v1/shares/{shareId}", shareCode) {
             with(ownerLogin)
             contentType = MediaType.APPLICATION_JSON
-            content = """{"title":"동아리 공지","isPublic":false,"calendarIds":[$replacementCalendarId]}"""
+            content = """{"title":"동아리 공지","isPublic":false,"calendarIds": ["${code(PublicIdKind.CALENDAR, replacementCalendarId)}"]}"""
         }.andExpect { status { isNoContent() } }
 
         getShareList(null, keyword = "동아리", tag = "야구").andExpect {
@@ -725,7 +727,7 @@ class ShareControllerTest(
         getShareDetail(null, shareId).andExpect {
             status { isOk() }
             jsonPath("$.calendars.length()") { value(1) }
-            jsonPath("$.calendars[0].calendarId") { value(replacementCalendarId) }
+            jsonPath("$.calendars[0].calendarId") { value(code(PublicIdKind.CALENDAR, replacementCalendarId)) }
         }
     }
 
@@ -815,7 +817,7 @@ class ShareControllerTest(
 
         mockMvc.post("/api/v1/shares") {
             contentType = MediaType.APPLICATION_JSON
-            content = """{"title": "동아리 공지", "calendarIds": [$calendarId], "isPublic": true}"""
+            content = """{"title": "동아리 공지", "calendarIds": ["${code(PublicIdKind.CALENDAR, calendarId)}"], "isPublic": true}"""
         }.andExpect {
             status { isUnauthorized() }
             jsonPath("$.code") { value("UNAUTHORIZED") }
@@ -823,7 +825,7 @@ class ShareControllerTest(
 
         mockMvc.post("/api/v1/shares/{shareId}/subscriptions", shareCode) {
             contentType = MediaType.APPLICATION_JSON
-            content = """{"groupName": "운동", "calendarIds": [$calendarId]}"""
+            content = """{"groupName": "운동", "calendarIds": ["${code(PublicIdKind.CALENDAR, calendarId)}"]}"""
         }.andExpect {
             status { isUnauthorized() }
             jsonPath("$.code") { value("UNAUTHORIZED") }
@@ -848,7 +850,7 @@ class ShareControllerTest(
         mockMvc.post("/api/v1/shares/{shareId}/subscriptions", invalidShareCode) {
             with(login)
             contentType = MediaType.APPLICATION_JSON
-            content = """{"groupName": "운동", "calendarIds": [31]}"""
+            content = """{"groupName": "운동", "calendarIds": ["${code(PublicIdKind.CALENDAR, 31)}"]}"""
         }.andExpect {
             status { isNotFound() }
             jsonPath("$.code") { value("PUBLIC_SHARE_CALENDAR_NOT_FOUND") }

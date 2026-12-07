@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.calendar.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -48,7 +49,7 @@ class SubscribeControllerTest(
         val subscriber = persist(User.signUp("subscriber@mail.com", "{bcrypt}hash", "구독자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.delete("/api/v1/calendars/$calendarId/subscription") {
+        mockMvc.delete("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendarId)}/subscription") {
             with(loginAs(subscriber))
         }.andExpect {
             status { isNoContent() }
@@ -68,13 +69,13 @@ class SubscribeControllerTest(
         val ownerGroup = persist(CalendarGroup.create(owner, "소유자 그룹", null))
         persist(Subscribe.create(owner, ownerGroup, ownerCalendar, CalendarRole.OWNER, null))
 
-        mockMvc.patch("/api/v1/calendars/$subscriberCalendarId/notification") {
+        mockMvc.patch("/api/v1/calendars/${code(PublicIdKind.CALENDAR, subscriberCalendarId)}/notification") {
             with(loginAs(subscriber))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
         }.andExpect { status { isNoContent() } }
 
-        mockMvc.patch("/api/v1/calendars/${ownerCalendar.id}/notification") {
+        mockMvc.patch("/api/v1/calendars/${code(PublicIdKind.CALENDAR, ownerCalendar.id)}/notification") {
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
@@ -94,7 +95,7 @@ class SubscribeControllerTest(
         val subscriber = persist(User.signUp("notify-groups@mail.com", "{bcrypt}hash", "구독자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.patch("/api/v1/calendars/$calendarId/notification") {
+        mockMvc.patch("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendarId)}/notification") {
             with(loginAs(subscriber))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
@@ -104,7 +105,7 @@ class SubscribeControllerTest(
             with(loginAs(subscriber))
         }.andExpect {
             status { isOk() }
-            jsonPath("$[0].calendars[0].id") { value(calendarId) }
+            jsonPath("$[0].calendars[0].id") { value(code(PublicIdKind.CALENDAR, calendarId)) }
             jsonPath("$[0].calendars[0].notificationEnabled") { value(false) }
         }
     }
@@ -115,7 +116,7 @@ class SubscribeControllerTest(
         val requester = persist(User.signUp("notify-requester@mail.com", "{bcrypt}hash", "요청자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.patch("/api/v1/calendars/$calendarId/notification") {
+        mockMvc.patch("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendarId)}/notification") {
             with(loginAs(requester))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
@@ -131,7 +132,7 @@ class SubscribeControllerTest(
         val requester = persist(User.signUp("requester@mail.com", "{bcrypt}hash", "요청자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.delete("/api/v1/calendars/$calendarId/subscription") {
+        mockMvc.delete("/api/v1/calendars/${code(PublicIdKind.CALENDAR, calendarId)}/subscription") {
             with(loginAs(requester))
         }.andExpect {
             status { isNotFound() }
@@ -249,7 +250,7 @@ class SubscribeControllerTest(
         mockMvc.post("/api/v1/shares/{shareId}/subscriptions", publicIds.encode(PublicIdKind.SHARE, shareId)) {
             with(loginAs(group.user))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"groupName": "$groupName", "calendarIds": [$calendarId]}"""
+            content = """{"groupName": "$groupName", "calendarIds": ["${code(PublicIdKind.CALENDAR, calendarId)}"]}"""
         }
 
     private data class ShareFixture(

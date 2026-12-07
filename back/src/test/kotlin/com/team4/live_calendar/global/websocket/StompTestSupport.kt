@@ -232,7 +232,7 @@ abstract class StompTestSupport {
         }
     }
 
-    // 숫자는 Int로 읽힌다. id는 (body["calendarId"] as Number).toLong()으로 비교한다
+    // id는 공개 코드(String)로 온다. pk(PublicIdKind.CALENDAR, body["calendarId"] as String)처럼 숫자 PK로 바꿔 비교한다
     @Suppress("UNCHECKED_CAST")
     protected fun parse(message: String): Map<String, Any?> =
         jsonMapper.readValue(message, Map::class.java) as Map<String, Any?>

@@ -1,5 +1,7 @@
 package com.team4.live_calendar.global.websocket
 
+import com.team4.live_calendar.global.publicid.pk
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.repository.CalendarGroupRepository
@@ -28,7 +30,6 @@ import com.team4.live_calendar.domain.room.service.RoomSharedEventService
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.publicid.PublicIdKind
-import com.team4.live_calendar.global.publicid.PublicIds
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
@@ -49,7 +50,6 @@ class RoomSyncStompTest : StompTestSupport() {
     @Autowired private lateinit var roomMembership: RoomMembership
     @Autowired private lateinit var roomMessageService: RoomMessageService
     @Autowired private lateinit var roomMessageRepository: RoomMessageRepository
-    @Autowired private lateinit var publicIds: PublicIds
     @Autowired private lateinit var transactionTemplate: TransactionTemplate
     @Autowired private lateinit var schedulingRoomRepository: SchedulingRoomRepository
     @Autowired private lateinit var roomMemberRepository: RoomMemberRepository
@@ -60,6 +60,8 @@ class RoomSyncStompTest : StompTestSupport() {
     @Autowired private lateinit var roomSharedEventService: RoomSharedEventService
     @Autowired private lateinit var eventService: EventService
     @Autowired private lateinit var categoryService: CategoryService
+
+    private fun roomCode(room: RoomDetailResponse) = code(PublicIdKind.ROOM, room.id)
 
     private val rooms = mutableListOf<RoomDetailResponse>()
     private val roomUsers = mutableListOf<User>()
@@ -95,7 +97,7 @@ class RoomSyncStompTest : StompTestSupport() {
         val guest = newRoomUser()
         val room = createRoom(owner)
         joinRoom(room, guest)
-        val destination = "/topic/calendars/${room.calendarId}"
+        val destination = "/topic/calendars/${code(PublicIdKind.CALENDAR, room.calendarId)}"
         val received = connect(tokenOf(guest)).subscribeTo(destination)
         assertReceives(destination, received)
 
@@ -104,7 +106,7 @@ class RoomSyncStompTest : StompTestSupport() {
 
         // then: 이용 관계를 지운 뒤에도 브로커 구독은 남아 신호가 간다
         val signal = awaitSignal(received, SyncType.CALENDAR_DELETED)
-        assertEquals(room.calendarId, (signal["calendarId"] as Number).toLong())
+        assertEquals(room.calendarId, pk(PublicIdKind.CALENDAR, signal["calendarId"] as String))
         assertNoRealSignal(received)
     }
 
@@ -136,7 +138,7 @@ class RoomSyncStompTest : StompTestSupport() {
         val guest = newRoomUser()
         val room = createRoom(owner)
         joinRoom(room, guest)
-        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(room)}"
         val received = connect(tokenOf(guest)).subscribeTo(destination)
         assertReceives(destination, received)
 
@@ -145,7 +147,7 @@ class RoomSyncStompTest : StompTestSupport() {
 
         // then
         val signal = awaitSignal(received, RoomSignalType.CHAT_MESSAGE)
-        assertEquals(room.id, signal["roomId"])
+        assertEquals(roomCode(room), signal["roomId"])
         @Suppress("UNCHECKED_CAST")
         val message = signal["message"] as Map<String, Any?>
         assertEquals("안녕하세요", message["content"])
@@ -158,7 +160,7 @@ class RoomSyncStompTest : StompTestSupport() {
         val owner = newRoomUser()
         val stranger = newRoomUser()
         val room = createRoom(owner)
-        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(room)}"
         val strangerSession = connect(tokenOf(stranger))
         val ownerSession = connect(tokenOf(owner))
         val strangerRoom = strangerSession.subscribeTo(destination)
@@ -183,7 +185,7 @@ class RoomSyncStompTest : StompTestSupport() {
         val guest = newRoomUser()
         val room = createRoom(owner)
         joinRoom(room, guest)
-        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(room)}"
         val received = connect(tokenOf(guest)).subscribeTo(destination)
         assertReceives(destination, received)
 
@@ -192,7 +194,7 @@ class RoomSyncStompTest : StompTestSupport() {
 
         // then
         val signal = awaitSignal(received, RoomSignalType.ROOM_DELETED)
-        assertEquals(room.id, signal["roomId"])
+        assertEquals(roomCode(room), signal["roomId"])
     }
 
     @Test
@@ -205,7 +207,7 @@ class RoomSyncStompTest : StompTestSupport() {
         val calendar = newCalendar().also { join(guest, it, CalendarRole.OWNER) }
         val event = eventService.create(requireNotNull(guest.id), eventRequest(requireNotNull(calendar.id)))
         roomSharedEventService.share(requireNotNull(guest.id), room.id, SharedEventCreateRequest(listOf(event.id)))
-        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(room)}"
         val received = connect(tokenOf(owner)).subscribeTo(destination)
         assertReceives(destination, received)
 
@@ -217,7 +219,7 @@ class RoomSyncStompTest : StompTestSupport() {
 
         // then
         val signal = awaitSignal(received, RoomSignalType.SHARED_EVENTS_CHANGED)
-        assertEquals(room.id, signal["roomId"])
+        assertEquals(roomCode(room), signal["roomId"])
         assertNoRealSignal(received)
     }
 
@@ -233,7 +235,7 @@ class RoomSyncStompTest : StompTestSupport() {
         val event = eventService.create(requireNotNull(guest.id), eventRequest(calendarId, rrule = "FREQ=DAILY;COUNT=3"))
         val category = categoryService.create(requireNotNull(guest.id), CategoryCreateRequest(calendarId, "업무", null))
         roomSharedEventService.share(requireNotNull(guest.id), room.id, SharedEventCreateRequest(listOf(event.id)))
-        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(room)}"
         val received = connect(tokenOf(owner)).subscribeTo(destination)
         assertReceives(destination, received)
 
@@ -256,7 +258,7 @@ class RoomSyncStompTest : StompTestSupport() {
         val guest = newRoomUser()
         val room = createRoom(owner)
         joinRoom(room, guest)
-        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(room)}"
         val firstSession = connect(tokenOf(guest))
         val first = firstSession.subscribeTo(destination)
         val second = connect(tokenOf(guest)).subscribeTo(destination)
@@ -292,8 +294,8 @@ class RoomSyncStompTest : StompTestSupport() {
         joinRoom(leftRoom, guest)
         joinRoom(activeRoom, guest)
         val session = connect(tokenOf(guest))
-        val leftTopic = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${leftRoom.id}"
-        val activeTopic = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${activeRoom.id}"
+        val leftTopic = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(leftRoom)}"
+        val activeTopic = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(activeRoom)}"
         val leftMessages = session.subscribeTo(leftTopic)
         val activeMessages = session.subscribeTo(activeTopic)
         assertReceives(leftTopic, leftMessages)
@@ -304,7 +306,7 @@ class RoomSyncStompTest : StompTestSupport() {
         roomMessageService.send(requireNotNull(owner.id), activeRoom.id, RoomMessageRequest("참여 중인 방", "active-room"))
 
         val signal = awaitSignal(activeMessages, RoomSignalType.CHAT_MESSAGE)
-        assertEquals(activeRoom.id, signal["roomId"])
+        assertEquals(roomCode(activeRoom), signal["roomId"])
         assertNoRealSignal(leftMessages)
     }
 
@@ -314,7 +316,7 @@ class RoomSyncStompTest : StompTestSupport() {
         val guest = newRoomUser()
         val room = createRoom(owner)
         joinRoom(room, guest)
-        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(room)}"
         val received = connect(tokenOf(guest)).subscribeTo(destination)
         assertReceives(destination, received)
 
@@ -334,7 +336,7 @@ class RoomSyncStompTest : StompTestSupport() {
         val guest = newRoomUser()
         val room = createRoom(owner)
         joinRoom(room, guest)
-        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(room)}"
         val received = connect(tokenOf(guest)).subscribeTo(destination)
         val ownerMessages = connect(tokenOf(owner)).subscribeTo(destination)
         assertReceives(destination, received)
@@ -354,7 +356,7 @@ class RoomSyncStompTest : StompTestSupport() {
         val guest = newRoomUser()
         val room = createRoom(owner)
         joinRoom(room, guest)
-        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${room.id}"
+        val destination = "${RoomSignalListener.ROOM_TOPIC_PREFIX}${roomCode(room)}"
         val received = connect(tokenOf(guest)).subscribeTo(destination)
         val ownerMessages = connect(tokenOf(owner)).subscribeTo(destination)
         assertReceives(destination, received)

@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.room.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
@@ -82,14 +83,14 @@ class RoomInviteLinkControllerTest(
     private fun acceptAsGuest(token: String) =
         roomInviteLinkService.accept(requireNotNull(guest.id), token, RoomJoinRequest(requireNotNull(guestGroup.id)))
 
-    private fun joinJson(group: CalendarGroup = guestGroup) = """{"groupId": ${group.id}}"""
+    private fun joinJson(group: CalendarGroup = guestGroup) = """{"groupId": "${code(PublicIdKind.GROUP, group.id)}"}"""
 
     // ===== 발급·폐기 =====
 
     @Test
     fun `방장이 링크를 발급하면 201과 43자 토큰을 받는다`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(owner)) }
+        val result = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invite-links") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
@@ -104,7 +105,7 @@ class RoomInviteLinkControllerTest(
         acceptAsGuest(issueLink())
 
         // when
-        val result = mockMvc.post("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(guest)) }
+        val result = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invite-links") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -116,7 +117,7 @@ class RoomInviteLinkControllerTest(
     @Test
     fun `참여자가 아닌 회원이 링크를 발급하면 404 ROOM_NOT_FOUND`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(guest)) }
+        val result = mockMvc.post("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invite-links") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -145,7 +146,7 @@ class RoomInviteLinkControllerTest(
     fun `폐기한 링크로는 참여할 수 없다`() {
         // given
         val token = issueLink()
-        mockMvc.delete("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(owner)) }
+        mockMvc.delete("/api/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invite-links") { with(loginAs(owner)) }
             .andExpect { status { isNoContent() } }
 
         // when
@@ -194,7 +195,7 @@ class RoomInviteLinkControllerTest(
         // then
         result.andExpect {
             status { isOk() }
-            jsonPath("$.roomId") { value(room.id) }
+            jsonPath("$.roomId") { value(code(PublicIdKind.ROOM, room.id)) }
         }
         assertNotNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
         val subscribe = subscribeRepository.findByUserIdAndCalendarId(requireNotNull(guest.id), room.calendarId)
