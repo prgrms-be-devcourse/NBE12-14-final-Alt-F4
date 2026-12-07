@@ -1,14 +1,18 @@
 package com.team4.live_calendar.domain.notification.service
 
 import com.team4.live_calendar.domain.notification.dto.NotificationResponse
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.PublicIds
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import org.springframework.stereotype.Service
 import org.springframework.transaction.event.TransactionalEventListener
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 
 @Service
-class NotificationSseService {
+class NotificationSseService(
+    private val publicIds: PublicIds,
+) {
     private val emitters = ConcurrentHashMap<Long, CopyOnWriteArrayList<SseEmitter>>()
 
     fun connect(userId: Long): SseEmitter {
@@ -33,7 +37,7 @@ class NotificationSseService {
                 emitter.send(
                     SseEmitter.event()
                         .name("notification")
-                        .id(event.notification.id.toString())
+                        .id(publicIds.encode(PublicIdKind.NOTIFICATION, event.notification.id))
                         .data(event.notification)
                 )
             } catch (exception: Exception) {
