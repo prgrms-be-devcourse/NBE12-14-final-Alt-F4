@@ -11,9 +11,9 @@ import { useCreateCategory } from "../hooks";
 import { ColorPicker } from "./ColorPicker";
 
 type Props = {
-  calendarId: number;
+  calendarId: string;
   calendarName: string;
-  onCreated: (categoryId: number) => void; // 캘린더 목록을 다시 불러온 뒤에 부른다 (새 카테고리가 목록에 있다)
+  onCreated: (categoryId: string) => void; // 캘린더 목록을 다시 불러온 뒤에 부른다 (새 카테고리가 목록에 있다)
   onClose: () => void;
 };
 

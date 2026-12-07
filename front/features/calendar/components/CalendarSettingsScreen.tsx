@@ -41,8 +41,8 @@ const roleNames: Record<string, string> = {
 
 // /calendars/[calendarId]/settings: 기본 정보, 내 그룹 위치, 알림, 카테고리, 삭제·나가기
 export function CalendarSettingsScreen() {
-  const calendarId = Number(useParams<{ calendarId: string }>().calendarId);
-  const validId = Number.isInteger(calendarId) && calendarId > 0;
+  const calendarId = useParams<{ calendarId: string }>().calendarId;
+  const validId = calendarId.length > 0;
   const calendar = useCalendar(calendarId);
   const groups = useGroups();
 

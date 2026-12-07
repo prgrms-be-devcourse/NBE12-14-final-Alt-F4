@@ -32,7 +32,7 @@ export type EventDialogState =
 type Props = {
   state: EventDialogState;
   calendars: CalendarSummary[];
-  hiddenCalendarIds: ReadonlySet<number>;
+  hiddenCalendarIds: ReadonlySet<string>;
   onChange: (state: EventDialogState | null) => void;
 };
 
@@ -78,7 +78,7 @@ function CreateEventDialog({
   day: Date;
   options: { start?: string; end?: string; allDay?: boolean };
   calendars: CalendarSummary[];
-  hiddenCalendarIds: ReadonlySet<number>;
+  hiddenCalendarIds: ReadonlySet<string>;
   onClose: () => void;
 }) {
   const mutation = useCreateEvent();

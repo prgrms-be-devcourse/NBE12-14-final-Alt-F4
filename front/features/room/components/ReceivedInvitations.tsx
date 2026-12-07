@@ -96,7 +96,7 @@ export function AcceptInvitationDialog({
     accept.reset();
     ensureGroup.reset();
     if (nameError) return;
-    let groupId: number;
+    let groupId: string;
     try {
       groupId = await ensureGroup.ensure(choice, setGroupChoice);
     } catch {

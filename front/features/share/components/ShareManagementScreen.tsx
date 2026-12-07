@@ -233,7 +233,7 @@ function ShareEditor({
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
-        const calendarIds = form.getAll("calendarIds").map(Number);
+        const calendarIds = form.getAll("calendarIds").map(String);
         if (requiresCalendar && calendarIds.length === 0) {
           setCalendarError("캘린더를 하나 이상 골라 주세요.");
           return;

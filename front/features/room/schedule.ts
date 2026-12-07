@@ -10,7 +10,7 @@ import { invalidateRoomShares } from "./invalidate";
 export type TimeSlot = { startAt: string; endAt: string };
 type FreeTimes = { windows: TimeSlot[]; freeTimes: TimeSlot[] };
 type EventInput = TimeSlot & { title: string };
-type Change = { method: "POST"; body: EventInput } | { method: "PATCH"; id: number; body: EventInput & { version: number } } | { method: "DELETE"; id: number };
+type Change = { method: "POST"; body: EventInput } | { method: "PATCH"; id: string; body: EventInput & { version: number } } | { method: "DELETE"; id: string };
 
 export function useFreeTimes(roomId: string, from: string, to: string, enabled = true) {
   return useQuery({

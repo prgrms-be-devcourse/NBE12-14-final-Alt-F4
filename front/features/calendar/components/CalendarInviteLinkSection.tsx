@@ -12,7 +12,7 @@ import { issueCalendarInviteLink, revokeCalendarInviteLink, type CalendarInviteL
 
 type IssuedLink = { url: string; role: CalendarInviteLinkRole; expiresAt: string };
 
-export function CalendarInviteLinkSection({ calendarId }: { calendarId: number }) {
+export function CalendarInviteLinkSection({ calendarId }: { calendarId: string }) {
   const [role, setRole] = useState<CalendarInviteLinkRole>("VIEWER");
   const [link, setLink] = useState<IssuedLink | null>(null);
   const [confirming, setConfirming] = useState<"issue" | "revoke" | null>(null);

@@ -60,7 +60,7 @@ export function fetchShare(shareId: string) {
   return api<ShareDetail>(`/api/v1/shares/${encodeURIComponent(shareId)}`);
 }
 
-export function fetchSharePreview(params: { shareId: string; calendarId: number; from: string; to: string; timezone: string }) {
+export function fetchSharePreview(params: { shareId: string; calendarId: string; from: string; to: string; timezone: string }) {
   const { shareId, calendarId, ...query } = params;
   return api<SharePreview>(`/api/v1/shares/${encodeURIComponent(shareId)}/calendars/${calendarId}`, { query });
 }

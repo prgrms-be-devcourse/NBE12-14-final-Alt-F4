@@ -41,8 +41,8 @@ function linesThatFit(cellHeight: number): number {
 type Props = {
   date: Date;
   today: Date;
-  colorByCalendar: ReadonlyMap<number, string | null>;
-  hiddenCalendarIds: ReadonlySet<number>;
+  colorByCalendar: ReadonlyMap<string, string | null>;
+  hiddenCalendarIds: ReadonlySet<string>;
   onDayClick: (day: Date) => void;
   onEventClick: (event: EventItem) => void;
   onStep: (direction: -1 | 1) => void; // 휠·옆으로 쓸기로 이전 달·다음 달

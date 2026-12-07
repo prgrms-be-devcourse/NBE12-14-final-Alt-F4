@@ -25,7 +25,7 @@ import type { CalendarGroup, CalendarSummary } from "./types";
 
 export const calendarQueryKeys = {
   groups: ["calendar", "groups"] as const,
-  detail: (id: number) => ["calendar", "detail", id] as const,
+  detail: (id: string) => ["calendar", "detail", id] as const,
 };
 
 export function useGroups() {
@@ -33,8 +33,8 @@ export function useGroups() {
 }
 
 // 주소의 id가 숫자가 아니면 요청하지 않는다
-export function useCalendar(id: number) {
-  return useQuery({ queryKey: calendarQueryKeys.detail(id), queryFn: () => fetchCalendar(id), enabled: Number.isInteger(id) && id > 0 });
+export function useCalendar(id: string) {
+  return useQuery({ queryKey: calendarQueryKeys.detail(id), queryFn: () => fetchCalendar(id), enabled: id.length > 0 });
 }
 
 // 바꾼 뒤 다시 조회할 것: 사이드바(그룹·캘린더·카테고리), 필요하면 캘린더 상세와 일정

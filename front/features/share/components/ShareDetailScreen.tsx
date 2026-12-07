@@ -21,7 +21,7 @@ export function ShareDetailScreen() {
   useSessionStatus(); // 로그인 상태가 바뀌면 다시 그려 조회를 다시 한다 (hooks.ts 참고)
   const shareId = useParams<{ shareId: string }>().shareId;
   const share = useShare(shareId);
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
 
   if (share.isPending) return <Spinner fullScreen />;
   if (share.isError) {

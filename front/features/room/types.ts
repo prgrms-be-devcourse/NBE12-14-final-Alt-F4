@@ -10,7 +10,7 @@ export type RoomSummary = {
   dailyStartTime: string; // HH:mm(:ss)
   dailyEndTime: string;
   timezone: string;
-  calendarId: number; // 확정 일정이 들어가는 공통 캘린더 (내 사이드바에도 보인다)
+  calendarId: string; // 확정 일정이 들어가는 공통 캘린더 (내 사이드바에도 보인다)
   isOwner: boolean;
 };
 
@@ -34,7 +34,7 @@ export type RoomCreateRequest = {
   dailyStartTime: string; // "09:00"
   dailyEndTime: string;
   timezone: string;
-  groupId: number; // 공통 캘린더를 넣을 내 그룹
+  groupId: string; // 공통 캘린더를 넣을 내 그룹
 };
 
 // ===== 초대 =====
@@ -44,7 +44,7 @@ export type UserTag = { tag: string; nickname: string };
 
 // 지정 초대. id는 숫자 그대로, roomId는 방 코드
 export type RoomInvitation = {
-  id: number;
+  id: string;
   roomId: string;
   roomName: string;
   inviterNickname: string;
@@ -77,21 +77,21 @@ export type RoomJoinResponse = { roomId: string };
 export type SharedEventDisplayMode = "TIME_ONLY" | "CALENDAR_NAME_AND_TIME";
 
 // 공유한 본인에게 돌려주는 응답 (공유, 표시 방식 변경)
-export type MySharedEvent = { id: number; eventId: number; displayMode: SharedEventDisplayMode };
+export type MySharedEvent = { id: string; eventId: string; displayMode: SharedEventDisplayMode };
 
 // 방의 공유 일정 한 줄. 반복 일정은 조율 기간 안 회차마다 같은 id로 여러 줄이 온다
 // 다른 참여자의 줄에는 제목·eventId가 없다 (화면에서 숨기는 게 아니라 응답에 없다)
 export type SharedEvent = {
-  id: number; // 공유 id (일정 id 아님). 표시 방식 변경·공유 빼기에 쓴다
+  id: string; // 공유 id (일정 id 아님). 표시 방식 변경·공유 빼기에 쓴다
   tag: string; // 공유한 회원의 태그 (방 상세 members[].tag와 같다)
   nickname: string;
   isMine: boolean;
   displayMode: SharedEventDisplayMode;
   calendarName: string | null; // CALENDAR_NAME_AND_TIME일 때만
   title: string | null; // 내 공유만
-  eventId: number | null; // 내 공유만
-  calendarId: number | null;
-  categoryId: number | null;
+  eventId: string | null; // 내 공유만
+  calendarId: string | null;
+  categoryId: string | null;
   startAt: string;
   endAt: string;
   isAllDay: boolean;
@@ -99,7 +99,7 @@ export type SharedEvent = {
 
 // 조율방 채팅 메시지. senderTag로 내 메시지를 가른다. 나간 사람의 메시지도 그대로 온다
 // clientMessageId: 보낸 화면이 만든 id (이전 메시지는 null)
-export type RoomMessage = { id: number; senderTag: string; nickname: string; content: string; clientMessageId: string | null; createdAt: string };
+export type RoomMessage = { id: string; senderTag: string; nickname: string; content: string; clientMessageId: string | null; createdAt: string };
 
 // 방 주소(/topic/rooms/{방 코드})로 오는 신호. 채팅만 내용이 같이 오고, 나머지는 "다시 조회하라"는 뜻이다
 export type RoomSignal =

@@ -17,7 +17,7 @@ export const shareQueryKeys = {
   mine: (keyword: string) => [...shareQueryKeys.myLists, keyword] as const,
   tags: ["share", "tags"] as const,
   detail: (shareId: string) => ["share", "detail", shareId] as const,
-  preview: (shareId: string, calendarId: number, from: string, to: string) => ["share", "preview", shareId, calendarId, from, to] as const,
+  preview: (shareId: string, calendarId: string, from: string, to: string) => ["share", "preview", shareId, calendarId, from, to] as const,
 };
 
 export function usePublicShares(keyword: string, tag: string, enabled = true) {
@@ -57,7 +57,7 @@ export function useShare(shareId: string) {
   return useQuery({ queryKey: shareQueryKeys.detail(shareId), queryFn: () => fetchShare(shareId) });
 }
 
-export function useSharePreview(params: { shareId: string; calendarId: number; from: Date; to: Date; timezone: string }) {
+export function useSharePreview(params: { shareId: string; calendarId: string; from: Date; to: Date; timezone: string }) {
   const { shareId, calendarId, timezone } = params;
   const from = params.from.toISOString();
   const to = params.to.toISOString();

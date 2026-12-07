@@ -18,7 +18,7 @@ function inviteErrorText(error: unknown): string {
   return errorMessage(error);
 }
 
-export function CalendarMemberInvitationSection({ calendarId }: { calendarId: number }) {
+export function CalendarMemberInvitationSection({ calendarId }: { calendarId: string }) {
   const tagId = useId();
   const [input, setInput] = useState("");
   const [inputError, setInputError] = useState<string>();

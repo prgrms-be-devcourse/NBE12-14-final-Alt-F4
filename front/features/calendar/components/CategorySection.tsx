@@ -14,7 +14,7 @@ import { useChangeCategoryVisibility, useCreateCategory, useDeleteCategory, useU
 import type { CategorySummary } from "../types";
 import { ColorPicker } from "./ColorPicker";
 
-type Props = { calendarId: number; categories: CategorySummary[]; editable: boolean };
+type Props = { calendarId: string; categories: CategorySummary[]; editable: boolean };
 
 const nameInputClass = cn(fieldBaseClass, "h-9 min-w-0 flex-1 border-transparent");
 

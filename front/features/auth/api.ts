@@ -10,7 +10,7 @@ export async function login(request: LoginRequest): Promise<void> {
 }
 
 // 회원가입은 토큰을 주지 않는다 → 이어서 login()을 부른다
-export function signup(request: SignupRequest): Promise<{ userId: number }> {
+export function signup(request: SignupRequest): Promise<{ userId: string }> {
   return api("/api/v1/auth/signup", { method: "POST", body: request });
 }
 

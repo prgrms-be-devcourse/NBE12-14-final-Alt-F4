@@ -20,8 +20,8 @@ type Props = {
   view: CalendarView; // "week" | "day"
   days: Date[]; // 보여 줄 날 (0시)
   now: Date;
-  colorByCalendar: ReadonlyMap<number, string | null>;
-  hiddenCalendarIds: ReadonlySet<number>;
+  colorByCalendar: ReadonlyMap<string, string | null>;
+  hiddenCalendarIds: ReadonlySet<string>;
   onCreate: (request: CreateRequest) => void;
   onEventClick: (event: EventItem) => void;
   onDayClick: (day: Date) => void; // 날짜 숫자 → 그날 일 보기

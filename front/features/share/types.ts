@@ -6,7 +6,7 @@
 export type ShareCreateRequest = {
   title: string; // 255자 이하
   content: string | null;
-  calendarIds: number[]; // 1개 이상, 모두 내가 OWNER
+  calendarIds: string[]; // 1개 이상, 모두 내가 OWNER
   isPublic: boolean;
   tags: string[];
 };
@@ -17,7 +17,7 @@ export type ShareUpdateRequest = {
   title: string;
   content: string | null;
   isPublic: boolean;
-  calendarIds?: number[];
+  calendarIds?: string[];
   tags?: string[];
 };
 
@@ -33,41 +33,41 @@ export type SharePage = {
 };
 
 export type ExploreHomeCategory = {
-  id: number;
+  id: string;
   displayOrder: number;
   categoryName: string;
   shareIds: string[];
 };
 export type ExploreHome = { categories: ExploreHomeCategory[] };
 export type ExploreHomeUpdateRequest = {
-  categories: Array<Omit<ExploreHomeCategory, "id"> & { id: number | null }>;
+  categories: Array<Omit<ExploreHomeCategory, "id"> & { id: string | null }>;
 };
 
 // GET /api/v1/shares/mine: 내가 만든 공유 페이지 목록
 export type MyShare = ShareSummary & {
   isPublic: boolean;
-  calendars: Array<{ calendarId: number; name: string }>;
+  calendars: Array<{ calendarId: string; name: string }>;
   tags: string[];
 };
 
 // GET /api/v1/shares/{shareId}
-export type ShareDetail = ShareSummary & { calendars: Array<{ calendarId: number; name: string }> };
+export type ShareDetail = ShareSummary & { calendars: Array<{ calendarId: string; name: string }> };
 
 // GET /api/v1/shares/{shareId}/calendars/{calendarId}?from&to&timezone: 구독 전 미리보기
 // 반복 일정은 회차마다 한 줄이다 (occurrenceStart로 구분). 카테고리는 기간에 일정이 없어도 모두 온다
-export type SharePreviewCategory = { id: number; name: string; color: string | null };
+export type SharePreviewCategory = { id: string; name: string; color: string | null };
 export type SharePreviewEvent = {
-  id: number;
-  categoryId: number | null;
+  id: string;
+  categoryId: string | null;
   title: string;
   startAt: string;
   endAt: string;
   isAllDay: boolean;
   occurrenceStart: string;
 };
-export type SharePreview = { calendarId: number; categories: SharePreviewCategory[]; events: SharePreviewEvent[] };
+export type SharePreview = { calendarId: string; categories: SharePreviewCategory[]; events: SharePreviewEvent[] };
 
 // POST /api/v1/shares/{shareId}/subscriptions: 고른 캘린더를 이름이 같은 내 그룹에 구독한다 (없으면 그룹을 만든다)
 // 하나라도 실패하면(이미 내 목록에 있음 등) 전부 실패한다
-export type SubscribeFromShareRequest = { groupName: string; calendarIds: number[] }; // groupName 100자 이하
-export type SubscribeFromShareResponse = { subscriptionIds: number[] };
+export type SubscribeFromShareRequest = { groupName: string; calendarIds: string[] }; // groupName 100자 이하
+export type SubscribeFromShareResponse = { subscriptionIds: string[] };

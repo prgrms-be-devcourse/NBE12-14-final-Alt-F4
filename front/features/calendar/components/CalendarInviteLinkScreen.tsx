@@ -108,7 +108,7 @@ function CalendarInviteLinkAcceptForm({ token }: { token: string }) {
   const [groupChoice, setGroupChoice] = useState<GroupChoice | null>(null);
   const [localError, setLocalError] = useState<string | undefined>();
   const accept = useMutation({
-    mutationFn: (groupId: number) => acceptCalendarInviteLink(token, groupId),
+    mutationFn: (groupId: string) => acceptCalendarInviteLink(token, groupId),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups }),
@@ -147,7 +147,7 @@ function CalendarInviteLinkAcceptForm({ token }: { token: string }) {
     ensureGroup.reset();
     if (nameError) return;
 
-    let groupId: number;
+    let groupId: string;
     try {
       groupId = await ensureGroup.ensure(choice, setGroupChoice);
     } catch {

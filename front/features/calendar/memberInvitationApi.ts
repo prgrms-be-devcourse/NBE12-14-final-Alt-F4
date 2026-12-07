@@ -9,8 +9,8 @@ export const calendarInvitationRoleLabels: Record<CalendarInvitationRole, string
 };
 
 export type CalendarMemberInvitation = {
-  id: number;
-  calendarId: number;
+  id: string;
+  calendarId: string;
   calendarName: string;
   inviterNickname: string;
   role: CalendarInvitationRole;
@@ -19,11 +19,11 @@ export type CalendarMemberInvitation = {
 };
 
 export function sendCalendarMemberInvitation({ calendarId, inviteeTag, role }: {
-  calendarId: number;
+  calendarId: string;
   inviteeTag: string;
   role: CalendarInvitationRole;
 }) {
-  return api<{ id: number }>(`/api/v1/calendars/${calendarId}/invitations`, {
+  return api<{ id: string }>(`/api/v1/calendars/${calendarId}/invitations`, {
     method: "POST",
     body: { inviteeTag, role },
   });
@@ -33,7 +33,7 @@ export function fetchCalendarMemberInvitations() {
   return api<CalendarMemberInvitation[]>("/api/v1/calendar-invitations");
 }
 
-export type CalendarInvitationResponse = { id: number } & ({ action: "accept"; groupId: number } | { action: "decline" });
+export type CalendarInvitationResponse = { id: string } & ({ action: "accept"; groupId: string } | { action: "decline" });
 
 export function respondToCalendarMemberInvitation(response: CalendarInvitationResponse) {
   return api<void>(`/api/v1/calendar-invitations/${response.id}/${response.action}`, {
