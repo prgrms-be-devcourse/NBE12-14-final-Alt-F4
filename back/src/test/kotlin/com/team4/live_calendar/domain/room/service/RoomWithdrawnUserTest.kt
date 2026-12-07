@@ -12,20 +12,21 @@ import com.team4.live_calendar.domain.room.repository.SchedulingRoomRepository
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.transaction.annotation.Transactional
 
 // 탈퇴한 회원이 남은 Access Token으로 방을 만들거나 참여하지 못한다 (토큰 검사가 뚫려도 막는 마지막 방어선)
 // 탈퇴하면 그룹이 지워지므로, 각 테스트는 그룹을 새로 만든 상태(우회 경로)에서 시작한다
@@ -76,7 +77,7 @@ class RoomWithdrawnUserTest(
         return group
     }
 
-    private fun roomPk(room: RoomDetailResponse): Long = requireNotNull(publicIds.room.decode(room.id))
+    private fun roomPk(room: RoomDetailResponse): Long = room.id
 
     @Test
     fun `탈퇴한 회원은 방을 만들 수 없다`() {
@@ -115,7 +116,7 @@ class RoomWithdrawnUserTest(
         val invitationId = roomInvitationService.invite(
             requireNotNull(owner.id),
             room.id,
-            RoomInvitationCreateRequest(publicIds.user.encode(requireNotNull(guest.id))),
+            RoomInvitationCreateRequest(requireNotNull(guest.id)),
         ).id
         val group = withdrawGuestAndCreateGroup()
 

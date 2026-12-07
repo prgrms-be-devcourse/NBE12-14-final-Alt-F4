@@ -17,7 +17,7 @@ Content-Type: application/json
   "dailyStartTime": "09:00",
   "dailyEndTime": "18:00",
   "timezone": "Asia/Seoul",
-  "groupId": {{groupId}}
+  "groupId": "{{groupId}}"
 }
 
 > {%
@@ -36,7 +36,7 @@ Content-Type: application/json
   "dailyStartTime": "20:00",
   "dailyEndTime": "22:00",
   "timezone": "Asia/Seoul",
-  "groupId": {{groupId}}
+  "groupId": "{{groupId}}"
 }
 
 ### 내 조율방 목록 (200)
@@ -64,7 +64,7 @@ Content-Type: application/json
   "dailyStartTime": "09:00",
   "dailyEndTime": "18:00",
   "timezone": "Asia/Seoul",
-  "groupId": {{groupId}}
+  "groupId": "{{groupId}}"
 }
 
 ### ===== 초대 링크 =====
@@ -89,7 +89,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "groupId": {{groupId}}
+  "groupId": "{{groupId}}"
 }
 
 ### ※ 폐기는 방장 계정으로 다시 로그인한 뒤 보낸다. 폐기 후에는 위 확인·수락이 404 INVITE_LINK_NOT_FOUND가 된다(이미 참여한 회원은 그대로).
@@ -137,7 +137,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "groupId": {{groupId}}
+  "groupId": "{{groupId}}"
 }
 
 ### ===== 일정 공유 =====
@@ -150,7 +150,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "calendarId": {{calendarId}},
+  "calendarId": "{{calendarId}}",
   "categoryId": null,
   "title": "개인 일정",
   "description": null,
@@ -170,7 +170,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "eventIds": [{{shareEventId}}]
+  "eventIds": ["{{shareEventId}}"]
 }
 
 > {%
@@ -183,7 +183,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "eventIds": [{{shareEventId}}]
+  "eventIds": ["{{shareEventId}}"]
 }
 
 ### 빈 목록 공유 (400 INVALID_INPUT)

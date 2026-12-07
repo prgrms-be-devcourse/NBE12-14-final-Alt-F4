@@ -26,7 +26,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "calendarId": {{categoryCalendarId}},
+  "calendarId": "{{categoryCalendarId}}",
   "name": "멘토링",
   "color": "#4285F4"
 }

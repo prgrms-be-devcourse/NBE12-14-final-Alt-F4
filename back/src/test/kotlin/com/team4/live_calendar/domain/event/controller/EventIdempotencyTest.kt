@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.event.controller
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -63,7 +65,7 @@ class EventIdempotencyTest(
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
     private fun createJson(title: String = "팀 회의") = """
-        {"calendarId": ${calendar.id}, "title": "$title",
+        {"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "title": "$title",
          "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T15:00:00+09:00"}
     """
 
@@ -76,7 +78,7 @@ class EventIdempotencyTest(
         }
 
     private fun patchEvent(id: Long, key: String, json: String, scope: String? = null, occurrenceStart: String? = null): ResultActionsDsl =
-        mockMvc.patch("/v1/events/$id") {
+        mockMvc.patch("/v1/events/${code(PublicIdKind.EVENT, id)}") {
             with(loginAs(owner))
             header(IdempotencyService.HEADER, key)
             if (scope != null) param("scope", scope)

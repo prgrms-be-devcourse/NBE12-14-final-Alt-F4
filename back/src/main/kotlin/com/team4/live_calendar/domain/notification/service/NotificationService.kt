@@ -2,14 +2,15 @@
 package com.team4.live_calendar.domain.notification.service
 
 import com.team4.live_calendar.domain.calendar.entity.Calendar
+import com.team4.live_calendar.domain.notification.dto.NotificationResponse
 import com.team4.live_calendar.domain.notification.entity.EventHistory
 import com.team4.live_calendar.domain.notification.entity.Notification
 import com.team4.live_calendar.domain.notification.entity.NotificationType
 import com.team4.live_calendar.domain.notification.repository.NotificationRepository
-import com.team4.live_calendar.domain.notification.dto.NotificationResponse
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
+import com.team4.live_calendar.global.publicid.PublicIds
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional
 @Transactional(readOnly = true)
 class NotificationService(
     private val notificationRepository: NotificationRepository,
+    private val publicIds: PublicIds,
 ) {
 
     @Transactional
@@ -40,7 +42,7 @@ class NotificationService(
         )
 
     fun findAll(userId: Long, pageable: Pageable): Page<NotificationResponse> =
-        notificationRepository.findAllByUserIdOrderByCreatedAtDesc(userId, pageable).map { NotificationResponse.from(it) }
+        notificationRepository.findAllByUserIdOrderByCreatedAtDesc(userId, pageable).map { NotificationResponse.from(it, publicIds) }
 
     fun countUnread(userId: Long): Long = notificationRepository.countByUserIdAndIsReadFalse(userId)
 

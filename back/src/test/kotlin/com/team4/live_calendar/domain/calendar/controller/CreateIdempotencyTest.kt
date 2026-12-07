@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.calendar.controller
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -92,7 +94,7 @@ class CreateIdempotencyTest(
         persist(Subscribe.create(me, persist(CalendarGroup.create(me, "내 그룹", 0)), calendar, CalendarRole.OWNER, null))
 
         // when
-        val (first, second) = postTwice("/v1/categories", """{"calendarId": ${calendar.id}, "name": "경기"}""")
+        val (first, second) = postTwice("/v1/categories", """{"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "name": "경기"}""")
 
         // then
         assertEquals(first, second)
@@ -108,7 +110,7 @@ class CreateIdempotencyTest(
         val requests = listOf(
             "/v1/calendars" to """{"name": "축구"}""",
             "/v1/groups" to """{"name": "운동"}""",
-            "/v1/categories" to """{"calendarId": ${calendar.id}, "name": "경기"}""",
+            "/v1/categories" to """{"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "name": "경기"}""",
         )
 
         // when & then

@@ -5,6 +5,7 @@ export const metadata: Metadata = { title: "캘린더 초대", robots: { index: 
 
 export const instant = false;
 
-export default function Page() {
-  return <CalendarInviteLinkScreen />;
+export default async function Page({ params }: PageProps<"/calendar-invite/[token]">) {
+  const { token } = await params;
+  return <CalendarInviteLinkScreen token={token} />;
 }

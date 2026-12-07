@@ -9,8 +9,8 @@ import { hasUntil, moveCustomStart, parseRrule, repeatProblem, toRrule, type Rep
 // 종일 일정은 날짜만 쓰고, 날짜는 UTC 날짜 그대로다 (응답의 startAt·endAt이 UTC 자정)
 export type EventFormValues = {
   title: string;
-  calendarId: number;
-  categoryId: number | null;
+  calendarId: string;
+  categoryId: string | null;
   isAllDay: boolean;
   startDate: string; // yyyy-MM-dd
   startTime: string; // HH:mm (종일이면 안 씀)
@@ -33,7 +33,7 @@ export const ruleContext = (values: Pick<EventFormValues, "startDate" | "isAllDa
 // options: 시간 격자의 빈 칸(start·end) 또는 종일 줄(allDay)을 눌러 열 때
 export function newEventValues(
   day: Date,
-  calendarId: number,
+  calendarId: string,
   now: Date,
   options: { start?: string; end?: string; allDay?: boolean } = {},
 ): EventFormValues {

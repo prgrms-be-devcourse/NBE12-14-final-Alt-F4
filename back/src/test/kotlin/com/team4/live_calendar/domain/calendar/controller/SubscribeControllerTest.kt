@@ -1,32 +1,34 @@
 package com.team4.live_calendar.domain.calendar.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.calendar.service.SubscribeService
-import com.team4.live_calendar.domain.share.service.ShareService
 import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
+import com.team4.live_calendar.domain.share.service.ShareService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import kotlin.test.assertEquals
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.doReturn
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.http.MediaType
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
-import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.patch
-import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import kotlin.test.assertEquals
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -47,7 +49,7 @@ class SubscribeControllerTest(
         val subscriber = persist(User.signUp("subscriber@mail.com", "{bcrypt}hash", "구독자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.delete("/v1/calendars/$calendarId/subscription") {
+        mockMvc.delete("/v1/calendars/${code(PublicIdKind.CALENDAR, calendarId)}/subscription") {
             with(loginAs(subscriber))
         }.andExpect {
             status { isNoContent() }
@@ -67,13 +69,13 @@ class SubscribeControllerTest(
         val ownerGroup = persist(CalendarGroup.create(owner, "소유자 그룹", null))
         persist(Subscribe.create(owner, ownerGroup, ownerCalendar, CalendarRole.OWNER, null))
 
-        mockMvc.patch("/v1/calendars/$subscriberCalendarId/notification") {
+        mockMvc.patch("/v1/calendars/${code(PublicIdKind.CALENDAR, subscriberCalendarId)}/notification") {
             with(loginAs(subscriber))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
         }.andExpect { status { isNoContent() } }
 
-        mockMvc.patch("/v1/calendars/${ownerCalendar.id}/notification") {
+        mockMvc.patch("/v1/calendars/${code(PublicIdKind.CALENDAR, ownerCalendar.id)}/notification") {
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
@@ -93,7 +95,7 @@ class SubscribeControllerTest(
         val subscriber = persist(User.signUp("notify-groups@mail.com", "{bcrypt}hash", "구독자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.patch("/v1/calendars/$calendarId/notification") {
+        mockMvc.patch("/v1/calendars/${code(PublicIdKind.CALENDAR, calendarId)}/notification") {
             with(loginAs(subscriber))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
@@ -103,7 +105,7 @@ class SubscribeControllerTest(
             with(loginAs(subscriber))
         }.andExpect {
             status { isOk() }
-            jsonPath("$[0].calendars[0].id") { value(calendarId) }
+            jsonPath("$[0].calendars[0].id") { value(code(PublicIdKind.CALENDAR, calendarId)) }
             jsonPath("$[0].calendars[0].notificationEnabled") { value(false) }
         }
     }
@@ -114,7 +116,7 @@ class SubscribeControllerTest(
         val requester = persist(User.signUp("notify-requester@mail.com", "{bcrypt}hash", "요청자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.patch("/v1/calendars/$calendarId/notification") {
+        mockMvc.patch("/v1/calendars/${code(PublicIdKind.CALENDAR, calendarId)}/notification") {
             with(loginAs(requester))
             contentType = MediaType.APPLICATION_JSON
             content = """{"notificationEnabled": false}"""
@@ -130,7 +132,7 @@ class SubscribeControllerTest(
         val requester = persist(User.signUp("requester@mail.com", "{bcrypt}hash", "요청자"))
         val calendarId = createSubscribedCalendar(subscriber)
 
-        mockMvc.delete("/v1/calendars/$calendarId/subscription") {
+        mockMvc.delete("/v1/calendars/${code(PublicIdKind.CALENDAR, calendarId)}/subscription") {
             with(loginAs(requester))
         }.andExpect {
             status { isNotFound() }
@@ -245,10 +247,10 @@ class SubscribeControllerTest(
         calendarId: Long,
         groupName: String = group.name,
     ) =
-        mockMvc.post("/v1/shares/{shareId}/subscriptions", publicIds.share.encode(shareId)) {
+        mockMvc.post("/v1/shares/{shareId}/subscriptions", publicIds.encode(PublicIdKind.SHARE, shareId)) {
             with(loginAs(group.user))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"groupName": "$groupName", "calendarIds": [$calendarId]}"""
+            content = """{"groupName": "$groupName", "calendarIds": ["${code(PublicIdKind.CALENDAR, calendarId)}"]}"""
         }
 
     private data class ShareFixture(

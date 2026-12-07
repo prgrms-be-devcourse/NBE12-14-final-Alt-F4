@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.user.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.dto.CalendarCreateRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateRequest
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
@@ -29,10 +30,19 @@ import com.team4.live_calendar.domain.share.repository.ShareInfoRepository
 import com.team4.live_calendar.domain.share.service.ShareService
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.domain.user.repository.UserRepository
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.security.RefreshTokenCookieFactory
 import jakarta.persistence.EntityManager
 import jakarta.servlet.http.Cookie
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -48,14 +58,6 @@ import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -145,7 +147,7 @@ class UserWithdrawControllerTest(
             ),
         )
 
-    private fun roomPk(room: RoomDetailResponse): Long = requireNotNull(publicIds.room.decode(room.id))
+    private fun roomPk(room: RoomDetailResponse): Long = room.id
 
     private fun flushAndClear() {
         em.flush()
@@ -229,12 +231,12 @@ class UserWithdrawControllerTest(
     @Test
     fun `탈퇴한 회원은 내 정보·태그 검색에서 404 USER_NOT_FOUND`() {
         // given
-        val tag = publicIds.user.encode(requireNotNull(member.id))
+        val tag = publicIds.encode(PublicIdKind.USER, requireNotNull(member.id))
         withdraw().andExpect { status { isNoContent() } }
 
         // when
         val me = mockMvc.get("/v1/users/me") { with(loginAs(member)) }
-        val byTag = mockMvc.get("/v1/users/tags/$tag") { with(loginAs(other)) }
+        val byTag = mockMvc.get("/v1/users/tags/${tag}") { with(loginAs(other)) }
 
         // then
         me.andExpect { jsonPath("$.code") { value("USER_NOT_FOUND") } }
@@ -267,7 +269,7 @@ class UserWithdrawControllerTest(
         assertTrue(calendarInvitationRepository.findAllByCalendarIdAndStatus(sharedCalendar, InvitationStatus.ACTIVE).isEmpty())
         // 남은 이용자는 계속 보고 편집한다 (캘린더가 사라지지 않는다)
         assertNotNull(subscribeRepository.findByUserIdAndCalendarId(requireNotNull(other.id), sharedCalendar))
-        mockMvc.get("/v1/calendars/$sharedCalendar") { with(loginAs(other)) }
+        mockMvc.get("/v1/calendars/${code(PublicIdKind.CALENDAR, sharedCalendar)}") { with(loginAs(other)) }
             .andExpect { status { isOk() } }
         assertNotNull(createEvent(other, sharedCalendar))
     }
@@ -345,7 +347,7 @@ class UserWithdrawControllerTest(
         assertNull(subscribeRepository.findByUserIdAndCalendarId(requireNotNull(member.id), joinedRoom.calendarId))
         val messages = roomMessageRepository.findRecent(roomPk(joinedRoom), null, org.springframework.data.domain.PageRequest.of(0, 10))
         assertEquals(User.WITHDRAWN_NICKNAME, messages.single().member.user.nickname)
-        mockMvc.get("/v1/rooms/${joinedRoom.id}/messages") { with(loginAs(other)) }
+        mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, joinedRoom.id)}/messages") { with(loginAs(other)) }
             .andExpect { jsonPath("$[0].nickname") { value(User.WITHDRAWN_NICKNAME) } }
     }
 
@@ -367,11 +369,11 @@ class UserWithdrawControllerTest(
     fun `탈퇴한 회원은 조율방에 지정 초대할 수 없다`() {
         // given
         val ownerRoom = createRoom(other, requireNotNull(otherGroup.id))
-        val tag = publicIds.user.encode(requireNotNull(member.id))
+        val tag = publicIds.encode(PublicIdKind.USER, requireNotNull(member.id))
         withdraw().andExpect { status { isNoContent() } }
 
         // when
-        val result = mockMvc.post("/v1/rooms/${ownerRoom.id}/invitations") {
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, ownerRoom.id)}/invitations") {
             with(loginAs(other))
             contentType = MediaType.APPLICATION_JSON
             content = """{"inviteeTag":"$tag"}"""

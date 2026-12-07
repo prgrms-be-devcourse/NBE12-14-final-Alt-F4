@@ -8,9 +8,9 @@ import { cn } from "@/shared/lib/cn";
 
 type Props = {
   categories: CategorySummary[];
-  value: number | null;
+  value: string | null;
   disabled: boolean;
-  onChange: (categoryId: number | null) => void;
+  onChange: (categoryId: string | null) => void;
   onCreate: () => void;
 };
 

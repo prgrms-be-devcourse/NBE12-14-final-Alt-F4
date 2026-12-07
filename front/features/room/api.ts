@@ -61,7 +61,7 @@ export function fetchInvitations() {
 }
 
 // groupId: 방 캘린더를 넣을 내 그룹
-export function acceptInvitation({ id, groupId }: { id: number; groupId: number }) {
+export function acceptInvitation({ id, groupId }: { id: string; groupId: string }) {
   return api<RoomJoinResponse>(`/v1/invitations/${id}/accept`, { method: "POST", body: { groupId } });
 }
 
@@ -80,14 +80,14 @@ export function fetchInvitePreview(token: string) {
   return api<InvitePreview>(`/v1/invite-links/${encodeURIComponent(token)}`);
 }
 
-export function acceptInviteLink({ token, groupId }: { token: string; groupId: number }) {
+export function acceptInviteLink({ token, groupId }: { token: string; groupId: string }) {
   return api<RoomJoinResponse>(`/v1/invite-links/${encodeURIComponent(token)}/accept`, { method: "POST", body: { groupId } });
 }
 
 // ===== 공유 일정 =====
 
 // 내 일정 여러 개를 한 번에 공유 (최대 50개, 하나라도 공유할 수 없으면 아무것도 저장되지 않는다). 처음엔 모두 "시간만"
-export function shareEvents({ roomId, eventIds }: { roomId: string; eventIds: number[] }) {
+export function shareEvents({ roomId, eventIds }: { roomId: string; eventIds: string[] }) {
   return roomApi<MySharedEvent[]>(roomId, `/shared-events`, { method: "POST", body: { eventIds } });
 }
 
@@ -97,19 +97,19 @@ export function fetchSharedEvents({ roomId, from, to }: { roomId: string; from: 
 }
 
 // 내 공유만
-export function changeSharedEventDisplayMode({ roomId, id, displayMode }: { roomId: string; id: number; displayMode: SharedEventDisplayMode }) {
+export function changeSharedEventDisplayMode({ roomId, id, displayMode }: { roomId: string; id: string; displayMode: SharedEventDisplayMode }) {
   return roomApi<MySharedEvent>(roomId, `/shared-events/${id}`, { method: "PATCH", body: { displayMode } });
 }
 
 // 내 공유만 (남의 공유·이미 뺀 공유는 404 SHARED_EVENT_NOT_FOUND)
-export function unshareEvent({ roomId, id }: { roomId: string; id: number }) {
+export function unshareEvent({ roomId, id }: { roomId: string; id: string }) {
   return roomApi<void>(roomId, `/shared-events/${id}`, { method: "DELETE" });
 }
 
 export const MESSAGE_PAGE_SIZE = 50; // 서버가 한 번에 주는 채팅 개수
 
 // 최신순. before가 있으면 그 메시지보다 오래된 것만 (위로 스크롤해 더 불러오기)
-export function fetchMessages({ roomId, before }: { roomId: string; before?: number }) {
+export function fetchMessages({ roomId, before }: { roomId: string; before?: string }) {
   return roomApi<RoomMessage[]>(roomId, `/messages`, { query: { before } });
 }
 

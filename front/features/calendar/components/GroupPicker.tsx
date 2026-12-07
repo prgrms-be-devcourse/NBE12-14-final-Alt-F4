@@ -13,7 +13,7 @@ import type { CalendarGroup } from "../types";
 // 그룹은 가입할 때 생기지 않아서 새 회원은 그룹이 없다 → 그때는 이름을 받아 확인을 누를 때 같이 만든다
 // <form>·확인 버튼을 갖지 않는다 (쓰는 쪽 폼·창 안에 들어간다)
 
-export type GroupChoice = { kind: "existing"; groupId: number } | { kind: "new"; name: string };
+export type GroupChoice = { kind: "existing"; groupId: string } | { kind: "new"; name: string };
 
 const DEFAULT_GROUP_NAME = "내 캘린더";
 const GROUP_NAME_MAX_LENGTH = 100;
@@ -37,7 +37,7 @@ export function groupNameError(choice: GroupChoice): string | undefined {
 export function useEnsureGroup() {
   const create = useCreateGroup();
   const idempotency = useIdempotencyKey();
-  async function ensure(choice: GroupChoice, onChange: (value: GroupChoice) => void): Promise<number> {
+  async function ensure(choice: GroupChoice, onChange: (value: GroupChoice) => void): Promise<string> {
     if (choice.kind === "existing") return choice.groupId;
     const name = choice.name.trim();
     const { id } = await create.mutateAsync({ name, idempotencyKey: idempotency.take(name) });

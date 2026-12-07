@@ -42,7 +42,7 @@ type Props = {
   pending: boolean;
   error: unknown;
   // scheduleChanged: 일정 값(시간·종일·시간대·반복)이 바뀌었는지 ("모든 일정"에서 예외 회차가 지워지는지 묻는 데 쓴다)
-  onSubmit: (body: EventUpdateBody, calendarId: number, scheduleChanged: boolean) => void;
+  onSubmit: (body: EventUpdateBody, calendarId: string, scheduleChanged: boolean) => void;
   onCancel: () => void;
   onDirtyChange?: (dirty: boolean) => void; // 처음 값과 달라졌는지 (창을 닫을 때 버릴지 묻는다)
 };

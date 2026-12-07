@@ -2,16 +2,18 @@ package com.team4.live_calendar.domain.event.dto
 
 import com.team4.live_calendar.domain.event.entity.Event
 import com.team4.live_calendar.domain.event.entity.EventException
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import java.time.Duration
 import java.time.Instant
 
 // 휴지통 목록의 한 줄 (일정 전체 또는 "이 일정만" 삭제한 회차). deletedBy는 지운 회원이 없어졌으면 null
 data class TrashedEventResponse(
     val kind: Kind,
-    val id: Long,
+    @PublicId(PublicIdKind.EVENT) val id: Long,
     // 회차면 원래 회차 시작 (복원·영구 삭제의 occurrenceStart로 그대로 보낸다), 일정이면 null
     val occurrenceStart: Instant?,
-    val calendarId: Long,
+    @PublicId(PublicIdKind.CALENDAR) val calendarId: Long,
     val title: String,
     val startAt: Instant,
     val endAt: Instant,

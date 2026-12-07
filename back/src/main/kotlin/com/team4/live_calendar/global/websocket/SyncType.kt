@@ -2,7 +2,7 @@ package com.team4.live_calendar.global.websocket
 
 // 실시간 동기화 신호 종류 (신호에는 내용이 없다. 받으면 프론트가 조회 API로 다시 불러온다)
 enum class SyncType {
-    // 캘린더 신호 (/topic/calendars/{calendarId})
+    // 캘린더 신호 (/topic/calendars/{캘린더 코드})
     EVENTS_CHANGED,
     CALENDAR_UPDATED,
     CALENDAR_DELETED,

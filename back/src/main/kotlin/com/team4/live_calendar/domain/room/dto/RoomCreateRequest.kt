@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.room.dto
 
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import java.time.LocalDate
@@ -28,5 +30,5 @@ class RoomCreateRequest(
     val timezone: String,
 
     // 공통 캘린더(확정 일정)를 넣을 내 그룹
-    val groupId: Long,
+    @PublicId(PublicIdKind.GROUP) val groupId: Long,
 )

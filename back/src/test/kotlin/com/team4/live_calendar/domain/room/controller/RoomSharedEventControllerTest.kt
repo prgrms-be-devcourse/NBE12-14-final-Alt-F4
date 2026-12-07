@@ -1,11 +1,12 @@
 package com.team4.live_calendar.domain.room.controller
 
-import com.team4.live_calendar.domain.category.entity.EventCategory
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.service.SubscribeService
+import com.team4.live_calendar.domain.category.entity.EventCategory
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.entity.Event
@@ -18,8 +19,13 @@ import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.room.service.RoomSharedEventService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.everyItem
 import org.junit.jupiter.api.BeforeEach
@@ -35,10 +41,6 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -87,8 +89,8 @@ class RoomSharedEventControllerTest(
     private fun <T : Any> persist(entity: T): T = entity.also { em.persist(it) }
 
     // 응답의 id는 방 코드라서 디코딩해서 엔티티를 찾는다
-    private fun roomEntity(code: String): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(code)))
+    private fun roomEntity(roomId: Long): SchedulingRoom =
+        em.find(SchedulingRoom::class.java, roomId)
 
     private fun loginAs(user: User) =
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
@@ -117,7 +119,7 @@ class RoomSharedEventControllerTest(
     ).id
 
     // 조율 기간(11/24~28 서울)을 덮는 조회 구간
-    private fun sharedEvents(user: User) = mockMvc.get("/v1/rooms/${room.id}/shared-events") {
+    private fun sharedEvents(user: User) = mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
         with(loginAs(user))
         param("from", "2026-11-23T15:00:00Z")
         param("to", "2026-11-28T15:00:00Z")
@@ -134,10 +136,10 @@ class RoomSharedEventControllerTest(
         val ids = listOf(createEvent("A"), createEvent("B"), createEvent("C"))
 
         // when
-        val result = mockMvc.post("/v1/rooms/${room.id}/shared-events") {
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"eventIds": $ids}"""
+            content = """{"eventIds": [${ids.joinToString { "\"${code(PublicIdKind.EVENT, it)}\"" }}]}"""
         }
 
         // then
@@ -177,10 +179,10 @@ class RoomSharedEventControllerTest(
         )
 
         // when
-        val result = mockMvc.post("/v1/rooms/${room.id}/shared-events") {
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"eventIds": [$confirmed]}"""
+            content = """{"eventIds": ["${code(PublicIdKind.EVENT, confirmed)}"]}"""
         }
 
         // then
@@ -200,16 +202,16 @@ class RoomSharedEventControllerTest(
         val game = createEvent(calendarId = requireNotNull(publicCalendar.id), by = publisher)
 
         // when
-        val result = mockMvc.post("/v1/rooms/${room.id}/shared-events") {
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"eventIds": [$game]}"""
+            content = """{"eventIds": ["${code(PublicIdKind.EVENT, game)}"]}"""
         }
 
         // then
         result.andExpect {
             status { isCreated() }
-            jsonPath("$[0].eventId") { value(game) }
+            jsonPath("$[0].eventId") { value(code(PublicIdKind.EVENT, game)) }
         }
     }
 
@@ -257,7 +259,7 @@ class RoomSharedEventControllerTest(
     @Test
     fun `조회 구간이 93일을 넘으면 400 INVALID_DATE_RANGE`() {
         // when
-        val result = mockMvc.get("/v1/rooms/${room.id}/shared-events") {
+        val result = mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
             with(loginAs(owner))
             param("from", "2026-11-01T00:00:00Z")
             param("to", "2027-03-01T00:00:00Z")
@@ -289,7 +291,7 @@ class RoomSharedEventControllerTest(
         roomSharedEventService.share(requireNotNull(guest.id), openRoom.id, SharedEventCreateRequest(listOf(eventId)))
 
         // when: 2/22 주 (서울)
-        val result = mockMvc.get("/v1/rooms/${openRoom.id}/shared-events") {
+        val result = mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, openRoom.id)}/shared-events") {
             with(loginAs(guest))
             param("from", "2027-02-21T15:00:00Z")
             param("to", "2027-02-28T15:00:00Z")
@@ -311,10 +313,10 @@ class RoomSharedEventControllerTest(
         val ownerEvent = createEvent(calendarId = requireNotNull(ownerCalendar.id), by = owner)
 
         // when
-        val result = mockMvc.post("/v1/rooms/${room.id}/shared-events") {
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"eventIds": [$ownerEvent]}"""
+            content = """{"eventIds": ["${code(PublicIdKind.EVENT, ownerEvent)}"]}"""
         }
 
         // then
@@ -364,9 +366,9 @@ class RoomSharedEventControllerTest(
             status { isOk() }
             jsonPath("$[0].isMine") { value(true) }
             jsonPath("$[0].title") { value("비밀 회의") }
-            jsonPath("$[0].eventId") { value(eventId) }
-            jsonPath("$[0].calendarId") { value(requireNotNull(guestCalendar.id)) }
-            jsonPath("$[0].categoryId") { value(requireNotNull(category.id)) }
+            jsonPath("$[0].eventId") { value(code(PublicIdKind.EVENT, eventId)) }
+            jsonPath("$[0].calendarId") { value(code(PublicIdKind.CALENDAR, requireNotNull(guestCalendar.id))) }
+            jsonPath("$[0].categoryId") { value(code(PublicIdKind.CATEGORY, requireNotNull(category.id))) }
         }
     }
 
@@ -377,7 +379,7 @@ class RoomSharedEventControllerTest(
             createEvent("B", "2026-11-26T10:00:00+09:00", "2026-11-26T11:00:00+09:00"))
 
         // when
-        mockMvc.patch("/v1/rooms/${room.id}/shared-events/${sharedIds[0]}") {
+        mockMvc.patch("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events/${code(PublicIdKind.SHARED_EVENT, sharedIds[0])}") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = """{"displayMode": "CALENDAR_NAME_AND_TIME"}"""
@@ -450,7 +452,7 @@ class RoomSharedEventControllerTest(
         val sharedId = share(createEvent()).first()
 
         // when
-        val result = mockMvc.patch("/v1/rooms/${room.id}/shared-events/$sharedId") {
+        val result = mockMvc.patch("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events/${code(PublicIdKind.SHARED_EVENT, sharedId)}") {
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """{"displayMode": "CALENDAR_NAME_AND_TIME"}"""

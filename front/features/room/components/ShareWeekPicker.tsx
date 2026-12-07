@@ -10,8 +10,8 @@ import type { EventItem } from "@/features/event/types";
 import { Button } from "@/shared/ui/Button";
 
 type Props = {
-  events: EventItem[]; range: { start: Date; end: Date }; calendarId: number;
-  selected: ReadonlySet<number>; locked: ReadonlySet<number>; busy: boolean; onToggle: (id: number) => void;
+  events: EventItem[]; range: { start: Date; end: Date }; calendarId: string;
+  selected: ReadonlySet<string>; locked: ReadonlySet<string>; busy: boolean; onToggle: (id: string) => void;
 };
 
 export function ShareWeekPicker({ events, range, calendarId, selected, locked, busy, onToggle }: Props) {

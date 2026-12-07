@@ -1,5 +1,7 @@
 package com.team4.live_calendar.global.exception
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.dto.CalendarCreateRequest
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
@@ -105,13 +107,13 @@ class DeleteCreateConflictTest(
             header(IdempotencyService.HEADER, key)
             contentType = MediaType.APPLICATION_JSON
             content = """
-                {"calendarId": ${calendar.id}, "categoryId": $categoryId, "title": "운동",
+                {"calendarId": "${code(PublicIdKind.CALENDAR, calendar.id)}", "categoryId": "${code(PublicIdKind.CATEGORY, categoryId)}", "title": "운동",
                  "startAt": "2026-11-18T14:00:00+09:00", "endAt": "2026-11-18T15:00:00+09:00"}
             """.trimIndent()
         }.andReturn()
 
     private fun deleteGroup(groupId: Long): MvcResult =
-        mockMvc.delete("/v1/groups/$groupId") { with(loginAs(owner)) }.andReturn()
+        mockMvc.delete("/v1/groups/${code(PublicIdKind.GROUP, groupId)}") { with(loginAs(owner)) }.andReturn()
 
     private fun countEventsInCalendar(): Long =
         jdbcTemplate.queryForObject("select count(*) from events where calendar_id = ?", Long::class.java, calendar.id)!!

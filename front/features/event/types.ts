@@ -2,9 +2,9 @@
 // 시각은 UTC ISO 문자열 (예: "2026-11-25T09:00:00Z")
 // 종일 일정: startAt·endAt이 UTC 자정이고 endAt은 끝 다음 날 (11/18~19 → 18일 00:00Z ~ 20일 00:00Z)
 export type EventItem = {
-  id: number;
-  calendarId: number;
-  categoryId: number | null;
+  id: string;
+  calendarId: string;
+  categoryId: string | null;
   title: string;
   description: string | null;
   location: string | null;
@@ -25,9 +25,9 @@ export type EventItem = {
 // deletedBy는 지운 사람이 없어졌으면(탈퇴 등) null
 export type TrashedEvent = {
   kind: "EVENT" | "OCCURRENCE";
-  id: number;
+  id: string;
   occurrenceStart: string | null;
-  calendarId: number;
+  calendarId: string;
   title: string;
   startAt: string;
   endAt: string;
@@ -47,7 +47,7 @@ export type RecurrenceScope = "THIS" | "THIS_AND_FOLLOWING" | "ALL";
 
 // 생성·수정 요청 본문. 종일이면 startDate·endDate(끝 날짜 포함), 아니면 startAt·endAt(시차 포함 ISO)
 export type EventUpdateBody = {
-  categoryId: number | null;
+  categoryId: string | null;
   title: string;
   description: string | null;
   location: string | null;
@@ -60,4 +60,4 @@ export type EventUpdateBody = {
   rrule: string | null;
 };
 
-export type EventCreateBody = EventUpdateBody & { calendarId: number };
+export type EventCreateBody = EventUpdateBody & { calendarId: string };

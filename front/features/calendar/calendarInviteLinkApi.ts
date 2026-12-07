@@ -11,18 +11,18 @@ type IssuedCalendarInviteLink = {
 };
 
 type CalendarInviteLinkPreview = {
-  calendarId: number;
+  calendarId: string;
   calendarName: string;
   role: CalendarInviteLinkRole;
   expiresAt: string;
   alreadyMember: boolean;
 };
 
-export function issueCalendarInviteLink(calendarId: number, role: CalendarInviteLinkRole) {
+export function issueCalendarInviteLink(calendarId: string, role: CalendarInviteLinkRole) {
   return api<IssuedCalendarInviteLink>(`/v1/calendars/${calendarId}/invite-links`, { method: "POST", body: { role } });
 }
 
-export function revokeCalendarInviteLink(calendarId: number) {
+export function revokeCalendarInviteLink(calendarId: string) {
   return api<void>(`/v1/calendars/${calendarId}/invite-links`, { method: "DELETE" });
 }
 
@@ -30,8 +30,8 @@ export function fetchCalendarInviteLink(token: string) {
   return api<CalendarInviteLinkPreview>(`/v1/calendar-invite-links/${encodeURIComponent(token)}`);
 }
 
-export function acceptCalendarInviteLink(token: string, groupId: number) {
-  return api<{ calendarId: number }>(`/v1/calendar-invite-links/${encodeURIComponent(token)}/accept`, {
+export function acceptCalendarInviteLink(token: string, groupId: string) {
+  return api<{ calendarId: string }>(`/v1/calendar-invite-links/${encodeURIComponent(token)}/accept`, {
     method: "POST",
     body: { groupId },
   });

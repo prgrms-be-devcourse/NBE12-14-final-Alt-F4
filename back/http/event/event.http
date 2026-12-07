@@ -1,5 +1,6 @@
 # 일정 API 요청 예시
 # ※ auth.http의 로그인 성공 요청을 먼저 실행하세요. 받은 accessToken을 Authorization 헤더로 보냅니다.
+# ※ calendar.http에서 캘린더 생성 요청을 먼저 실행해 공개 코드 calendarId를 저장하세요. 아래 성공 응답은 일정의 공개 코드를 저장합니다.
 # ※ 쿼리 파라미터의 시간에 +가 들어가면 공백으로 바뀌므로 UTC(Z)로 보내거나 %2B로 인코딩하세요.
 # ※ 수정은 모든 필드를 다시 보내는 방식이라, 반복 일정을 수정할 때 rrule을 빼면 반복이 해제됩니다. 기존 rrule을 같이 보내세요. timezone은 빼면 기존 값을 쓰지만, 일반·종일 일정을 처음 시간 반복으로 바꿀 때는 꼭 보내야 합니다.
 # ※ 수정 본문의 version은 필수입니다. 바로 앞 조회·수정 응답의 version을 그대로 보내세요 (예시는 0). 수정과 이 일정만·이후 삭제마다 1씩 오르고, 다르면 409 EVENT_VERSION_CONFLICT입니다. 삭제도 같은 version을 쿼리(version=)로 보내야 합니다.
@@ -11,7 +12,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "calendarId": 1,
+  "calendarId": "{{calendarId}}",
   "categoryId": null,
   "title": "팀 회의",
   "description": "주간 회의",
@@ -21,6 +22,10 @@ Content-Type: application/json
   "timezone": "Asia/Seoul"
 }
 
+> {%
+    if (response.status === 201) client.global.set("eventId", response.body.id);
+%}
+
 ### 종일 일정 생성 (201) - endDate는 마지막 날 포함
 POST {{baseUrl}}/v1/events
 Idempotency-Key: {{$uuid}}
@@ -28,7 +33,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "calendarId": 1,
+  "calendarId": "{{calendarId}}",
   "title": "워크숍",
   "isAllDay": true,
   "startDate": "2026-11-18",
@@ -42,7 +47,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "calendarId": 1,
+  "calendarId": "{{calendarId}}",
   "title": " ",
   "startAt": "2026-11-18T14:00:00+09:00",
   "endAt": "2026-11-18T15:00:00+09:00"
@@ -55,7 +60,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "calendarId": 1,
+  "calendarId": "{{calendarId}}",
   "title": "팀 회의",
   "startAt": "2026-11-18T15:00:00+09:00",
   "endAt": "2026-11-18T14:00:00+09:00"
@@ -66,20 +71,20 @@ GET {{baseUrl}}/v1/events?from=2026-11-17T15:00:00Z&to=2026-11-18T15:00:00Z
 Authorization: Bearer {{accessToken}}
 
 ### 기간 조회, 특정 캘린더만 (200)
-GET {{baseUrl}}/v1/events?from=2026-11-17T15:00:00Z&to=2026-11-18T15:00:00Z&calendarIds=1,2
+GET {{baseUrl}}/v1/events?from=2026-11-17T15:00:00Z&to=2026-11-18T15:00:00Z&calendarIds={{calendarId}}
 Authorization: Bearer {{accessToken}}
 
 ### 상세 조회 (200)
-GET {{baseUrl}}/v1/events/1
+GET {{baseUrl}}/v1/events/{{eventId}}
 Authorization: Bearer {{accessToken}}
 
-### 없는 일정 (404 EVENT_NOT_FOUND)
-GET {{baseUrl}}/v1/events/999999
+### 읽을 수 없는 일정 코드 (404 EVENT_NOT_FOUND)
+GET {{baseUrl}}/v1/events/UUUUUU
 Authorization: Bearer {{accessToken}}
 
 ### 수정 (200) - 모든 필드를 다시 보냄
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
-PATCH {{baseUrl}}/v1/events/1
+PATCH {{baseUrl}}/v1/events/{{eventId}}
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -102,13 +107,17 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "calendarId": 1,
+  "calendarId": "{{calendarId}}",
   "title": "스터디",
   "startAt": "2026-11-16T10:00:00+09:00",
   "endAt": "2026-11-16T11:00:00+09:00",
   "timezone": "Asia/Seoul",
   "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20261231T145959Z"
 }
+
+> {%
+    if (response.status === 201) client.global.set("recurringEventId", response.body.id);
+%}
 
 ### 종일 반복 일정 생성 (201) - 매월 마지막 날, 10번. 종일 일정은 timezone이 필요 없고 UNTIL은 날짜(yyyyMMdd)
 POST {{baseUrl}}/v1/events
@@ -117,7 +126,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "calendarId": 1,
+  "calendarId": "{{calendarId}}",
   "title": "월말 정산",
   "isAllDay": true,
   "startDate": "2026-11-30",
@@ -132,7 +141,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "calendarId": 1,
+  "calendarId": "{{calendarId}}",
   "title": "알림",
   "startAt": "2026-11-16T10:00:00+09:00",
   "endAt": "2026-11-16T10:10:00+09:00",
@@ -144,7 +153,7 @@ Content-Type: application/json
 # occurrenceStart에는 기간 조회 응답의 occurrenceStart(원래 회차 시작)를 그대로 보냅니다. +는 %2B로 인코딩
 # 이 일정만 수정에서는 제목·설명·장소·시간만 바뀝니다. 종일 여부·카테고리는 반복 일정과 같아야 하고 rrule, timezone은 무시합니다
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
-PATCH {{baseUrl}}/v1/events/1?scope=THIS&occurrenceStart=2026-11-30T10:00:00%2B09:00
+PATCH {{baseUrl}}/v1/events/{{recurringEventId}}?scope=THIS&occurrenceStart=2026-11-30T10:00:00%2B09:00
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -162,12 +171,12 @@ Content-Type: application/json
 
 ### 반복 일정의 이 일정만 삭제 (204) - 11/18(수) 회차만 삭제 (한국 10시 = UTC 01시)
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
-DELETE {{baseUrl}}/v1/events/1?version=0&scope=THIS&occurrenceStart=2026-11-18T01:00:00Z
+DELETE {{baseUrl}}/v1/events/{{recurringEventId}}?version=0&scope=THIS&occurrenceStart=2026-11-18T01:00:00Z
 Authorization: Bearer {{accessToken}}
 
 ### 반복 일정을 scope 없이 삭제 (400 RECURRENCE_SCOPE_REQUIRED)
 # version 검사가 scope 검사보다 먼저라, 바로 위 이 일정만 삭제로 오른 지금 version을 보내야 400이 나옵니다 (옛 값이면 409)
-DELETE {{baseUrl}}/v1/events/1?version=0
+DELETE {{baseUrl}}/v1/events/{{recurringEventId}}?version=0
 Authorization: Bearer {{accessToken}}
 
 ### 반복 일정의 이 일정과 이후 수정 (200) - 12/28(월) 회차부터 오후 3시로 (회차: 11/16, 11/18, 11/30, 12/2, 12/14, 12/16, 12/28, 12/30)
@@ -176,7 +185,7 @@ Authorization: Bearer {{accessToken}}
 # rrule의 COUNT는 새 일정의 횟수입니다. 원래 COUNT를 그대로 보내면 고른 회차부터 다시 그만큼 반복해 전체 횟수가 늘어납니다 (남은 횟수는 계산하지 않음)
 # 숨김 설정과 조율방 공유는 새 일정에도 따라갑니다
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
-PATCH {{baseUrl}}/v1/events/1?scope=THIS_AND_FOLLOWING&occurrenceStart=2026-12-28T10:00:00%2B09:00
+PATCH {{baseUrl}}/v1/events/{{recurringEventId}}?scope=THIS_AND_FOLLOWING&occurrenceStart=2026-12-28T10:00:00%2B09:00
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -196,7 +205,7 @@ Content-Type: application/json
 ### 이 일정과 이후 수정에서 앞 회차가 끝나기 전에 시작 (400 INVALID_INPUT) - 데이터는 바뀌지 않습니다
 # 12/16(수) 회차를 골랐으므로 앞에 남는 마지막 회차는 12/14(월) 10~11시입니다. 새 시작 12/14 10:30은 그보다 앞이라 거절됩니다
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
-PATCH {{baseUrl}}/v1/events/1?scope=THIS_AND_FOLLOWING&occurrenceStart=2026-12-16T01:00:00Z
+PATCH {{baseUrl}}/v1/events/{{recurringEventId}}?scope=THIS_AND_FOLLOWING&occurrenceStart=2026-12-16T01:00:00Z
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -215,7 +224,7 @@ Content-Type: application/json
 
 ### 반복 일정의 이 일정과 이후 삭제 (204) - 12/14(월) 회차부터 반복 그만하기. 지난 회차는 그대로 남습니다
 # 위의 이후 수정이 12/28 전에 반복을 끝냈으므로, 그보다 앞인 12/14를 고릅니다 (한국 10시 = UTC 01시)
-DELETE {{baseUrl}}/v1/events/1?version=0&scope=THIS_AND_FOLLOWING&occurrenceStart=2026-12-14T01:00:00Z
+DELETE {{baseUrl}}/v1/events/{{recurringEventId}}?version=0&scope=THIS_AND_FOLLOWING&occurrenceStart=2026-12-14T01:00:00Z
 Authorization: Bearer {{accessToken}}
 
 ### 반복 일정 전체 수정 (200) - 월·수 → 화·목으로 옮김. 시작일도 첫 회차(화요일)로 같이 옮겨야 합니다
@@ -223,7 +232,7 @@ Authorization: Bearer {{accessToken}}
 # scope=ALL의 본문은 클릭한 회차가 아니라 반복 일정 자체의 값(첫 회차 기준, GET /events/{id} 응답)입니다.
 # 회차의 시간을 보내면 반복의 시작이 그 회차로 옮겨지고, 이 일정만 수정·삭제한 회차도 원래대로 돌아갑니다
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다
-PATCH {{baseUrl}}/v1/events/1?scope=ALL
+PATCH {{baseUrl}}/v1/events/{{recurringEventId}}?scope=ALL
 Idempotency-Key: {{$uuid}}
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -247,7 +256,7 @@ Authorization: Bearer {{accessToken}}
 
 ### 내 화면에서 숨기기 (204) - 반복 일정은 시리즈 전체. 이미 숨겼어도 204
 # 원본과 다른 사람 화면은 그대로입니다. 이용 관계만 있으면 역할과 상관없이 숨길 수 있습니다
-PUT {{baseUrl}}/v1/events/1/hidden
+PUT {{baseUrl}}/v1/events/{{eventId}}/hidden
 Authorization: Bearer {{accessToken}}
 
 ### 기간 조회 (200) - 위에서 숨긴 일정은 나오지 않습니다
@@ -259,10 +268,10 @@ GET {{baseUrl}}/v1/events/hidden
 Authorization: Bearer {{accessToken}}
 
 ### 숨긴 일정 다시 보이기 (204) - 내 숨김만 지웁니다. 숨긴 적 없어도 204
-DELETE {{baseUrl}}/v1/events/1/hidden
+DELETE {{baseUrl}}/v1/events/{{eventId}}/hidden
 Authorization: Bearer {{accessToken}}
 
 ### 삭제 (204) - 반복 일정은 scope=ALL이면 지난 회차까지 모두 삭제. 반복 없는 일정은 scope를 무시합니다
 # version은 앞 조회·수정 응답의 값으로 바꿔 보냅니다. 없으면 400 INVALID_INPUT, 다르면 409 EVENT_VERSION_CONFLICT
-DELETE {{baseUrl}}/v1/events/1?version=0&scope=ALL
+DELETE {{baseUrl}}/v1/events/{{recurringEventId}}?version=0&scope=ALL
 Authorization: Bearer {{accessToken}}

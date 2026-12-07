@@ -62,6 +62,38 @@ docker exec -it local-live-calendar mysql -uroot -proot -e "SHOW DATABASES;"
 
 만든 값은 저장소에 커밋하지 않습니다. 각자 컴퓨터에서 한 번만 만들어 두면 됩니다.
 
+### 공개 ID 알파벳 (Sqids)
+
+API는 숫자 PK 대신 Sqids로 바꾼 코드(예: `VX0PKD`)를 주고받습니다. 종류마다 다른 알파벳을 쓰므로 환경변수 14개가 필요합니다.
+
+- **로컬(`local` 프로필)·테스트는 설정할 것이 없습니다.** `application-local.yaml`, `application-test.yaml`에 값이 들어 있습니다.
+- **운영 서버는 14개 모두 넣어야 앱이 시작됩니다.** 기본값이 없습니다(`JWT_SECRET`과 같은 방식).
+
+| 환경변수 | 대상 |
+|---|---|
+| `ROOM_ID_ALPHABET` | 조율방 |
+| `USER_ID_ALPHABET` | 회원 태그 |
+| `SHARE_ID_ALPHABET` | 공유 페이지 |
+| `CALENDAR_ID_ALPHABET` | 캘린더 |
+| `EVENT_ID_ALPHABET` | 일정 |
+| `GROUP_ID_ALPHABET` | 캘린더 그룹 |
+| `CATEGORY_ID_ALPHABET` | 카테고리 |
+| `CALENDAR_INVITATION_ID_ALPHABET` | 캘린더 멤버 초대 |
+| `ROOM_INVITATION_ID_ALPHABET` | 조율방 초대 |
+| `NOTIFICATION_ID_ALPHABET` | 알림 |
+| `SHARED_EVENT_ID_ALPHABET` | 조율방에 공유한 일정 |
+| `SUBSCRIPTION_ID_ALPHABET` | 구독 |
+| `ROOM_MESSAGE_ID_ALPHABET` | 채팅 메시지 |
+| `EXPLORE_CATEGORY_ID_ALPHABET` | 탐색 홈 카테고리 |
+
+값은 Crockford Base32 글자 32개(`0-9`, `I·L·O·U`를 뺀 `A-Z`)를 한 번씩 섞은 문자열이고, 14개가 서로 달라야 합니다. 아래 명령을 변수마다 한 번씩 실행해 만듭니다.
+
+```bash
+python3 -c "import random; s=list('0123456789ABCDEFGHJKMNPQRSTVWXYZ'); random.SystemRandom().shuffle(s); print(''.join(s))"
+```
+
+운영 값은 한 번 정하면 바꾸지 않습니다. 바꾸면 이미 공유된 방·공유 페이지 주소와 회원 태그가 모두 깨집니다.
+
 ## DB 마이그레이션 (Flyway)
 
 테이블은 Hibernate가 아니라 `src/main/resources/db/migration`의 SQL 파일이 만듭니다. 앱이 뜰 때 Flyway가 아직 실행하지 않은 파일을 번호 순서대로 실행하고, Hibernate(`ddl-auto: validate`)는 엔티티와 테이블이 같은지만 확인합니다. 다르면 앱이 시작되지 않습니다.

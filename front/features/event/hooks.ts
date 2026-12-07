@@ -22,9 +22,9 @@ import {
 export const eventQueryKeys = {
   all: ["event"] as const,
   range: (from: string, to: string) => ["event", "range", from, to] as const,
-  detail: (id: number) => ["event", "detail", id] as const,
+  detail: (id: string) => ["event", "detail", id] as const,
   hidden: ["event", "hidden"] as const, // ["event", …] 아래라 일정이 바뀌면(표시 신호 포함) 같이 다시 조회된다
-  trash: (calendarId: number) => ["event", "trash", calendarId] as const, // 일정 삭제·복원 뒤와 실시간 신호(EVENTS_CHANGED)로 같이 다시 조회된다
+  trash: (calendarId: string) => ["event", "trash", calendarId] as const, // 일정 삭제·복원 뒤와 실시간 신호(EVENTS_CHANGED)로 같이 다시 조회된다
 };
 
 // 기간 조회의 키와 함수 (화면 조회와 미리 받기가 같은 캐시를 쓰게)
@@ -57,7 +57,7 @@ export function usePrefetchEventRanges(ranges: readonly { from: Date; to: Date }
 }
 
 // 수정 폼의 원본이라 열 때마다 다시 조회한다 (캐시에 남은 옛 상세로 폼을 열지 않게)
-export function useEvent(id: number, enabled: boolean) {
+export function useEvent(id: string, enabled: boolean) {
   return useQuery({ queryKey: eventQueryKeys.detail(id), queryFn: () => fetchEvent(id), enabled, refetchOnMount: "always" });
 }
 
@@ -121,7 +121,7 @@ export function useDeleteEvent() {
 }
 
 // 캘린더 휴지통. 편집 권한이 있는 캘린더만 부른다 (없으면 서버가 404)
-export function useTrash(calendarId: number) {
+export function useTrash(calendarId: string) {
   return useQuery({ queryKey: eventQueryKeys.trash(calendarId), queryFn: () => fetchTrash(calendarId) });
 }
 

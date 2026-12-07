@@ -66,7 +66,7 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {
-  "groupId": {{moveGroupId}}
+  "groupId": "{{moveGroupId}}"
 }
 
 ### 내 화면에서 캘린더 끄기 (204) - 기간 조회에서 이 캘린더 일정이 빠집니다 (calendarIds로 골라도). 모든 칸 보내기

@@ -19,8 +19,8 @@ import { API_URL } from "@/shared/config/env";
 
 type CalendarSignal = {
   type: "EVENTS_CHANGED" | "CALENDAR_UPDATED" | "CALENDAR_DELETED" | "CATEGORIES_CHANGED";
-  calendarId: number;
-  eventId: number | null;
+  calendarId: string;
+  eventId: string | null;
   from: string | null; // 바뀐 기간 (ISO). null이면 전체 (반복 일정 등)
   to: string | null;
 };
@@ -29,7 +29,7 @@ type DisplaySignal = { type: "DISPLAY_CHANGED" | "ACCOUNT_CLOSED"; occurredAt: s
 
 const WS_URL = `${API_URL.replace(/^http/, "ws")}/ws`;
 const DISPLAY_QUEUE = "/user/queue/display";
-const calendarTopic = (calendarId: number) => `/topic/calendars/${calendarId}`;
+const calendarTopic = (calendarId: string) => `/topic/calendars/${calendarId}`;
 const roomTopic = (roomId: string) => `/topic/rooms/${roomId}`;
 const GROUPS_HASH = hashKey(calendarQueryKeys.groups);
 
@@ -62,7 +62,7 @@ export function watchRoom(roomId: string, handler: RoomSignalHandler): () => voi
 
 // 연결을 시작하고, 끝낼 함수를 돌려준다 (로그인한 동안만 부른다)
 export function startRealtimeSync(queryClient: QueryClient): () => void {
-  const calendarSubscriptions = new Map<number, StompSubscription>();
+  const calendarSubscriptions = new Map<string, StompSubscription>();
   const roomSubscriptions = new Map<string, StompSubscription>();
   let pending = emptyPending();
   let timer: ReturnType<typeof setTimeout> | null = null;

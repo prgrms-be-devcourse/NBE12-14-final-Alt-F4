@@ -14,7 +14,6 @@ import com.team4.live_calendar.domain.room.repository.SchedulingRoomRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
-import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.websocket.DisplayChangedEvent
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
@@ -32,7 +31,6 @@ class RoomService(
     private val roomMemberRepository: RoomMemberRepository,
     private val roomAccess: RoomAccess,
     private val roomMembership: RoomMembership,
-    private val publicIds: PublicIds,
     private val eventPublisher: ApplicationEventPublisher,
     private val roomSignals: RoomSignals,
     private val roomLocks: RoomLocks,
@@ -68,17 +66,15 @@ class RoomService(
     }
 
     fun findMine(userId: Long): List<RoomSummaryResponse> =
-        schedulingRoomRepository.findActiveRoomsOf(userId).map { RoomSummaryResponse.from(it, userId, publicIds) }
+        schedulingRoomRepository.findActiveRoomsOf(userId).map { RoomSummaryResponse.from(it, userId) }
 
-    // roomId는 방 코드(Sqids)
-    fun get(userId: Long, roomId: String): RoomDetailResponse {
+    fun get(userId: Long, roomId: Long): RoomDetailResponse {
         val member = roomAccess.currentMember(roomId, userId)
         return toDetail(member.room, userId)
     }
 
-    // roomId는 방 코드(Sqids)
     @Transactional
-    fun leave(userId: Long, roomId: String) {
+    fun leave(userId: Long, roomId: Long) {
         val member = roomAccess.memberForUpdate(roomId, userId)
         if (member.room.isOwner(userId)) throw BusinessException(ErrorCode.ROOM_OWNER_CANNOT_LEAVE)
         if (!member.isActive()) return
@@ -89,7 +85,7 @@ class RoomService(
 
     // 방·참여 행·채팅은 보관하고, 공통 캘린더와 확정 일정은 영구 삭제한다
     @Transactional
-    fun delete(userId: Long, roomId: String) {
+    fun delete(userId: Long, roomId: Long) {
         deleteRoom(roomAccess.ownedRoomForDeletion(roomId, userId))
     }
 
@@ -122,7 +118,7 @@ class RoomService(
 
     private fun toDetail(room: SchedulingRoom, userId: Long): RoomDetailResponse =
         RoomDetailResponse.from(
-            room, roomMemberRepository.findActiveMembersWithUser(requireNotNull(room.id)), userId, publicIds,
+            room, roomMemberRepository.findActiveMembersWithUser(requireNotNull(room.id)), userId,
         )
 
     // 끝 날짜는 마지막 날 포함, 비우면 끝 없음. 기간 길이 제한은 없다 (조회 API가 from·to로 나눠 본다)

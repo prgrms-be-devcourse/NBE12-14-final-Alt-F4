@@ -13,7 +13,7 @@ export function fetchUnreadNotificationCount() {
   return api<UnreadNotificationCount>("/v1/notifications/unread-count");
 }
 
-export function markNotificationRead(id: number) {
+export function markNotificationRead(id: string) {
   return api<void>(`/v1/notifications/${id}`, { method: "PATCH" });
 }
 

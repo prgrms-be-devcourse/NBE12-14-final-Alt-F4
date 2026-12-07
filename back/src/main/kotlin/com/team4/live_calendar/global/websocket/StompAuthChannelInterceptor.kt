@@ -1,6 +1,8 @@
 package com.team4.live_calendar.global.websocket
 
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.PublicIds
 import org.springframework.messaging.Message
 import org.springframework.messaging.MessageChannel
 import org.springframework.messaging.MessagingException
@@ -20,6 +22,7 @@ class StompAuthChannelInterceptor(
     private val jwtDecoder: JwtDecoder,
     private val subscribeRepository: SubscribeRepository,
     private val subscriptionRules: List<StompSubscriptionRule>,
+    private val publicIds: PublicIds,
 ) : ChannelInterceptor {
 
     override fun preSend(message: Message<*>, channel: MessageChannel): Message<*>? {
@@ -67,7 +70,7 @@ class StompAuthChannelInterceptor(
         if (destination == SyncSignalListener.USER_DISPLAY_QUEUE) return true
         val match = CALENDAR_TOPIC.matchEntire(destination)
             ?: return subscriptionRules.any { it.supports(destination) && it.canSubscribe(userId, destination) }
-        val calendarId = match.groupValues[1].toLongOrNull() ?: return false
+        val calendarId = publicIds.decode(PublicIdKind.CALENDAR, match.groupValues[1]) ?: return false
         return subscribeRepository.existsByUserIdAndCalendarId(userId, calendarId)
     }
 
@@ -77,7 +80,7 @@ class StompAuthChannelInterceptor(
         accessor.destination?.startsWith("/app/") == true
 
     companion object {
-        // 와일드카드(*, **)가 섞인 주소를 막으려고 숫자 ID 하나만 정확히 허용한다
-        private val CALENDAR_TOPIC = Regex("/topic/calendars/(\\d+)")
+        // 와일드카드(*, **)가 섞인 주소를 막으려고 영문·숫자 캘린더 코드 하나만 정확히 허용한다
+        private val CALENDAR_TOPIC = Regex("/topic/calendars/([0-9A-Za-z]+)")
     }
 }

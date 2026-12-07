@@ -1,6 +1,7 @@
 package com.team4.live_calendar.domain.room.realtime
 
 import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.websocket.StompSubscriptionRule
 import org.springframework.messaging.MessageHeaders
@@ -34,7 +35,7 @@ class RoomTopicSubscriptionRule(
     }
 
     private fun roomIdOf(destination: String): Long? =
-        ROOM_TOPIC.matchEntire(destination)?.groupValues?.get(1)?.let(publicIds.room::decode)
+        ROOM_TOPIC.matchEntire(destination)?.groupValues?.get(1)?.let { publicIds.decode(PublicIdKind.ROOM, it) }
 
     companion object {
         // 와일드카드(*, **)가 섞인 주소를 막으려고 영문·숫자 코드 하나만 정확히 허용한다

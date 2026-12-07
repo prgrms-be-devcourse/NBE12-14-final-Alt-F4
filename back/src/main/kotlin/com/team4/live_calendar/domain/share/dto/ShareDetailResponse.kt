@@ -2,17 +2,18 @@ package com.team4.live_calendar.domain.share.dto
 
 import com.team4.live_calendar.domain.share.entity.ShareCalendarConnection
 import com.team4.live_calendar.domain.share.entity.ShareInfo
-import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 
 data class ShareDetailResponse(
-    val shareId: String,
+    @PublicId(PublicIdKind.SHARE) val shareId: Long,
     val title: String,
     val content: String?,
     val imageUrl: String?,
     val calendars: List<SharedCalendarResponse>,
 ) {
     data class SharedCalendarResponse(
-        val calendarId: Long,
+        @PublicId(PublicIdKind.CALENDAR) val calendarId: Long,
         val name: String,
     )
 
@@ -20,11 +21,10 @@ data class ShareDetailResponse(
         fun from(
             share: ShareInfo,
             connections: List<ShareCalendarConnection>,
-            publicIds: PublicIds,
             imageUrl: String?,
         ): ShareDetailResponse =
             ShareDetailResponse(
-                shareId = publicIds.share.encode(requireNotNull(share.id)),
+                shareId = requireNotNull(share.id),
                 title = share.title,
                 content = share.content,
                 imageUrl = imageUrl,

@@ -20,8 +20,8 @@ import type { EventItem } from "../types";
 type Props = {
   start: Date; // 목록 시작 날짜
   now: Date;
-  colorByCalendar: ReadonlyMap<number, string | null>;
-  hiddenCalendarIds: ReadonlySet<number>;
+  colorByCalendar: ReadonlyMap<string, string | null>;
+  hiddenCalendarIds: ReadonlySet<string>;
   onEventClick: (event: EventItem) => void;
   // 화면에 보이는 첫 줄·끝 줄의 날짜 (보이는 줄이 없으면 null). 툴바 제목을 "보이는 달 범위"로 그린다 (구글 방식)
   onVisibleRange?: (range: { first: Date; last: Date } | null) => void;

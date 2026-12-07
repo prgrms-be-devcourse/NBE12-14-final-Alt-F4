@@ -3,25 +3,25 @@ package com.team4.live_calendar.domain.share.controller
 import com.team4.live_calendar.domain.calendar.dto.SubscribeBatchRequest
 import com.team4.live_calendar.domain.calendar.dto.SubscribeBatchResponse
 import com.team4.live_calendar.domain.calendar.service.SubscribeService
+import com.team4.live_calendar.domain.share.dto.MyShareResponse
 import com.team4.live_calendar.domain.share.dto.ShareCalendarPreviewResponse
 import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
 import com.team4.live_calendar.domain.share.dto.ShareCreateResponse
 import com.team4.live_calendar.domain.share.dto.ShareDetailResponse
-import com.team4.live_calendar.domain.share.dto.MyShareResponse
 import com.team4.live_calendar.domain.share.dto.ShareSummaryResponse
 import com.team4.live_calendar.domain.share.dto.ShareUpdateRequest
 import com.team4.live_calendar.domain.share.service.ShareService
-import com.team4.live_calendar.global.exception.BusinessException
-import com.team4.live_calendar.global.exception.ErrorCode
-import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import io.swagger.v3.oas.annotations.security.SecurityRequirements
 import jakarta.validation.Valid
-import org.springframework.format.annotation.DateTimeFormat
+import java.time.OffsetDateTime
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
 import org.springframework.data.web.PageableDefault
+import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -36,14 +36,12 @@ import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
-import java.time.OffsetDateTime
 
 @RestController
 @RequestMapping("/v1/shares")
 class ShareController(
     private val shareService: ShareService,
     private val subscribeService: SubscribeService,
-    private val publicIds: PublicIds,
 ) {
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     @ResponseStatus(HttpStatus.CREATED)
@@ -53,7 +51,7 @@ class ShareController(
         @RequestPart("image", required = false) image: MultipartFile?,
     ): ShareCreateResponse {
         val shareId = shareService.create(userId, request, image)
-        return ShareCreateResponse(shareId = publicIds.share.encode(shareId))
+        return ShareCreateResponse(shareId = shareId)
     }
 
     @PostMapping(consumes = [MediaType.APPLICATION_JSON_VALUE])
@@ -63,18 +61,16 @@ class ShareController(
         @Valid @RequestBody request: ShareCreateRequest,
     ): ShareCreateResponse {
         val shareId = shareService.create(userId, request)
-        return ShareCreateResponse(shareId = publicIds.share.encode(shareId))
+        return ShareCreateResponse(shareId = shareId)
     }
 
     @PatchMapping("/{shareId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun update(
         @CurrentUserId userId: Long,
-        @PathVariable("shareId") shareCode: String,
+        @PathVariable @PublicId(PublicIdKind.SHARE) shareId: Long,
         @Valid @RequestBody request: ShareUpdateRequest,
     ) {
-        val shareId = publicIds.share.decode(shareCode)
-            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
         shareService.update(userId, shareId, request)
     }
 
@@ -82,12 +78,10 @@ class ShareController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun updateWithImage(
         @CurrentUserId userId: Long,
-        @PathVariable("shareId") shareCode: String,
+        @PathVariable @PublicId(PublicIdKind.SHARE) shareId: Long,
         @Valid @RequestPart("request") request: ShareUpdateRequest,
         @RequestPart("image", required = false) image: MultipartFile?,
     ) {
-        val shareId = publicIds.share.decode(shareCode)
-            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
         shareService.update(userId, shareId, request, image)
     }
 
@@ -95,10 +89,8 @@ class ShareController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun deleteImage(
         @CurrentUserId userId: Long,
-        @PathVariable("shareId") shareCode: String,
+        @PathVariable @PublicId(PublicIdKind.SHARE) shareId: Long,
     ) {
-        val shareId = publicIds.share.decode(shareCode)
-            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
         shareService.deleteImage(userId, shareId)
     }
 
@@ -106,10 +98,8 @@ class ShareController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(
         @CurrentUserId userId: Long,
-        @PathVariable("shareId") shareCode: String,
+        @PathVariable @PublicId(PublicIdKind.SHARE) shareId: Long,
     ) {
-        val shareId = publicIds.share.decode(shareCode)
-            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
         shareService.delete(userId, shareId)
     }
 
@@ -139,11 +129,8 @@ class ShareController(
     @SecurityRequirements
     @GetMapping("/{shareId}")
     fun getDetail(
-        @PathVariable("shareId") shareCode: String,
+        @PathVariable @PublicId(PublicIdKind.SHARE) shareId: Long,
     ): ShareDetailResponse {
-        val shareId = publicIds.share.decode(shareCode)
-            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
-
         return shareService.getDetail(shareId)
     }
 
@@ -151,15 +138,12 @@ class ShareController(
     @SecurityRequirements
     @GetMapping("/{shareId}/calendars/{calendarId}")
     fun getCalendarPreview(
-        @PathVariable("shareId") shareCode: String,
-        @PathVariable calendarId: Long,
+        @PathVariable @PublicId(PublicIdKind.SHARE) shareId: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR) calendarId: Long,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) from: OffsetDateTime,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) to: OffsetDateTime,
         @RequestParam(required = false) timezone: String?,
     ): ShareCalendarPreviewResponse {
-        val shareId = publicIds.share.decode(shareCode)
-            ?: throw BusinessException(ErrorCode.SHARE_NOT_FOUND)
-
         return shareService.getCalendarPreview(shareId, calendarId, from, to, timezone)
     }
 
@@ -167,12 +151,9 @@ class ShareController(
     @ResponseStatus(HttpStatus.CREATED)
     fun subscribe(
         @CurrentUserId userId: Long,
-        @PathVariable("shareId") shareCode: String,
+        @PathVariable @PublicId(PublicIdKind.SHARE) shareId: Long,
         @Valid @RequestBody request: SubscribeBatchRequest,
     ): SubscribeBatchResponse {
-        val shareId = publicIds.share.decode(shareCode)
-            ?: throw BusinessException(ErrorCode.PUBLIC_SHARE_CALENDAR_NOT_FOUND)
-
         return SubscribeBatchResponse(
             subscriptionIds = subscribeService.subscribeBatchFromShare(userId, shareId, request),
         )

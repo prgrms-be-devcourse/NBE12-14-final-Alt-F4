@@ -11,7 +11,7 @@ import type { EventItem } from "../types";
 type Props = {
   day: Date;
   events: EventItem[];
-  colorByCalendar: ReadonlyMap<number, string | null>;
+  colorByCalendar: ReadonlyMap<string, string | null>;
   onSelect: (event: EventItem) => void;
   onClose: () => void;
 };

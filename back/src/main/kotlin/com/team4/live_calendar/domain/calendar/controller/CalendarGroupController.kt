@@ -5,6 +5,8 @@ import com.team4.live_calendar.domain.calendar.dto.CalendarGroupResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarGroupWithCalendarsResponse
 import com.team4.live_calendar.domain.calendar.service.CalendarGroupService
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -48,7 +50,7 @@ class CalendarGroupController(
     @PatchMapping("/{id}")
     fun rename(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.GROUP) id: Long,
         @Valid @RequestBody request: CalendarGroupRequest,
     ): CalendarGroupResponse = calendarGroupService.rename(userId, id, request)
 
@@ -57,6 +59,6 @@ class CalendarGroupController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.GROUP) id: Long,
     ) = calendarGroupService.delete(userId, id)
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useSessionStatus } from "@/features/auth/hooks";
 import { errorMessage, hasCode } from "@/shared/api/errors";
@@ -17,11 +16,10 @@ import { ShareSubscribeSection } from "./ShareSubscribeSection";
 
 // /shares/[shareId]: 공개 공유 페이지 (로그인하지 않아도 보인다)
 // 묶인 캘린더를 하나씩 골라 월간 미리보기로 보고, 로그인했으면 내 목록에 구독한다
-export function ShareDetailScreen() {
+export function ShareDetailScreen({ shareId }: { shareId: string }) {
   useSessionStatus(); // 로그인 상태가 바뀌면 다시 그려 조회를 다시 한다 (hooks.ts 참고)
-  const shareId = useParams<{ shareId: string }>().shareId;
   const share = useShare(shareId);
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
 
   if (share.isPending) return <Spinner fullScreen />;
   if (share.isError) {

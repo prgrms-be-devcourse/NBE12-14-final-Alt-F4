@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.event.service
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.dto.CalendarDisplayRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarGroupMoveRequest
 import com.team4.live_calendar.domain.calendar.entity.Calendar
@@ -765,7 +767,7 @@ class EventLockTest(
             transactionTemplate.execute { status ->
                 jdbcTemplate.execute("set session innodb_lock_wait_timeout = 1")
                 try {
-                    mockMvc.put("/v1/events/${event.id}/hidden") { with(loginAs(owner)) }.andReturn()
+                    mockMvc.put("/v1/events/${code(PublicIdKind.EVENT, event.id)}/hidden") { with(loginAs(owner)) }.andReturn()
                 } finally {
                     jdbcTemplate.execute("set session innodb_lock_wait_timeout = default")
                     status.setRollbackOnly()

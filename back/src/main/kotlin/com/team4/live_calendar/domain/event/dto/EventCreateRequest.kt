@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.event.dto
 
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import java.time.LocalDate
@@ -9,9 +11,9 @@ import java.time.OffsetDateTime
 // 종일 일정: isAllDay=true + startDate, endDate (날짜만, 예: 2026-11-18, endDate는 마지막 날 포함)
 // 반복 일정: rrule에 표준 RRULE 문자열 (예: FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261231T145959Z)
 class EventCreateRequest(
-    val calendarId: Long,
+    @PublicId(PublicIdKind.CALENDAR) val calendarId: Long,
 
-    val categoryId: Long?,
+    @PublicId(PublicIdKind.CATEGORY) val categoryId: Long?,
 
     @field:NotBlank
     @field:Size(max = 200)

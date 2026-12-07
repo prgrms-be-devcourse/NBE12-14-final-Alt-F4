@@ -5,6 +5,8 @@ import com.team4.live_calendar.domain.room.dto.RoomDetailResponse
 import com.team4.live_calendar.domain.room.dto.RoomSummaryResponse
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -37,7 +39,7 @@ class RoomController(
     @GetMapping("/{roomId}")
     fun get(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
     ): RoomDetailResponse = roomService.get(userId, roomId)
 
     // 경로의 me: 남을 내보내는 기능(강퇴)은 없다
@@ -45,7 +47,7 @@ class RoomController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun leave(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
     ) = roomService.leave(userId, roomId)
 
     // 방장만. 되돌리는 기능은 없다
@@ -53,7 +55,7 @@ class RoomController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
     ) = roomService.delete(userId, roomId)
 
 }

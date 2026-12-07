@@ -2,6 +2,7 @@ package com.team4.live_calendar.domain.room.realtime
 
 import com.team4.live_calendar.domain.room.dto.RoomMessageResponse
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Component
@@ -21,5 +22,5 @@ class RoomSignals(
         eventPublisher.publishEvent(RoomSignal(RoomSignalType.CHAT_MESSAGE, codeOf(room), message))
     }
 
-    private fun codeOf(room: SchedulingRoom): String = publicIds.room.encode(requireNotNull(room.id))
+    private fun codeOf(room: SchedulingRoom): String = publicIds.encode(PublicIdKind.ROOM, requireNotNull(room.id))
 }
