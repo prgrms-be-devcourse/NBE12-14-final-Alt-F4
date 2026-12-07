@@ -58,13 +58,14 @@ prod_reachable() {
   [[ "$code" =~ ^[234][0-9][0-9]$ ]]
 }
 
-# k6를 load-test 폴더에서 실행한다. 운영(PROD=1)이면 정해 둔 환경변수만 남긴다
-#   셸·.env의 VUS, K6_VUS, K6_NO_TEARDOWN 같은 값이 운영 smoke 규모·정리를 바꾸지 못하게 (k6는 셸 환경변수를 __ENV로 받는다)
+# k6를 load-test 폴더에서 실행한다. 운영(PROD=1)과 운영 load 계획 예행연습(PLAN=1)이면 정해 둔 환경변수만 남긴다
+#   셸·.env의 VUS, K6_VUS, K6_NO_TEARDOWN 같은 값이 운영 규모·정리를 바꾸지 못하게 (k6는 셸 환경변수를 __ENV로 받는다)
+#   예행연습도 같은 조건으로 돌려야 운영 계획과 같다
 #   k6 설정 파일(~/Library/Application Support/k6/config.json)의 vus·noTeardown도 먹지 않게 빈 설정 파일을 준다 (k6_run run ...일 때)
 #   비밀번호는 argv에 넣지 않고 환경변수로 넘긴다
 k6_run() {
   (
-    if [[ "${PROD:-0}" -eq 1 ]]; then
+    if [[ "${PROD:-0}" -eq 1 || "${PLAN:-0}" -eq 1 ]]; then
       if [[ "${1:-}" == "run" ]]; then
         echo '{}' > "$RUN_DIR/k6-empty-config.json"
         set -- run -c "$RUN_DIR/k6-empty-config.json" "${@:2}"
