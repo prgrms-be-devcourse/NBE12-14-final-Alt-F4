@@ -447,7 +447,6 @@ class EventTrashServiceTest(
         // then
         assertEquals(listOf(second.id, first.id), result.map { it.id })
         assertEquals("편집자", result.first().deletedBy?.nickname)
-        assertEquals(editor.id, result.first().deletedBy?.id)
         assertEquals(calendar.id, result.first().calendarId)
         assertNotNull(result.first().deletedAt)
     }

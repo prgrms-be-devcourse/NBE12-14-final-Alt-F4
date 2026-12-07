@@ -94,7 +94,7 @@ class EventTrashControllerTest(
             jsonPath("$[0].isAllDay") { value(false) }
             jsonPath("$[0].rrule") { value(null) }
             jsonPath("$[0].deletedAt") { exists() }
-            jsonPath("$[0].deletedBy.id") { value(owner.id!!) }
+            jsonPath("$[0].deletedBy.id") { doesNotHaveJsonPath() }
             jsonPath("$[0].deletedBy.nickname") { value("소유자") }
         }
     }

@@ -1,14 +1,16 @@
 package com.team4.live_calendar.domain.event.dto
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.team4.live_calendar.domain.event.entity.Event
 import com.team4.live_calendar.domain.event.entity.EventException
 import java.time.Instant
 
+// 배포 전에 저장된 멱등성 응답에 작성자 ID가 있어도 재전송할 수 있게 한다.
+@JsonIgnoreProperties("userId")
 data class EventResponse(
     val id: Long,
     val calendarId: Long,
     val categoryId: Long?,
-    val userId: Long,
     val title: String,
     val description: String?,
     val location: String?,
@@ -37,7 +39,6 @@ data class EventResponse(
                 id = requireNotNull(event.id),
                 calendarId = requireNotNull(event.calendar.id),
                 categoryId = event.category?.id,
-                userId = requireNotNull(event.user.id),
                 title = event.title,
                 description = event.description,
                 location = event.location,

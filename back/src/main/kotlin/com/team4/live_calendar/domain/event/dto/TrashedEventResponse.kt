@@ -24,7 +24,7 @@ data class TrashedEventResponse(
 ) {
     enum class Kind { EVENT, OCCURRENCE }
 
-    data class DeletedBy(val id: Long, val nickname: String)
+    data class DeletedBy(val nickname: String)
 
     companion object {
         fun from(event: Event, retention: Duration, deletedBy: DeletedBy?): TrashedEventResponse {
