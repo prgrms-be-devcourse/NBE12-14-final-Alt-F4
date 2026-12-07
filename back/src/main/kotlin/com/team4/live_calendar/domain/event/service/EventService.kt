@@ -430,7 +430,7 @@ class EventService(
         val occurrences = eventExceptionRepository.findTrashedOccurrencesInCalendar(calendarId, cutoff)
         val deleterIds = (events.mapNotNull { it.deletedBy } + occurrences.mapNotNull { it.deletedBy }).distinct()
         val nicknames = userRepository.findAllById(deleterIds).associate { requireNotNull(it.id) to it.nickname }
-        fun deletedBy(id: Long?) = id?.let { nicknames[it]?.let { nickname -> TrashedEventResponse.DeletedBy(id, nickname) } }
+        fun deletedBy(id: Long?) = id?.let { nicknames[it] }?.let(TrashedEventResponse::DeletedBy)
         // 두 목록 모두 deletedAt 내림차순·id 내림차순이고 sortedByDescending은 순서를 지키므로, 같은 시각이면 일정이 먼저다
         return (
             events.map { TrashedEventResponse.from(it, TRASH_RETENTION, deletedBy(it.deletedBy)) } +

@@ -99,7 +99,7 @@ class EventControllerTest(
             jsonPath("$.id") { exists() }
             jsonPath("$.title") { value("팀 회의") }
             jsonPath("$.calendarId") { value(calendar.id!!) }
-            jsonPath("$.userId") { value(owner.id!!) }
+            jsonPath("$.userId") { doesNotHaveJsonPath() }
             jsonPath("$.isAllDay") { value(false) }
             jsonPath("$.startAt") { value("2026-11-18T05:00:00Z") }
             jsonPath("$.endAt") { value("2026-11-18T06:00:00Z") }
@@ -191,6 +191,7 @@ class EventControllerTest(
         result.andExpect {
             status { isOk() }
             jsonPath("$.id") { value(created.id) }
+            jsonPath("$.userId") { doesNotHaveJsonPath() }
             jsonPath("$.title") { value("팀 회의") }
         }
     }

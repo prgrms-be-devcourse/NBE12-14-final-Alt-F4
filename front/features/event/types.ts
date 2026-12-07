@@ -5,7 +5,6 @@ export type EventItem = {
   id: number;
   calendarId: number;
   categoryId: number | null;
-  userId: number;
   title: string;
   description: string | null;
   location: string | null;
@@ -37,7 +36,7 @@ export type TrashedEvent = {
   rrule: string | null;
   deletedAt: string;
   expiresAt: string;
-  deletedBy: { id: number; nickname: string } | null;
+  deletedBy: { nickname: string } | null;
 };
 
 export type CalendarView = "day" | "week" | "month" | "year" | "agenda";

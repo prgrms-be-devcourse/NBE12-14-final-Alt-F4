@@ -132,7 +132,6 @@ class EventServiceTest(
         assertEquals("팀 회의", response.title)
         assertEquals(calendar.id, response.calendarId)
         assertEquals(category.id, response.categoryId)
-        assertEquals(owner.id, response.userId)
         assertEquals(Instant.parse("2026-11-18T05:00:00Z"), response.startAt)
         assertEquals(Instant.parse("2026-11-18T06:00:00Z"), response.endAt)
         assertEquals("Asia/Seoul", response.timezone)

@@ -142,6 +142,32 @@ class EventIdempotencyTest(
     }
 
     @Test
+    fun `작성자 ID가 담긴 이전 응답을 재전송해도 작성자 ID는 반환하지 않는다`() {
+        // given
+        val key = "legacy-create-key"
+        val first = postEvent(key).andExpect { status { isCreated() } }.body()
+        em.flush()
+        assertEquals(
+            1,
+            jdbcTemplate.update(
+                "update idempotency_keys set response_body = json_set(response_body, '$.userId', ?) where user_id = ? and idem_key = ?",
+                owner.id, owner.id, key,
+            ),
+        )
+        em.clear()
+
+        // when
+        val replay = postEvent(key).andExpect {
+            status { isCreated() }
+            jsonPath("$.userId") { doesNotHaveJsonPath() }
+        }.body()
+
+        // then
+        assertEquals(first, replay)
+        assertEquals(1, eventCount())
+    }
+
+    @Test
     fun `키 없이 만들면 400 IDEMPOTENCY_KEY_REQUIRED이고 일정이 생기지 않는다`() {
         // when
         val result = postEvent(null)
