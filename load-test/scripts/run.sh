@@ -6,7 +6,7 @@
 #   soak: combined만. load 규모로 SOAK_SEC초(기본 2700 = 45분) 돌린다
 #   --prod: 운영(PROD_BASE_URL)에 단독 흐름 smoke, 또는 운영 load 계획(--flow combined --type load, 48명)만 보낸다
 #           -e·--only는 못 쓰고, 실행 전에 호스트 이름을 직접 입력해 확인한다
-#   --prod-plan: 운영 load 계획을 로컬 백엔드에 그대로 돌려 본다 (예행연습, --flow combined --type load, -e·--only 없이)
+#   --prod-plan: 운영 계획을 로컬 백엔드에 그대로 돌려 본다 (예행연습, --flow combined --type load 또는 stress, -e·--only 없이)
 source "$(dirname "$0")/_common.sh"
 # .env는 맨 먼저 읽는다 (.env에 FLOW·PROD 같은 이름이 있어도 아래 인자 처리가 덮어쓰게)
 load_env
@@ -38,21 +38,23 @@ done
 if [[ $PROD -eq 1 ]]; then
   # 운영은 단독 흐름 smoke 규모 또는 운영 load 계획(config/env.js PROD_LOAD_PLAN) 그대로만
   #   VU·시간을 바꾸는 -e·--only도 막는다 (셸 환경변수는 k6_run이 지운다). meta를 쓰기 전에 멈춘다
-  [[ $PLAN -eq 0 ]] || die "--prod-plan은 로컬 예행연습용입니다. 운영은 --prod --flow combined --type load"
+  [[ $PLAN -eq 0 ]] || die "--prod-plan은 로컬 예행연습용입니다. 운영은 --prod --flow combined --type load 또는 stress"
   [[ -z "$ONLY" ]] || die "운영(--prod)에서는 --only를 쓰지 않습니다"
   [[ ${#EXTRA[@]} -eq 0 ]] || die "운영(--prod)에서는 -e를 쓰지 않습니다 (규모·시간을 바꾸지 않게)"
   if [[ "$FLOW" == "combined" ]]; then
-    [[ "$TYPE" == "load" ]] || die "운영 combined는 운영 load 계획(--type load)만 돌립니다: $TYPE"
+    [[ "$TYPE" == "load" || "$TYPE" == "stress" ]] || die "운영 combined는 운영 계획(--type load 또는 stress)만 돌립니다: $TYPE"
     PLAN=1
   else
     [[ "$TYPE" == "smoke" ]] || die "운영 단독 흐름은 smoke만 돌립니다: $TYPE (운영 load는 --flow combined --type load)"
   fi
 elif [[ $PLAN -eq 1 ]]; then
-  [[ "$FLOW" == "combined" && "$TYPE" == "load" ]] || die "--prod-plan은 --flow combined --type load와 같이 씁니다"
+  [[ "$FLOW" == "combined" && ( "$TYPE" == "load" || "$TYPE" == "stress" ) ]] || die "--prod-plan은 --flow combined --type load 또는 stress와 같이 씁니다"
   [[ -z "$ONLY" && ${#EXTRA[@]} -eq 0 ]] || die "--prod-plan에는 --only·-e를 같이 쓰지 않습니다 (운영 계획과 같게)"
 fi
 # 운영 load 계획은 키 하나로 켠다 (규모 값은 config/env.js 한 곳에만 있다)
 [[ $PLAN -eq 0 ]] || EXTRA+=("PROD_LOAD_PLAN=1")
+# 운영 한계 계획은 단계별 결과를 Prometheus(시간대별)로 본다 (요약은 전체 누적뿐)
+[[ $PLAN -eq 0 || "$TYPE" != "stress" || $PROM -eq 1 ]] || die "운영 한계 계획(stress)은 단계별 결과를 보려고 Prometheus를 씁니다. --no-prom 없이, docker start로 컨테이너를 켜고 실행하세요"
 if [[ -n "$ONLY" ]]; then
   [[ "$FLOW" == "combined" ]] || die "--only는 combined에서만 씁니다"
   EXTRA+=("ONLY=$ONLY")
@@ -73,7 +75,11 @@ if [[ $PROD -eq 1 ]]; then
   BASE_URL="$PROD_BASE_URL"  # .env를 읽은 뒤에 정한다 (.env의 BASE_URL이 덮어쓰지 못하게)
   # 사람이 터미널에서 호스트 이름을 직접 입력해야 시작한다 (입력 전에는 운영에 요청을 보내지 않는다)
   [[ -t 0 ]] || die "운영(--prod)은 터미널에서 직접 실행합니다 (입력이 터미널이 아닙니다)"
-  if [[ $PLAN -eq 1 ]]; then
+  if [[ $PLAN -eq 1 && "$TYPE" == "stress" ]]; then
+    info "운영 $BASE_URL 에 운영 한계 계획(combined, 48명 → 384명 8단계, 단계마다 60초, 준비·정리 포함 약 15분)을 보냅니다"
+    info "실행 전 확인: ① 팀 공지(사이트가 느려지거나 에러가 날 수 있음) ② 배포 담당이 서버 CPU·메모리·DB를 같이 봄 ③ Cloudflare가 이 IP를 막지 않는지 ④ 운영 Grafana k6-server-prod 열기"
+    info "실패율 5% 이상, STOMP 오류 10건, 지연 p95 한계(조회 0.5초, 쓰기 0.8초, 실시간 1초)를 넘으면 k6가 스스로 멈춥니다(60초 뒤 판정 시작). 언제든 Ctrl-C로 멈출 수 있습니다"
+  elif [[ $PLAN -eq 1 ]]; then
     info "운영 $BASE_URL 에 운영 load 계획(combined, 7개 흐름 합계 48명, 준비·정리 포함 약 10분)을 보냅니다"
     info "실행 전 확인: ① nginx 수정 뒤 notification smoke 통과 ② Cloudflare가 이 IP를 막지 않는지 ③ 팀에 시간 공지 ④ 운영 Grafana k6-server-prod 열기"
     info "실패율 5% 이상(k6 시작부터 60초 뒤 판정 시작) 또는 STOMP 오류 10건이면 k6가 스스로 멈춥니다. 언제든 Ctrl-C로 멈출 수 있습니다"
@@ -121,7 +127,7 @@ json.dump({
 PY
 
 TOTAL_USERS="$(python3 -c 'import json, sys; print(sum(json.loads(sys.argv[1]).values()))' "$COUNTS")"
-info "실행 ID $RUN_ID (흐름 $FLOW, 유형 $TYPE, 백엔드 ${BACKEND_SHA:0:7}, 사용자 ${TOTAL_USERS}명$([[ $PLAN -eq 1 ]] && echo ', 운영 load 계획'))"
+info "실행 ID $RUN_ID (흐름 $FLOW, 유형 $TYPE, 백엔드 ${BACKEND_SHA:0:7}, 사용자 ${TOTAL_USERS}명$([[ $PLAN -eq 1 ]] && echo ", 운영 $([[ $TYPE == stress ]] && echo 한계 || echo load) 계획"))"
 info "ulimit -n: $(ulimit -n), launchctl maxfiles: $(launchctl limit maxfiles 2>/dev/null | awk '{print $2, $3}')"
 if [[ "$TYPE" == "soak" ]]; then
   info "soak: 약 $(( (${SOAK:-2700} + 300) / 60 ))분 걸립니다 (준비·드레인·정리 포함, 시작 $(date +%H:%M)). 부하 평균: $(sysctl -n vm.loadavg)"
