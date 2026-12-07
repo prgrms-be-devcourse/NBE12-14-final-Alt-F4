@@ -15,7 +15,6 @@ import com.team4.live_calendar.domain.room.realtime.SharedEventRoomSignals
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
-import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.websocket.DisplayChangedEvent
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.context.ApplicationEventPublisher
@@ -33,7 +32,6 @@ class CalendarMemberInvitationService(
     private val calendarGroupRepository: CalendarGroupRepository,
     private val userRepository: UserRepository,
     private val calendarMemberInvitationRepository: CalendarMemberInvitationRepository,
-    private val publicIds: PublicIds,
     private val eventPublisher: ApplicationEventPublisher,
     private val sharedEventRoomSignals: SharedEventRoomSignals,
 ) {
@@ -57,8 +55,7 @@ class CalendarMemberInvitationService(
             throw BusinessException(ErrorCode.INVALID_INPUT)
         }
 
-        val inviteeId = publicIds.user.decode(request.inviteeTag)
-            ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
+        val inviteeId = request.inviteeTag
         val invitee = userRepository.findByIdAndDeletedAtIsNull(inviteeId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
 

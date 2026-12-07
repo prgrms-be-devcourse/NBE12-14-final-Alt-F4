@@ -5,6 +5,8 @@ import com.team4.live_calendar.domain.room.dto.RoomInvitationResponse
 import com.team4.live_calendar.domain.room.dto.RoomJoinRequest
 import com.team4.live_calendar.domain.room.dto.RoomJoinResponse
 import com.team4.live_calendar.domain.room.service.RoomInvitationService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
@@ -20,7 +22,7 @@ class RoomInvitationController(
     @ResponseStatus(HttpStatus.CREATED)
     fun invite(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
         @RequestBody request: RoomInvitationCreateRequest,
     ): RoomInvitationResponse = roomInvitationService.invite(userId, roomId, request)
 

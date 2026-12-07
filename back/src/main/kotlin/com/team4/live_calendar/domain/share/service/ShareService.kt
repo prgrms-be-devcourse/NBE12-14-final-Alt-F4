@@ -23,7 +23,6 @@ import com.team4.live_calendar.domain.share.repository.TagRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
-import com.team4.live_calendar.global.publicid.PublicIds
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.repository.findByIdOrNull
@@ -44,7 +43,6 @@ class ShareService(
     private val subscribeRepository: SubscribeRepository,
     private val calendarRepository: CalendarRepository,
     private val userRepository: UserRepository,
-    private val publicIds: PublicIds,
     private val eventService: EventService,
     private val eventCategoryRepository: EventCategoryRepository,
     private val shareImageStorage: ShareImageStorage,
@@ -196,7 +194,6 @@ class ShareService(
         return ShareDetailResponse.from(
             share,
             connections,
-            publicIds,
             share.imageObjectKey?.let(shareImageStorage::presignedGetUrl),
         )
     }
@@ -251,7 +248,7 @@ class ShareService(
             tag = normalizedTag,
             pageable = pageable,
         ).map { share ->
-            ShareSummaryResponse.from(share, publicIds, share.imageObjectKey?.let(shareImageStorage::presignedGetUrl))
+            ShareSummaryResponse.from(share, share.imageObjectKey?.let(shareImageStorage::presignedGetUrl))
         }
     }
 
@@ -261,7 +258,6 @@ class ShareService(
         return shareInfoRepository.searchMyShares(userId, normalizedKeyword).map { share ->
             MyShareResponse.from(
                 share = share,
-                publicIds = publicIds,
                 imageUrl = share.imageObjectKey?.let(shareImageStorage::presignedGetUrl),
                 connections = shareCalendarConnectionRepository.findAllWithCalendarByShareId(requireNotNull(share.id)),
                 tags = shareTagConnectionRepository.findAllWithTagByShareId(requireNotNull(share.id)).map { it.tag.name },

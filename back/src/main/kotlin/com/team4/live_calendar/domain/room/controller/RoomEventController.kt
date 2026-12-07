@@ -5,12 +5,14 @@ import com.team4.live_calendar.domain.room.dto.RoomEventRequest
 import com.team4.live_calendar.domain.room.dto.RoomEventUpdateRequest
 import com.team4.live_calendar.domain.room.service.RoomEventService
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
+import java.time.OffsetDateTime
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
-import java.time.OffsetDateTime
 
 @RestController
 @RequestMapping("/api/v1/rooms/{roomId}/events")
@@ -25,7 +27,7 @@ class RoomEventController(
     @ResponseStatus(HttpStatus.CREATED)
     fun confirm(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
         @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
         @Valid @RequestBody request: RoomEventRequest,
     ): EventResponse =
@@ -37,7 +39,7 @@ class RoomEventController(
     @GetMapping
     fun findInRange(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) from: OffsetDateTime,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) to: OffsetDateTime,
     ): List<EventResponse> = roomEventService.findInRange(userId, roomId, from, to)
@@ -45,7 +47,7 @@ class RoomEventController(
     @PatchMapping("/{eventId}")
     fun update(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
         @PathVariable eventId: Long,
         @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
         @Valid @RequestBody request: RoomEventUpdateRequest,
@@ -60,7 +62,7 @@ class RoomEventController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun cancel(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
         @PathVariable eventId: Long,
         @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
     ) {

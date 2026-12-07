@@ -11,7 +11,6 @@ import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
 import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
-import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.security.OpaqueToken
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -26,13 +25,11 @@ class RoomInviteLinkService(
     private val roomAccess: RoomAccess,
     private val roomMembership: RoomMembership,
     private val roomLocks: RoomLocks,
-    private val publicIds: PublicIds,
 ) {
 
     // 발급과 재발급은 같다: 쓰던 링크를 모두 폐기하고 새 링크 하나를 만든다
     @Transactional
-    // roomId는 방 코드(Sqids)
-    fun issue(userId: Long, roomId: String): InviteLinkResponse {
+    fun issue(userId: Long, roomId: Long): InviteLinkResponse {
         val room = roomAccess.ownedRoom(roomId, userId)
         revokeActive(room)
 
@@ -43,7 +40,7 @@ class RoomInviteLinkService(
 
     // 폐기해도 이미 참여한 회원은 그대로다
     @Transactional
-    fun revoke(userId: Long, roomId: String) {
+    fun revoke(userId: Long, roomId: Long) {
         revokeActive(roomAccess.ownedRoom(roomId, userId))
     }
 
@@ -56,7 +53,7 @@ class RoomInviteLinkService(
     fun preview(userId: Long, rawToken: String): InvitePreviewResponse {
         val room = roomOfActiveLink(rawToken)
         val alreadyMember = roomMemberRepository.findCurrentMember(requireNotNull(room.id), userId) != null
-        return InvitePreviewResponse.from(room, alreadyMember, publicIds)
+        return InvitePreviewResponse.from(room, alreadyMember)
     }
 
     // 이미 참여 중이면 그대로, 나갔던 회원은 다시 참여한다
@@ -73,7 +70,7 @@ class RoomInviteLinkService(
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val group = roomMembership.myGroup(userId, request.groupId)
         roomMembership.join(room, user, group)
-        return RoomJoinResponse(publicIds.room.encode(requireNotNull(room.id)))
+        return RoomJoinResponse(requireNotNull(room.id))
     }
 
     // 폐기된 링크, 삭제된 방의 링크는 없는 링크와 같다

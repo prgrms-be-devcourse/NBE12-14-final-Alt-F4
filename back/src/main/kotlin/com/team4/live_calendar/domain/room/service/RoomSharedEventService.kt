@@ -16,7 +16,6 @@ import com.team4.live_calendar.domain.room.realtime.RoomSignals
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
-import com.team4.live_calendar.global.publicid.PublicIds
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -34,14 +33,12 @@ class RoomSharedEventService(
     private val subscribeRepository: SubscribeRepository,
     private val roomAccess: RoomAccess,
     private val eventOccurrenceReader: EventOccurrenceReader,
-    private val publicIds: PublicIds,
     private val roomSignals: RoomSignals,
 ) {
 
     // 이미 공유한 일정은 그대로 두고 새 일정만 추가한다 (모두 "시간만" 표시로 시작)
     @Transactional
-    // roomId는 방 코드(Sqids)
-    fun share(userId: Long, roomId: String, request: SharedEventCreateRequest): List<MySharedEventResponse> {
+    fun share(userId: Long, roomId: Long, request: SharedEventCreateRequest): List<MySharedEventResponse> {
         val member = roomAccess.currentMemberForUpdate(roomId, userId)
         val eventIds = request.eventIds.distinct()
         // 원본 캘린더·일정이 공유 저장 중에 영구 삭제되지 않게 순서대로 잠근다.
@@ -69,24 +66,24 @@ class RoomSharedEventService(
     }
 
     @Transactional
-    fun unshare(userId: Long, roomId: String, sharedEventId: Long) {
+    fun unshare(userId: Long, roomId: Long, sharedEventId: Long) {
         val member = roomAccess.currentMemberForUpdate(roomId, userId)
         roomSharedEventRepository.delete(findMine(member, sharedEventId))
         roomSignals.publish(member.room, RoomSignalType.SHARED_EVENTS_CHANGED)
     }
 
     // 달력 화면이 보고 있는 구간 [from, to)만 본다 (일정 기간 조회와 같은 규칙, 최대 93일)
-    fun findInRoom(userId: Long, roomId: String, from: OffsetDateTime, to: OffsetDateTime): List<SharedEventResponse> {
+    fun findInRoom(userId: Long, roomId: Long, from: OffsetDateTime, to: OffsetDateTime): List<SharedEventResponse> {
         val me = roomAccess.currentMember(roomId, userId)
         return occurrencesInRoom(me.room, from.toInstant(), to.toInstant()).map { (shared, occurrence) ->
-            SharedEventResponse.of(shared, occurrence, isMine = shared.member.id == me.id, publicIds = publicIds)
+            SharedEventResponse.of(shared, occurrence, isMine = shared.member.id == me.id)
         }
     }
 
     @Transactional
     fun changeDisplayMode(
         userId: Long,
-        roomId: String,
+        roomId: Long,
         sharedEventId: Long,
         request: SharedEventDisplayModeRequest
     ): MySharedEventResponse {

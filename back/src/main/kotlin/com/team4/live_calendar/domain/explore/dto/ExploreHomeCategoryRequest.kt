@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.explore.dto
 
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
@@ -15,5 +17,5 @@ data class ExploreHomeCategoryRequest(
     @field:NotBlank
     @field:Size(max = 50)
     val categoryName: String,
-    val shareIds: List<String>,
+    @PublicId(PublicIdKind.SHARE) val shareIds: List<Long>,
 )

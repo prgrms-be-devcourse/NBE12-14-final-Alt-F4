@@ -5,12 +5,14 @@ import com.team4.live_calendar.domain.room.dto.SharedEventCreateRequest
 import com.team4.live_calendar.domain.room.dto.SharedEventDisplayModeRequest
 import com.team4.live_calendar.domain.room.dto.SharedEventResponse
 import com.team4.live_calendar.domain.room.service.RoomSharedEventService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
+import java.time.OffsetDateTime
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
-import java.time.OffsetDateTime
 
 // 명세서의 /shared-schedules를 일정 API 이름(/events)에 맞춰 /shared-events로 쓴다
 @RestController
@@ -21,10 +23,9 @@ class RoomSharedEventController(
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    // roomId는 방 코드(Sqids)
     fun share(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
         @Valid @RequestBody request: SharedEventCreateRequest,
     ): List<MySharedEventResponse> = roomSharedEventService.share(userId, roomId, request)
 
@@ -32,7 +33,7 @@ class RoomSharedEventController(
     @GetMapping
     fun findInRoom(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) from: OffsetDateTime,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) to: OffsetDateTime,
     ): List<SharedEventResponse> = roomSharedEventService.findInRoom(userId, roomId, from, to)
@@ -40,7 +41,7 @@ class RoomSharedEventController(
     @PatchMapping("/{sharedEventId}")
     fun changeDisplayMode(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
         @PathVariable sharedEventId: Long,
         @RequestBody request: SharedEventDisplayModeRequest,
     ): MySharedEventResponse = roomSharedEventService.changeDisplayMode(userId, roomId, sharedEventId, request)
@@ -49,7 +50,7 @@ class RoomSharedEventController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun unshare(
         @CurrentUserId userId: Long,
-        @PathVariable roomId: String,
+        @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
         @PathVariable sharedEventId: Long,
     ) = roomSharedEventService.unshare(userId, roomId, sharedEventId)
 }

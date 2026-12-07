@@ -1,18 +1,19 @@
 package com.team4.live_calendar.domain.share.dto
 
 import com.team4.live_calendar.domain.share.entity.ShareInfo
-import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 
 data class ShareSummaryResponse(
-    val shareId: String,
+    @PublicId(PublicIdKind.SHARE) val shareId: Long,
     val title: String,
     val content: String?,
     val imageUrl: String?,
 ) {
     companion object {
-        fun from(share: ShareInfo, publicIds: PublicIds, imageUrl: String?): ShareSummaryResponse =
+        fun from(share: ShareInfo, imageUrl: String?): ShareSummaryResponse =
             ShareSummaryResponse(
-                shareId = publicIds.share.encode(requireNotNull(share.id)),
+                shareId = requireNotNull(share.id),
                 title = share.title,
                 content = share.content,
                 imageUrl = imageUrl,

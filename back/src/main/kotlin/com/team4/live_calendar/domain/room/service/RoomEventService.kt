@@ -32,7 +32,7 @@ class RoomEventService(
     // 공유 일정과 겹쳐도 확정할 수 있다 (대화로 합의했는지는 시스템이 판단하지 않는다)
     // 방 삭제와 겹치지 않게 방을 먼저 잠그고 참여자를 확인한다
     @Transactional
-    fun confirm(userId: Long, roomId: String, request: RoomEventRequest): EventResponse {
+    fun confirm(userId: Long, roomId: Long, request: RoomEventRequest): EventResponse {
         val room = roomAccess.currentMemberForUpdate(roomId, userId).room
         val response = eventService.createWithAuthorization(
             userId,
@@ -54,7 +54,7 @@ class RoomEventService(
 
     // 화면이 보는 구간 [from, to)와 겹치는 확정 일정 (공유 일정 조회와 같은 규칙, 최대 93일)
     // 끝 없는 방은 확정 일정이 계속 쌓이므로 전부 돌려주지 않는다. 지난 일정도 그 구간을 보면 나온다
-    fun findInRange(userId: Long, roomId: String, from: OffsetDateTime, to: OffsetDateTime): List<EventResponse> {
+    fun findInRange(userId: Long, roomId: Long, from: OffsetDateTime, to: OffsetDateTime): List<EventResponse> {
         val room = roomAccess.currentMember(roomId, userId).room
         val (fromAt, toAt) = from.toInstant() to to.toInstant()
         if (!fromAt.isBefore(toAt) || Duration.between(fromAt, toAt) > MAX_QUERY_RANGE) {
@@ -67,7 +67,7 @@ class RoomEventService(
 
     // 수정도 조율 범위 안에서만. 확정 일정은 제목·시간만 쓴다 (설명·장소·카테고리는 늘 비어 있다)
     @Transactional
-    fun update(userId: Long, roomId: String, eventId: Long, request: RoomEventUpdateRequest): EventResponse {
+    fun update(userId: Long, roomId: Long, eventId: Long, request: RoomEventUpdateRequest): EventResponse {
         val room = roomAccess.currentMemberForUpdate(roomId, userId).room
         val response = eventService.updateWithAuthorization(
             userId,
@@ -92,7 +92,7 @@ class RoomEventService(
 
     // 조율방 확정 일정 취소는 영구 삭제한다. 이력·알림·연결 데이터 정리는 EventService가 담당한다.
     @Transactional
-    fun cancel(userId: Long, roomId: String, eventId: Long) {
+    fun cancel(userId: Long, roomId: Long, eventId: Long) {
         val room = roomAccess.currentMemberForUpdate(roomId, userId).room
         eventService.deletePermanentlyWithAuthorization(userId, eventId, authorize = { event -> checkBelongsToRoom(room, event) })
         roomSignals.publish(room, RoomSignalType.ROOM_EVENTS_CHANGED)

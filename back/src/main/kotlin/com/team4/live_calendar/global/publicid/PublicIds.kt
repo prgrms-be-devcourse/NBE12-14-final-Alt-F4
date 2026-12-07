@@ -19,11 +19,6 @@ class PublicIds(properties: PublicIdProperties) {
         codecs = properties.alphabets.mapValues { (_, alphabet) -> PublicIdCodec(alphabet, properties.minLength) }
     }
 
-    // 종류별 인코더를 직접 쓰는 기존 코드용 (조율방·회원·공유)
-    val room: PublicIdCodec get() = codec(PublicIdKind.ROOM)
-    val user: PublicIdCodec get() = codec(PublicIdKind.USER)
-    val share: PublicIdCodec get() = codec(PublicIdKind.SHARE)
-
     fun encode(kind: PublicIdKind, id: Long): String = codec(kind).encode(id)
 
     // 못 읽는 코드는 null

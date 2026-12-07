@@ -19,8 +19,8 @@ class RoomFreeTimeService(
 ) {
 
     // 현재 참여자가 공유한 일정과 이 방의 확정 일정을 바쁜 시간으로 본다
-    // roomId는 방 코드(Sqids). 화면이 보는 구간 [from, to)만 계산한다 (최대 93일, 검사는 occurrencesInRoom)
-    fun find(userId: Long, roomId: String, from: OffsetDateTime, to: OffsetDateTime): FreeTimeResponse {
+    // 화면이 보는 구간 [from, to)만 계산한다 (최대 93일, 검사는 occurrencesInRoom)
+    fun find(userId: Long, roomId: Long, from: OffsetDateTime, to: OffsetDateTime): FreeTimeResponse {
         val room = roomAccess.currentMember(roomId, userId).room
         val zone = ZoneId.of(room.timezone)
         val (fromAt, toAt) = from.toInstant() to to.toInstant()

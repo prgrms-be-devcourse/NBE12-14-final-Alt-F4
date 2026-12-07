@@ -3,7 +3,8 @@ package com.team4.live_calendar.domain.room.dto
 import com.team4.live_calendar.domain.event.service.EventOccurrenceReader
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
 import com.team4.live_calendar.domain.room.entity.SharedEventDisplayMode
-import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import java.time.Instant
 
 // 다른 참여자에게는 제목·설명·장소를 주지 않는다 (기능 정의서: 응답 데이터에서도 제외)
@@ -11,8 +12,8 @@ import java.time.Instant
 data class SharedEventResponse(
     // 공유 ID. 표시 방식 변경·공유 빼기에 쓴다
     val id: Long,
-    // 공유한 회원의 태그(Sqids). 숫자 user id는 내보내지 않는다
-    val tag: String,
+    // 공유한 회원의 태그
+    @PublicId(PublicIdKind.USER) val tag: Long,
     val nickname: String,
     val isMine: Boolean,
     val displayMode: SharedEventDisplayMode,
@@ -34,12 +35,11 @@ data class SharedEventResponse(
             shared: RoomSharedEvent,
             occurrence: EventOccurrenceReader.Occurrence,
             isMine: Boolean,
-            publicIds: PublicIds,
         ): SharedEventResponse {
             val event = shared.event
             return SharedEventResponse(
                 id = requireNotNull(shared.id),
-                tag = publicIds.user.encode(requireNotNull(shared.member.user.id)),
+                tag = requireNotNull(shared.member.user.id),
                 nickname = shared.member.user.nickname,
                 isMine = isMine,
                 displayMode = shared.displayMode,

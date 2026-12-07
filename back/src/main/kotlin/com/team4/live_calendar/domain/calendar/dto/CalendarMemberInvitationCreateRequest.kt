@@ -1,10 +1,10 @@
 package com.team4.live_calendar.domain.calendar.dto
 
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
-import jakarta.validation.constraints.NotBlank
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 
 class CalendarMemberInvitationCreateRequest(
-    @field:NotBlank
-    val inviteeTag: String,
+    @PublicId(PublicIdKind.USER) val inviteeTag: Long,
     val role: CalendarRole,
 )

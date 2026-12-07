@@ -1,14 +1,14 @@
 package com.team4.live_calendar.domain.room.dto
 
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
-import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import java.time.LocalDate
 import java.time.LocalTime
 
 // 초대 확인 화면용. 참여 전이라 참여자 목록·공유 일정은 넣지 않는다
 data class InvitePreviewResponse(
-    // 방 코드(Sqids)
-    val roomId: String,
+    @PublicId(PublicIdKind.ROOM) val roomId: Long,
     val name: String,
     val ownerNickname: String,
     val startDate: LocalDate,
@@ -21,9 +21,9 @@ data class InvitePreviewResponse(
     val alreadyMember: Boolean,
 ) {
     companion object {
-        fun from(room: SchedulingRoom, alreadyMember: Boolean, publicIds: PublicIds): InvitePreviewResponse =
+        fun from(room: SchedulingRoom, alreadyMember: Boolean): InvitePreviewResponse =
             InvitePreviewResponse(
-                roomId = publicIds.room.encode(requireNotNull(room.id)),
+                roomId = requireNotNull(room.id),
                 name = room.name,
                 ownerNickname = room.owner.nickname,
                 startDate = room.startDate,
