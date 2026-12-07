@@ -27,19 +27,20 @@ import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.room.service.RoomSharedEventService
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import kotlin.test.assertEquals
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.transaction.support.TransactionTemplate
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
-import kotlin.test.assertEquals
-import org.junit.jupiter.api.assertThrows
 
 // 조율방 신호·채팅이 실제 STOMP 연결에 도착하는지 본다 (서비스를 테스트 트랜잭션 없이 불러 커밋된다)
 class RoomSyncStompTest : StompTestSupport() {
@@ -70,7 +71,7 @@ class RoomSyncStompTest : StompTestSupport() {
     @AfterEach
     fun cleanUpRooms() {
         rooms.forEach { room ->
-            val roomPk = requireNotNull(publicIds.room.decode(room.id))
+            val roomPk = room.id
             runCatching {
                 // 공유 줄이 참여 행을 참조한다 (원본 일정은 부모 정리의 캘린더 삭제가 지운다)
                 roomUsers.mapNotNull { roomMemberRepository.findByRoomIdAndUserId(roomPk, requireNotNull(it.id)) }
@@ -403,7 +404,7 @@ class RoomSyncStompTest : StompTestSupport() {
     // 방 엔티티의 지연 로딩을 쓰므로 트랜잭션 안에서 참여시킨다 (초대 수락과 같은 처리)
     private fun joinRoom(room: RoomDetailResponse, user: User) {
         transactionTemplate.executeWithoutResult {
-            val entity = requireNotNull(schedulingRoomRepository.findByIdOrNull(requireNotNull(publicIds.room.decode(room.id))))
+            val entity = requireNotNull(schedulingRoomRepository.findByIdOrNull(room.id))
             roomMembership.join(entity, user, groupOf(user))
         }
     }

@@ -10,8 +10,15 @@ import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
 import com.team4.live_calendar.domain.room.service.RoomInviteLinkService
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import org.hamcrest.Matchers.hasLength
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -26,12 +33,6 @@ import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -175,7 +176,7 @@ class RoomInviteLinkControllerTest(
             jsonPath("$.ownerNickname") { value("방장") }
             jsonPath("$.alreadyMember") { value(false) }
         }
-        assertNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        assertNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
     }
 
     @Test
@@ -195,7 +196,7 @@ class RoomInviteLinkControllerTest(
             status { isOk() }
             jsonPath("$.roomId") { value(room.id) }
         }
-        assertNotNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        assertNotNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
         val subscribe = subscribeRepository.findByUserIdAndCalendarId(requireNotNull(guest.id), room.calendarId)
         assertEquals(CalendarRole.VIEWER, subscribe?.role)
         assertEquals(guestGroup.id, subscribe?.group?.id)
@@ -219,7 +220,7 @@ class RoomInviteLinkControllerTest(
             status { isNotFound() }
             jsonPath("$.code") { value("GROUP_NOT_FOUND") }
         }
-        assertNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        assertNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
     }
 
     @Test
@@ -248,7 +249,7 @@ class RoomInviteLinkControllerTest(
         val token = issueLink()
         em.createQuery("update SchedulingRoom r set r.deletedAt = :now where r.id = :id")
             .setParameter("now", Instant.now())
-            .setParameter("id", publicIds.room.decode(room.id))
+            .setParameter("id", room.id)
             .executeUpdate()
         em.clear()
 

@@ -4,13 +4,13 @@ import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
+import com.team4.live_calendar.domain.calendar.service.CalendarService
+import com.team4.live_calendar.domain.category.entity.EventCategory
+import com.team4.live_calendar.domain.category.service.CategoryService
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.dto.RecurrenceScope
-import com.team4.live_calendar.domain.calendar.service.CalendarService
-import com.team4.live_calendar.domain.category.entity.EventCategory
-import com.team4.live_calendar.domain.category.service.CategoryService
 import com.team4.live_calendar.domain.event.entity.Event
 import com.team4.live_calendar.domain.event.entity.EventException
 import com.team4.live_calendar.domain.event.entity.EventExceptionType.DELETED
@@ -24,18 +24,27 @@ import com.team4.live_calendar.domain.notification.entity.EventHistoryTargetType
 import com.team4.live_calendar.domain.notification.repository.EventHistoryRepository
 import com.team4.live_calendar.domain.room.dto.SharedEventCreateRequest
 import com.team4.live_calendar.domain.room.entity.RoomMember
-import com.team4.live_calendar.domain.room.realtime.RoomSignal
 import com.team4.live_calendar.domain.room.entity.RoomSharedEvent
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
+import com.team4.live_calendar.domain.room.realtime.RoomSignal
 import com.team4.live_calendar.domain.room.repository.RoomSharedEventRepository
 import com.team4.live_calendar.domain.room.service.RoomSharedEventService
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.websocket.CalendarChangedEvent
 import com.team4.live_calendar.global.websocket.SyncType
 import jakarta.persistence.EntityManager
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -45,14 +54,6 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.event.ApplicationEvents
 import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @SpringBootTest
 @Transactional
@@ -157,10 +158,10 @@ class EventTrashServiceTest(
     private fun rangeStarts(): List<String> =
         eventService.findInRange(owner.id!!, kst("2026-11-16T00:00"), kst("2026-12-01T00:00")).map { it.startAt.toString() }
 
-    private fun roomCode() = publicIds.room.encode(requireNotNull(room.id))
+    private fun roomId() = requireNotNull(room.id)
 
     private fun roomIds(): List<Long?> =
-        roomSharedEventService.findInRoom(owner.id!!, roomCode(), kst("2026-11-16T00:00"), kst("2026-12-01T00:00"))
+        roomSharedEventService.findInRoom(owner.id!!, roomId(), kst("2026-11-16T00:00"), kst("2026-12-01T00:00"))
             .map { it.eventId }
 
     // 삭제 이력의 대상 종류 (회차 삭제도 DELETE라 대상 종류로 구분한다)
@@ -401,7 +402,7 @@ class EventTrashServiceTest(
         val shared = createSingle()
         val weekly = createWeekly()
         val other = createSingle("새로 공유할 일정")
-        roomSharedEventService.share(owner.id!!, roomCode(), SharedEventCreateRequest(listOf(shared.id, weekly.id)))
+        roomSharedEventService.share(owner.id!!, roomId(), SharedEventCreateRequest(listOf(shared.id, weekly.id)))
         assertEquals(setOf(shared.id, weekly.id), roomIds().toSet())
 
         // when
@@ -414,7 +415,7 @@ class EventTrashServiceTest(
         // then
         assertTrue(roomIds().isEmpty())
         assertErrorCode(ErrorCode.EVENT_NOT_FOUND) {
-            roomSharedEventService.share(owner.id!!, roomCode(), SharedEventCreateRequest(listOf(other.id)))
+            roomSharedEventService.share(owner.id!!, roomId(), SharedEventCreateRequest(listOf(other.id)))
         }
     }
 

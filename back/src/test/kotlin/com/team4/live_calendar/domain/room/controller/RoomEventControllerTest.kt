@@ -11,8 +11,13 @@ import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.util.UUID
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -27,10 +32,6 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
-import java.util.UUID
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -85,7 +86,7 @@ class RoomEventControllerTest(
 
     // 응답의 id는 방 코드라서 디코딩해서 엔티티를 찾는다
     private fun roomEntity(room: RoomDetailResponse): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(room.id)))
+        em.find(SchedulingRoom::class.java, room.id)
 
     private fun join(room: RoomDetailResponse, user: User) {
         roomMembership.join(roomEntity(room), user, persist(CalendarGroup.create(user, "모임", null)))
@@ -105,8 +106,8 @@ class RoomEventControllerTest(
             RoomEventRequest("저녁 약속", OffsetDateTime.parse(start), OffsetDateTime.parse(end)),
         )
 
-    private fun postEvent(roomCode: String, by: User, body: String) =
-        mockMvc.post("/api/v1/rooms/$roomCode/events") {
+    private fun postEvent(roomId: Long, by: User, body: String) =
+        mockMvc.post("/api/v1/rooms/{roomId}/events", publicIds.encode(PublicIdKind.ROOM, roomId)) {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON

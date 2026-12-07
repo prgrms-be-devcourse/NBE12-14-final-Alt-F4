@@ -6,27 +6,28 @@ import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.calendar.service.SubscribeService
-import com.team4.live_calendar.domain.share.service.ShareService
 import com.team4.live_calendar.domain.share.dto.ShareCreateRequest
+import com.team4.live_calendar.domain.share.service.ShareService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import kotlin.test.assertEquals
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.doReturn
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.http.MediaType
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
-import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.patch
-import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import kotlin.test.assertEquals
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -245,7 +246,7 @@ class SubscribeControllerTest(
         calendarId: Long,
         groupName: String = group.name,
     ) =
-        mockMvc.post("/api/v1/shares/{shareId}/subscriptions", publicIds.share.encode(shareId)) {
+        mockMvc.post("/api/v1/shares/{shareId}/subscriptions", publicIds.encode(PublicIdKind.SHARE, shareId)) {
             with(loginAs(group.user))
             contentType = MediaType.APPLICATION_JSON
             content = """{"groupName": "$groupName", "calendarIds": [$calendarId]}"""

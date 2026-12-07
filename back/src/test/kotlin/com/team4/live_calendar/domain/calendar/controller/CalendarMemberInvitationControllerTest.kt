@@ -10,9 +10,15 @@ import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.repository.CalendarMemberInvitationRepository
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.websocket.DisplayChangedEvent
 import jakarta.persistence.EntityManager
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -31,11 +37,6 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -443,7 +444,7 @@ class CalendarMemberInvitationControllerTest(
     private fun inviteRequest(
         requester: User = owner,
         calendarId: Long = checkNotNull(calendar.id),
-        tag: String = publicIds.user.encode(checkNotNull(invitee.id)),
+        tag: String = publicIds.encode(PublicIdKind.USER, checkNotNull(invitee.id)),
         role: CalendarRole = CalendarRole.EDITOR,
     ) = mockMvc.post("/api/v1/calendars/{calendarId}/invitations", calendarId) {
         with(loginAs(requester))

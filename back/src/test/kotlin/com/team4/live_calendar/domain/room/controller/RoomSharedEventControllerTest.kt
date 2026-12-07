@@ -1,11 +1,11 @@
 package com.team4.live_calendar.domain.room.controller
 
-import com.team4.live_calendar.domain.category.entity.EventCategory
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.calendar.service.SubscribeService
+import com.team4.live_calendar.domain.category.entity.EventCategory
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.dto.EventUpdateRequest
 import com.team4.live_calendar.domain.event.entity.Event
@@ -18,8 +18,13 @@ import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.room.service.RoomSharedEventService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.everyItem
 import org.junit.jupiter.api.BeforeEach
@@ -35,10 +40,6 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -87,8 +88,8 @@ class RoomSharedEventControllerTest(
     private fun <T : Any> persist(entity: T): T = entity.also { em.persist(it) }
 
     // 응답의 id는 방 코드라서 디코딩해서 엔티티를 찾는다
-    private fun roomEntity(code: String): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(code)))
+    private fun roomEntity(roomId: Long): SchedulingRoom =
+        em.find(SchedulingRoom::class.java, roomId)
 
     private fun loginAs(user: User) =
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))

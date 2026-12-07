@@ -17,8 +17,13 @@ import com.team4.live_calendar.domain.room.service.RoomInviteLinkService
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+import kotlin.test.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -39,10 +44,6 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import java.util.UUID
-import kotlin.test.assertEquals
 
 // 같은 요청이 다시 와도 한 번만 처리되는지 (멱등성 키, 채팅 클라이언트 id)와 대기 초대가 남지 않는지
 // 동시에 겹치는 경우는 RoomConcurrencyTest (실제 커밋)
@@ -149,7 +150,7 @@ class RoomDuplicateRequestControllerTest(
         JsonPath.read(andReturn().response.contentAsString, path)
 
     private fun roomEntity(): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(room.id)))
+        em.find(SchedulingRoom::class.java, room.id)
 
     private fun chatSignals(): Int =
         events.stream(RoomSignal::class.java).filter { it.type == RoomSignalType.CHAT_MESSAGE }.count().toInt()
@@ -272,7 +273,7 @@ class RoomDuplicateRequestControllerTest(
             jsonPath("$.id") { value(first) }
             jsonPath("$.clientMessageId") { value(clientMessageId) }
         }
-        val roomPk = requireNotNull(publicIds.room.decode(room.id))
+        val roomPk = room.id
         assertEquals(1, roomMessageRepository.findRecent(roomPk, null, PageRequest.of(0, 10)).size)
         assertEquals(1, chatSignals())
     }
@@ -293,8 +294,7 @@ class RoomDuplicateRequestControllerTest(
     @Test
     fun `링크로 먼저 참여하면 대기 초대가 닫혀 나간 뒤에도 받은 초대에 다시 보이지 않는다`() {
         // given: 지정 초대를 받은 채 링크로 먼저 들어왔다
-        val tag = publicIds.user.encode(requireNotNull(guest.id))
-        val invitation = roomInvitationService.invite(requireNotNull(owner.id), room.id, RoomInvitationCreateRequest(tag))
+        val invitation = roomInvitationService.invite(requireNotNull(owner.id), room.id, RoomInvitationCreateRequest(requireNotNull(guest.id)))
         val token = roomInviteLinkService.issue(requireNotNull(owner.id), room.id).token
         roomInviteLinkService.accept(requireNotNull(guest.id), token, RoomJoinRequest(requireNotNull(guestGroup.id)))
         // 요청마다 트랜잭션이 따로인 실제와 같게, 불러 둔 초대(대기 중)를 비운다

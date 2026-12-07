@@ -13,33 +13,34 @@ import com.team4.live_calendar.domain.share.entity.ShareTagConnection
 import com.team4.live_calendar.domain.share.entity.Tag
 import com.team4.live_calendar.domain.share.repository.ShareInfoRepository
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.Instant
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
+import org.springframework.mock.web.MockMultipartFile
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication
-import org.springframework.test.web.servlet.MockMvc
-import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.multipart
-import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.patch
-import org.springframework.test.web.servlet.delete
-import org.springframework.web.multipart.MultipartFile
+import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronizationManager
-import kotlin.test.assertEquals
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
-import java.time.Instant
-import org.mockito.Mockito
+import org.springframework.web.multipart.MultipartFile
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -154,7 +155,7 @@ class ShareControllerTest(
         getShareList(reader, tag = "  sPORTs  ").andExpect {
             status { isOk() }
             jsonPath("$.content.length()") { value(1) }
-            jsonPath("$.content[0].shareId") { value(publicIds.share.encode(shareId)) }
+            jsonPath("$.content[0].shareId") { value(publicIds.encode(PublicIdKind.SHARE, shareId)) }
         }
     }
 
@@ -289,7 +290,7 @@ class ShareControllerTest(
         val share = persistShareWithCalendar(owner, "이전 제목", isPublic = false)
         val shareId = checkNotNull(share.id)
 
-        mockMvc.patch("/api/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
+        mockMvc.patch("/api/v1/shares/{shareId}", publicIds.encode(PublicIdKind.SHARE, shareId)) {
             with(authentication(
                 UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
             ))
@@ -314,7 +315,7 @@ class ShareControllerTest(
         share.assignImageObjectKey(oldObjectKey)
         val synchronizationCount = TransactionSynchronizationManager.getSynchronizations().size
 
-        mockMvc.delete("/api/v1/shares/{shareId}/image", publicIds.share.encode(shareId)) {
+        mockMvc.delete("/api/v1/shares/{shareId}/image", publicIds.encode(PublicIdKind.SHARE, shareId)) {
             with(authentication(
                 UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
             ))
@@ -336,7 +337,7 @@ class ShareControllerTest(
         share.assignImageObjectKey(imageObjectKey)
         val synchronizationCount = TransactionSynchronizationManager.getSynchronizations().size
 
-        mockMvc.delete("/api/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
+        mockMvc.delete("/api/v1/shares/{shareId}", publicIds.encode(PublicIdKind.SHARE, shareId)) {
             with(authentication(
                 UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
             ))
@@ -530,7 +531,7 @@ class ShareControllerTest(
 
         getShareDetail(reader, shareId).andExpect {
             status { isOk() }
-            jsonPath("$.shareId") { value(publicIds.share.encode(shareId)) }
+            jsonPath("$.shareId") { value(publicIds.encode(PublicIdKind.SHARE, shareId)) }
             jsonPath("$.title") { value("동아리 공지") }
             jsonPath("$.calendars.length()") { value(2) }
             jsonPath("$.calendars[0].calendarId") { value(secondId) }
@@ -568,7 +569,7 @@ class ShareControllerTest(
 
     private fun readInternalShareId(responseBody: String): Long {
         val shareCode = JsonPath.read<String>(responseBody, "$.shareId")
-        return checkNotNull(publicIds.share.decode(shareCode))
+        return checkNotNull(publicIds.decode(PublicIdKind.SHARE, shareCode))
     }
 
     private fun anyMultipartFile(): MultipartFile =
@@ -582,7 +583,7 @@ class ShareControllerTest(
 
     // user가 null이면 로그인하지 않은 요청
     private fun getShareDetail(user: User?, shareId: Long) =
-        mockMvc.get("/api/v1/shares/{shareId}", publicIds.share.encode(shareId)) {
+        mockMvc.get("/api/v1/shares/{shareId}", publicIds.encode(PublicIdKind.SHARE, shareId)) {
             if (user != null) {
                 with(authentication(
                     UsernamePasswordAuthenticationToken(checkNotNull(user.id).toString(), null, emptyList()),
@@ -621,7 +622,7 @@ class ShareControllerTest(
             .andExpect { status { isCreated() } }
             .andReturn().response
         val shareId = readInternalShareId(response.contentAsString)
-        val shareCode = publicIds.share.encode(shareId)
+        val shareCode = publicIds.encode(PublicIdKind.SHARE, shareId)
         val ownerLogin = authentication(
             UsernamePasswordAuthenticationToken(checkNotNull(owner.id).toString(), null, emptyList()),
         )
@@ -870,11 +871,11 @@ class ShareControllerTest(
         getShareList(reader).andExpect {
             status { isOk() }
             jsonPath("$.content.length()") { value(2) }
-            jsonPath("$.content[0].shareId") { value(publicIds.share.encode(checkNotNull(recent.id))) }
+            jsonPath("$.content[0].shareId") { value(publicIds.encode(PublicIdKind.SHARE, checkNotNull(recent.id))) }
             jsonPath("$.content[0].title") { value("최근 공유") }
             jsonPath("$.content[0].content") { value("일정 소개") }
             jsonPath("$.content[0].imageUrl") { value(null) }
-            jsonPath("$.content[1].shareId") { value(publicIds.share.encode(checkNotNull(older.id))) }
+            jsonPath("$.content[1].shareId") { value(publicIds.encode(PublicIdKind.SHARE, checkNotNull(older.id))) }
             jsonPath("$.content[1].title") { value("이전 공유") }
         }
     }

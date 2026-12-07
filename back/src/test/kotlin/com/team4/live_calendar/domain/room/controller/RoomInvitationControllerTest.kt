@@ -10,8 +10,13 @@ import com.team4.live_calendar.domain.room.service.RoomInvitationService
 import com.team4.live_calendar.domain.room.service.RoomInviteLinkService
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -24,10 +29,6 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -76,10 +77,10 @@ class RoomInvitationControllerTest(
     private fun loginAs(user: User) =
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
-    private fun tagOf(user: User): String = publicIds.user.encode(requireNotNull(user.id))
+    private fun tagOf(user: User): String = publicIds.encode(PublicIdKind.USER, requireNotNull(user.id))
 
     private fun invite(target: User = invitee): Long =
-        roomInvitationService.invite(requireNotNull(owner.id), room.id, RoomInvitationCreateRequest(tagOf(target))).id
+        roomInvitationService.invite(requireNotNull(owner.id), room.id, RoomInvitationCreateRequest(requireNotNull(target.id))).id
 
     private fun inviteRequest(tag: String) = mockMvc.post("/api/v1/rooms/${room.id}/invitations") {
         with(loginAs(owner))
@@ -145,7 +146,7 @@ class RoomInvitationControllerTest(
     fun `없는 회원의 태그나 못 읽는 태그는 404 USER_NOT_FOUND`() {
         // given: 형식은 맞지만 없는 회원, 못 읽는 태그,
         // Long 범위를 넘어 음수로 읽히는 긴 태그 (테스트 회원 알파벳 기준, 500이 아니라 404여야 한다)
-        val tags = listOf(publicIds.user.encode(999_999L), "!!", "1N11P8S5VPHMVP")
+        val tags = listOf(publicIds.encode(PublicIdKind.USER, 999_999L), "!!", "1N11P8S5VPHMVP")
 
         tags.forEach { tag ->
             // when
@@ -271,7 +272,7 @@ class RoomInvitationControllerTest(
             status { isOk() }
             jsonPath("$.roomId") { value(room.id) }
         }
-        assertNotNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(invitee.id)))
+        assertNotNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(invitee.id)))
         mockMvc.get("/api/v1/invitations") { with(loginAs(invitee)) }
             .andExpect { jsonPath("$.length()") { value(0) } }
     }

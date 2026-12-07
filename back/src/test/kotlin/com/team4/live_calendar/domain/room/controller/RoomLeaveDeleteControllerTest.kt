@@ -23,11 +23,19 @@ import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.room.service.RoomSharedEventService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.websocket.CalendarChangedEvent
 import com.team4.live_calendar.global.websocket.DisplayChangedEvent
 import com.team4.live_calendar.global.websocket.SyncType
 import jakarta.persistence.EntityManager
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import org.hamcrest.Matchers.contains
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -44,13 +52,6 @@ import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -112,7 +113,7 @@ class RoomLeaveDeleteControllerTest(
 
     // 응답의 id는 방 코드라서 디코딩해서 엔티티를 찾는다
     private fun roomEntity(): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(room.id)))
+        em.find(SchedulingRoom::class.java, room.id)
 
     private fun loginAs(user: User) =
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
@@ -205,7 +206,7 @@ class RoomLeaveDeleteControllerTest(
     @Test
     fun `나가도 내가 보낸 채팅은 남는다`() {
         // given
-        val member = requireNotNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        val member = requireNotNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
         roomMessageRepository.save(RoomMessage.create(member, "안녕하세요", "client-1"))
 
         // when
@@ -343,7 +344,7 @@ class RoomLeaveDeleteControllerTest(
     fun `방 삭제는 캘린더와 확정 일정을 지우고 방과 채팅은 보존한다`() {
         val id = confirm(guest)
         guestShares()
-        val member = requireNotNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        val member = requireNotNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
         persist(RoomMessage.create(member, "남겨 둘 대화", "archive-test"))
         em.flush()
         roomService.delete(requireNotNull(owner.id), room.id)

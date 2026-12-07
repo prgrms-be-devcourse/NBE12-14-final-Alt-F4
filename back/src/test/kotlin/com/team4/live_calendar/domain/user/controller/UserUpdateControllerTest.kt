@@ -1,6 +1,7 @@
 package com.team4.live_calendar.domain.user.controller
 
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.BeforeEach
@@ -45,7 +46,7 @@ class UserUpdateControllerTest(
     @Test
     fun `닉네임을 바꾸면 200과 바뀐 내 정보를 주고 태그는 그대로다`() {
         // given
-        val tag = publicIds.user.encode(requireNotNull(user.id))
+        val tag = publicIds.encode(PublicIdKind.USER, requireNotNull(user.id))
 
         // when
         val result = changeNickname("새닉네임1")

@@ -9,8 +9,11 @@ import com.team4.live_calendar.domain.event.entity.EventExceptionType
 import com.team4.live_calendar.domain.share.entity.ShareCalendarConnection
 import com.team4.live_calendar.domain.share.entity.ShareInfo
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.Instant
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -20,8 +23,6 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
-import kotlin.test.assertTrue
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -199,7 +200,7 @@ class ShareCalendarPreviewControllerTest(
         to: String = "2026-11-30T15:00:00Z",
     ) = mockMvc.get(
         "/api/v1/shares/{shareId}/calendars/{calendarId}",
-        publicIds.share.encode(checkNotNull(share.id)),
+        publicIds.encode(PublicIdKind.SHARE, checkNotNull(share.id)),
         checkNotNull(calendar.id),
     ) {
         if (reader != null) {

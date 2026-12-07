@@ -5,8 +5,8 @@ import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkAcceptReque
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationAcceptRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationCreateRequest
-import com.team4.live_calendar.domain.calendar.dto.SubscribeBatchRequest
 import com.team4.live_calendar.domain.calendar.dto.CalendarUpdateRequest
+import com.team4.live_calendar.domain.calendar.dto.SubscribeBatchRequest
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -41,8 +41,15 @@ import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.publicid.code
 import jakarta.persistence.EntityManager
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import kotlin.test.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -57,11 +64,6 @@ import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.patch
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
-import kotlin.test.assertEquals
 
 // 원본 일정·캘린더·이용 관계가 바뀌면 그 일정을 공유한 조율방에 SHARED_EVENTS_CHANGED를 발행하는지 본다
 // 방 코드별로 센다 (실제 전송은 RoomSyncStompTest)
@@ -132,12 +134,12 @@ class SharedEventRoomSignalsTest(
         ).also { roomMembership.join(roomEntity(it), guest, guestGroup) }
 
     private fun roomEntity(room: RoomDetailResponse): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(room.id)))
+        em.find(SchedulingRoom::class.java, room.id)
 
     // 그 방에 발행된 공유 일정 신호 수
     private fun sharedSignals(room: RoomDetailResponse): Long =
         events.stream(RoomSignal::class.java)
-            .filter { it.roomId == room.id && it.type == RoomSignalType.SHARED_EVENTS_CHANGED }
+            .filter { it.roomId == code(PublicIdKind.ROOM, room.id) && it.type == RoomSignalType.SHARED_EVENTS_CHANGED }
             .count()
 
     private fun assertSignals(expected: Map<RoomDetailResponse, Long>) {
@@ -293,7 +295,7 @@ class SharedEventRoomSignalsTest(
         share(roomB, eventId)
         share(roomC, eventId)
         val memberInB: RoomMember = requireNotNull(
-            roomMemberRepository.findByRoomIdAndUserId(requireNotNull(publicIds.room.decode(roomB.id)), requireNotNull(guest.id)),
+            roomMemberRepository.findByRoomIdAndUserId(roomB.id, requireNotNull(guest.id)),
         )
         memberInB.leave(Instant.now())
         roomService.delete(requireNotNull(owner.id), roomC.id)
@@ -485,7 +487,7 @@ class SharedEventRoomSignalsTest(
         subscribeService.cancel(requireNotNull(guest.id), calendarId)
         val invitationId = calendarMemberInvitationService.invite(
             requireNotNull(publisher.id), calendarId,
-            CalendarMemberInvitationCreateRequest(publicIds.user.encode(requireNotNull(guest.id)), CalendarRole.VIEWER),
+            CalendarMemberInvitationCreateRequest(requireNotNull(guest.id), CalendarRole.VIEWER),
         )
         events.clear()
 
