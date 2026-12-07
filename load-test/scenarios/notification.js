@@ -383,8 +383,8 @@ function v(data, key, stat) {
   return m && m.values ? m.values[stat] : undefined;
 }
 
-export function notifLines(data) {
-  const s = notifSize();
+// s: 요약에 쓸 규모. combined는 계획 규모를 넘긴다 (운영 load 계획 값은 __ENV에 없어서 기본값으로 보이지 않게)
+export function notifLines(data, s = notifSize()) {
   const ms = (x) => (x === undefined ? '-' : `${x.toFixed(0)}ms`);
   const c = (key) => v(data, key, 'count') ?? 0;
   const writes = c('notif_writes_ok');

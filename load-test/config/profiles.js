@@ -1,5 +1,5 @@
 // 부하 유형별 규모·기준값 (D5, 8절). smoke·load 결과를 보고 조정하고, 바꾸면 이유를 README에 남긴다
-import { ENV } from './env.js';
+import { ENV, PROD_LOAD_PLAN, PROD_LOAD_USERS, IS_PROD_LOAD_PLAN } from './env.js';
 
 export const TYPES = ['smoke', 'load', 'stress', 'spike', 'soak'];
 
@@ -254,7 +254,19 @@ function combinedOverrides(flow, type, env) {
 
 // combined 계획: 돌릴 흐름, 흐름별 덮어쓰기·규모·사용자 수, 모든 흐름의 일정 쓰기 합
 //   combined setup·options·user-counts(meta → cleanup.sh)가 같이 쓴다
+// 운영 load 계획(PROD_LOAD_PLAN=1)과 같이 올 수 없는 규모·시간 덮어쓰기 (계획 값이 바뀌지 않게)
+const PLAN_CONFLICT = /^(REST_|EVENT_|SYNC_|CHAT_|NOTIF_|ONLY$|SOAK_SEC$|STAGE_SEC$|SPIKE_SEC$|STAGE_START_SEC$|STAGE_FIXED$|THINK_SEC$|PROBE$)/;
+
 export function combinedPlan(type = ENV.testType, env = __ENV) {
+  // 운영 load 계획: env.js의 상수 계획만 쓴다. 다른 덮어쓰기가 같이 오면 거부한다 (키가 빠지거나 값이 달라질 수 없게)
+  const prodLoad = env.PROD_LOAD_PLAN !== undefined;
+  if (prodLoad) {
+    if (env.PROD_LOAD_PLAN !== '1') throw new Error(`PROD_LOAD_PLAN은 1만 받습니다: ${env.PROD_LOAD_PLAN}`);
+    if (type !== 'load') throw new Error(`PROD_LOAD_PLAN은 load에서만 씁니다: ${type}`);
+    const conflict = Object.keys(env).filter((k) => PLAN_CONFLICT.test(k) || UNPREFIXED.includes(k));
+    if (conflict.length) throw new Error(`PROD_LOAD_PLAN과 같이 쓸 수 없는 덮어쓰기: ${conflict.join(', ')}`);
+    env = { ...env, ...PROD_LOAD_PLAN };
+  }
   const bad = UNPREFIXED.filter((k) => env[k] !== undefined);
   if (bad.length) throw new Error(`combined에는 흐름 접두어를 붙인 덮어쓰기를 씁니다 (예: SYNC_VUS): ${bad.join(', ')}`);
   const all = Object.keys(FLOW_CODE);
@@ -266,7 +278,7 @@ export function combinedPlan(type = ENV.testType, env = __ENV) {
   }
   const flows = env.ONLY ? [...new Set(env.ONLY.split(',').map((f) => f.trim()))] : all;
   flows.forEach((f) => { if (!all.includes(f)) throw new Error(`ONLY에 없는 흐름: ${f}`); });
-  const plan = { flows, overrides: {}, sizes: {}, users: {}, writesPerSec: 0 };
+  const plan = { flows, overrides: {}, sizes: {}, users: {}, writesPerSec: 0, prodLoad };
   for (const flow of all) {
     const o = combinedOverrides(flow, type, env);
     plan.overrides[flow] = o;
@@ -279,6 +291,10 @@ export function combinedPlan(type = ENV.testType, env = __ENV) {
     if (flow === 'sync') plan.writesPerSec += syncSize(type, o).writesPerSec;
     if (flow === 'notification') plan.writesPerSec += notifSize(type, o).writesPerSec;
     if (flow === 'event') plan.writesPerSec += eventWritesPerSec(restSize(type, o).peak);
+  }
+  if (prodLoad) {
+    const total = Object.values(plan.users).reduce((a, b) => a + b, 0);
+    if (total !== PROD_LOAD_USERS) throw new Error(`운영 load 계획 사용자 수가 ${PROD_LOAD_USERS}명이 아닙니다: ${total}명 (profiles.js 기본값이 바뀌었는지 확인)`);
   }
   return plan;
 }
@@ -436,8 +452,9 @@ export const LATENCY_LIMITS = {
 };
 
 // stress·spike가 아닌 유형은 모두 회귀 단계로 간다 (soak 포함). 새 유형이 한계를 보는 것이면 여기에 추가한다
+//   운영 load 계획(PROD_LOAD_PLAN=1)도 한계 단계: 회귀 단계는 로컬 Mac 기준이라 운영에서는 인터넷 왕복만으로 넘는다
 export function latencyLimits(type = ENV.testType) {
-  return type === 'stress' || type === 'spike' ? LATENCY_LIMITS.limit : LATENCY_LIMITS.regression;
+  return type === 'stress' || type === 'spike' || IS_PROD_LOAD_PLAN ? LATENCY_LIMITS.limit : LATENCY_LIMITS.regression;
 }
 
 function baseOptions(scenarios) {
@@ -594,5 +611,23 @@ export function combinedOptions(plan = combinedPlan()) {
   }
   const options = baseOptions(scenarios);
   Object.assign(options.thresholds, thresholds);
+  if (plan.prodLoad) addProdLoadAbort(options.thresholds);
   return options;
+}
+
+// 운영 load 계획의 자동 중단 (2026-12-07 확정 D5). 기존 기준값은 그대로 두고 같은 지표 배열에 추가한다
+//   k6: delayAbortEval은 첫 판정만 미룬다. 그 뒤로는 약 2초마다 시작부터 누적한 값으로 판정하고, 한 번만 넘어도 멈춘다
+//   - 조회·쓰기 실패율: 누적 5% 이상 (rate<0.05가 깨지면). 첫 판정은 k6 시작(준비 setup 포함)부터 60초
+//     (REST ramp 0→3 VU 동안 표본이 적어 몇 건으로 멈추지 않게. 로컬 예행연습에서 준비는 약 3초)
+//   - STOMP 연결 오류: 10건 이상 (sync·chat 연결 24개 중). 끊기는 즉시 센다
+//   - SSE 오류는 넣지 않는다: 연결이 끝날 때 한꺼번에 더해져 중간에 멈출 수 없다 (실행 전 notification smoke로 확인)
+//   멈춰도 run.sh가 cleanup.sh를 안내한다 (teardown이 돌았으면 이미 정리됨으로 건너뛴다)
+export const PROD_LOAD_ABORT = { failRate: 0.05, stompErrors: 10, delay: '60s' };
+
+function addProdLoadAbort(thresholds) {
+  const abort = (threshold) => ({ threshold, abortOnFail: true, delayAbortEval: PROD_LOAD_ABORT.delay });
+  for (const key of ['http_req_failed{kind:read}', 'http_req_failed{kind:write}']) {
+    thresholds[key] = [...(thresholds[key] || []), abort(`rate<${PROD_LOAD_ABORT.failRate}`)];
+  }
+  thresholds.stomp_errors = [...(thresholds.stomp_errors || []), abort(`count<${PROD_LOAD_ABORT.stompErrors}`)];
 }
