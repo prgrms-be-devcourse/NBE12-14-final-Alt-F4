@@ -11,22 +11,22 @@ META="$RESULTS_DIR/$RUN_ID.meta.json"
 [[ -f "$META" ]] || die "meta 파일이 없습니다: $META"
 require_env K6_USER_PASSWORD
 # 운영(run.sh --prod)이 만든 사용자는 운영에서 정리한다
-#   단독 흐름 smoke meta(사용자 30명 이하)와 운영 load 계획 meta(combined load, PROD_LOAD_PLAN=1, 48명)만 받는다
+#   단독 흐름 smoke meta(사용자 30명 이하)와 운영 계획 meta(combined, PROD_LOAD_PLAN=1, load 48명·stress 279명)만 받는다
 #   run.sh처럼 사람이 호스트 이름을 입력해야 시작한다
 #   정리 스크립트(cleanup.js)는 규모 없이 meta의 사용자 목록만 쓰므로 load meta도 TEST_TYPE=smoke로 assertEnv를 지난다
 PROD=0 E_PROD=()
 META_BASE="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("baseUrl", ""))' "$META")"
 if [[ "$META_BASE" == "$PROD_BASE_URL" ]]; then
   PROD=1 BASE_URL="$PROD_BASE_URL" E_PROD=(-e TEST_TYPE=smoke)
-  python3 - "$META" <<'PY' || die "운영 정리는 단독 흐름 smoke meta(사용자 30명 이하)와 운영 load 계획 meta(48명)만 받습니다: $META"
+  python3 - "$META" <<'PY' || die "운영 정리는 단독 흐름 smoke meta(사용자 30명 이하)와 운영 계획 meta(load 48명, stress 279명)만 받습니다: $META"
 import json, sys
 m = json.load(open(sys.argv[1]))
 counts = m.get("userCounts") or {}
 total = sum(counts.values()) if counts else 0
 smoke = m.get("type") == "smoke" and m.get("flow") != "combined" and counts and total <= 30
-# 48: config/env.js PROD_LOAD_USERS와 같게
-prod_load = (m.get("type") == "load" and m.get("flow") == "combined"
-             and m.get("overrides") == {"PROD_LOAD_PLAN": "1"} and total == 48)
+# 48·279: config/env.js PROD_LOAD_USERS·PROD_STRESS_USERS와 같게
+prod_load = (m.get("flow") == "combined" and m.get("overrides") == {"PROD_LOAD_PLAN": "1"}
+             and {"load": 48, "stress": 279}.get(m.get("type")) == total)
 sys.exit(0 if smoke or prod_load else 1)
 PY
   [[ -t 0 ]] || die "운영 정리는 터미널에서 직접 실행합니다 (입력이 터미널이 아닙니다)"

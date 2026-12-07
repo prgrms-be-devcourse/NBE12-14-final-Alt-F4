@@ -14,6 +14,7 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
   - soak: combined를 load 규모로 45분. 토큰 갱신, SSE 30분 재연결, 서버 지표 비교
   - 운영 smoke: `run.sh --prod`(단독 흐름 smoke, 직접 확인), 운영 Grafana에 가져올 서버 대시보드
   - 운영 load: 팀 합의(2026-12-07)로 운영에 합계 48명 combined load 하나만 허용 (`--prod --flow combined --type load`), 자동 중단
+  - 운영 한계: 같은 계획을 8단계로 늘려 384명까지 (`--prod --flow combined --type stress`), 지연 한계를 넘어도 자동 중단
 - 남은 것: k6 결과를 운영 Prometheus에 보내기 (EC2 접근 권한이 있어야 한다)
 
 ## 목차
@@ -25,6 +26,7 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
 - [정리](#정리)
 - [운영 smoke](#운영-smoke): [운영 Grafana에 대시보드 넣기](#운영-grafana에-대시보드-넣기-한-번), [실행](#운영-smoke-실행)
 - [운영 load (48명)](#운영-load-48명)
+- [운영 한계 (stress, 48명 → 384명)](#운영-한계-stress-48명--384명)
 - [버전과 확장](#버전과-확장) (Prometheus remote write deprecated, OpenTelemetry 대안)
 - [로컬 백엔드가 운영과 다른 점](#로컬-백엔드가-운영과-다른-점)
 - [같은 Mac의 한계](#같은-mac의-한계)
@@ -34,7 +36,7 @@ REST API와 실시간 통신(캘린더 동기화·채팅 STOMP, 알림 SSE)에 �
 ## 주의
 - **부하는 로컬 격리 환경에서만 준다.** 운영 서버(EC2 한 대)에 부하를 주면 실제 사용자에게 그대로 간다
   - `run.sh`와 k6 스크립트는 `BASE_URL`이 `http://localhost:18080`·`http://127.0.0.1:18080`이 아니면 멈춘다 (평소 개발 백엔드 8080도 막는다)
-  - 예외는 두 가지다. [운영 smoke](#운영-smoke)(단독 흐름 smoke)와 [운영 load](#운영-load-48명)(코드에 고정한 48명 계획 하나). 둘 다 `--prod`로, 사람이 터미널에서 확인해야 시작한다
+  - 예외는 두 가지다. [운영 smoke](#운영-smoke)(단독 흐름 smoke)와 [운영 load](#운영-load-48명)(코드에 고정한 48명 계획 하나, 같은 계획의 [운영 한계](#운영-한계-stress-48명--384명) stress). 둘 다 `--prod`로, 사람이 터미널에서 확인해야 시작한다
 - 기존 로컬 환경(8080·3000·3306·9090)과 레포 루트 `docker-compose.yml`·`monitoring/`은 건드리지 않는다
   - 이 폴더는 포트 18080(백엔드)·13307(MySQL)·19090(Prometheus)·13000(Grafana)을 쓴다
   - compose 프로젝트 이름은 `live-calendar-k6`이다
@@ -435,7 +437,7 @@ sum(max_over_time(k6_sse_conn_opened_total{testid="<실행 ID>"}[1h])) - sum(max
   ```
 
 ## 운영 smoke
-운영(`https://dev-api.livecalendar.cc`)에는 단독 흐름 smoke를 보낸다. 운영 서버가 작은 부하에 어떻게 반응하는지 보는 용도다. 한계를 찾는 부하(stress·spike·soak)와 단독 흐름 load는 로컬에서만 돌린다. 운영 combined는 [운영 load](#운영-load-48명) 계획 하나만 받는다
+운영(`https://dev-api.livecalendar.cc`)에는 단독 흐름 smoke를 보낸다. 운영 서버가 작은 부하에 어떻게 반응하는지 보는 용도다. 한계를 찾는 부하(stress·spike·soak)와 단독 흐름 load는 로컬에서만 돌린다. 운영 combined는 [운영 load](#운영-load-48명) 계획(load, stress)만 받는다
 
 ### 운영 Grafana에 대시보드 넣기 (한 번)
 - 파일: `monitoring/grafana/prod/k6-server-prod.json`
@@ -464,14 +466,14 @@ sum(max_over_time(k6_sse_conn_opened_total{testid="<실행 ID>"}[1h])) - sum(max
    - 입력하기 전에는 운영에 요청을 보내지 않는다. 입력한 뒤 `/actuator/health`로 서버가 켜져 있는지 본다 (nginx가 막아 4xx가 와도 켜진 것으로 본다. 5xx·응답 없음이면 멈춘다)
 4. 보는 곳: k6 결과는 로컬 Grafana와 `results/`, 서버 쪽은 운영 Grafana의 "k6 부하 테스트 · 서버 (운영)"을 같은 시간대로
 5. 끝나면 요약의 정리 결과(`cleanup_failed` 0)를 본다. 남으면 `scripts/cleanup.sh <실행 ID>`
-   - meta의 `baseUrl`을 보고 운영에서 정리한다. 이때도 호스트 이름을 입력해야 하고, 단독 흐름 smoke meta(사용자 30명 이하)와 운영 load 계획 meta(48명)만 받는다
+   - meta의 `baseUrl`을 보고 운영에서 정리한다. 이때도 호스트 이름을 입력해야 하고, 단독 흐름 smoke meta(사용자 30명 이하)와 운영 계획 meta(load 48명, stress 279명)만 받는다
 
 - 막는 것
-  - `--prod`는 단독 흐름 smoke와 `--flow combined --type load`(운영 load 계획)만 받는다. 단독 흐름 load, stress·spike·soak, `-e`, `--only`는 거절한다
+  - `--prod`는 단독 흐름 smoke와 `--flow combined --type load·stress`(운영 계획)만 받는다. 단독 흐름 load·stress, spike·soak, `-e`, `--only`는 거절한다
   - 셸·`.env`의 환경변수(`VUS`, `K6_VUS`, `K6_NO_TEARDOWN` 등)도 규모·정리를 바꿀 수 있어서, 운영이면 k6를 정해 둔 환경변수만 남기고 실행한다 (`_common.sh`의 `k6_run`)
     - k6 설정 파일(`~/Library/Application Support/k6/config.json`)의 `vus`·`noTeardown`도 먹지 않게 빈 설정 파일(`-c`)을 준다
     - readonly로 export된 변수나 export된 셸 함수는 지우지 못한다. 그때는 아래 env.js 검사가 멈추니 새 터미널에서 실행한다
-  - k6 스크립트(`config/env.js`)도 운영 주소는 `TEST_TYPE=smoke`가 명시돼 있을 때만 받고, 규모·k6 옵션 값이 `__ENV`에 있으면 멈춘다. 예외로 `combined.js`만 `TEST_TYPE=load` + `PROD_LOAD_PLAN=1`을 받는다 (다른 흐름 스크립트는 운영 load를 거절한다)
+  - k6 스크립트(`config/env.js`)도 운영 주소는 `TEST_TYPE=smoke`가 명시돼 있을 때만 받고, 규모·k6 옵션 값이 `__ENV`에 있으면 멈춘다. 예외로 `combined.js`만 `TEST_TYPE=load·stress` + `PROD_LOAD_PLAN=1`을 받는다 (다른 흐름 스크립트는 운영 계획을 거절한다)
   - 주소는 `_common.sh`의 `PROD_BASE_URL` 하나만 받는다 (readonly)
     - `.env`는 스크립트 맨 앞에서 읽는다. `.env`에 `BASE_URL`·`PROD` 같은 이름이 있어도 인자 처리가 덮어쓰고, 운영 상수를 바꾸려 하면 멈춘다
 - 알아 둘 것
@@ -520,6 +522,25 @@ scripts/run.sh --flow combined --type load --prod
 - combined가 진입 스크립트일 때만 운영 load를 받는다: `combined.js`가 맨 먼저 `_combined-entry.js`를 import해 표시한다 (흐름 모듈이 import될 때 `assertEnv()`를 부르므로). 흐름 모듈 import를 그보다 위에 두면 운영 load·예행연습이 막힌다
 - 이상하면 언제든 Ctrl-C (정리까지 기다린다). 남은 계정은 `scripts/cleanup.sh <실행 ID>`
 - 결과 분석: 요약의 kind별 p95·실패율, 동기화·채팅 누락·지연, 알림 지연 앞·뒤 절반(phase. 뒤가 크게 늘면 아웃박스 적체), 운영 Grafana의 서버 지표
+
+## 운영 한계 (stress, 48명 → 384명)
+팀 합의(2026-12-07)로 운영 서버가 몇 명까지 버티는지 본다. 같은 계획(`PROD_LOAD_PLAN=1`)을 `--type stress`로 돌린다. 단계 수·시간은 `config/env.js`의 `PROD_STRESS`에 고정한다
+
+- 위 48명 규모를 단계마다 1배씩 더한다: 48 → 96 → 144 → … → 384명 (8단계, 단계마다 60초, 연결은 마지막 단계 끝까지 유지)
+  - REST(auth·calendar·share)는 VU를 3 → 24로 늘린다. event는 쓰기를 늘리지 않으려고 VU 1 그대로 (combined stress 기본)
+  - sync·chat은 단계마다 새 캘린더·방 3개씩, 알림은 같은 사용자가 SSE를 단계마다 하나씩 더 연다
+  - 준비하는 계정은 마지막 단계 기준 279명 (`PROD_STRESS_USERS`). 계정 수가 다르면 시작 전에 멈춘다
+- 자동 중단: 운영 load의 실패율 5%·STOMP 오류 10건에 더해, 지연 p95가 한계 단계(조회 500, 쓰기 800, 동기화·채팅 1000ms)를 넘으면 멈춘다
+  - 누적 p95라 조금 늦게 반응하지만, 단계마다 요청이 늘어 넘은 단계 안에서 멈춘다. 멈춘 시각으로 몇 단계에서 넘었는지 본다
+- 요약은 전체 누적이라 단계별 값은 로컬 Prometheus(시간대별)로 본다. 그래서 `--no-prom`을 받지 않는다 (실행 전 `docker start`로 k6 컨테이너를 켠다)
+- 준비·정리 포함 약 15분. 실행 전 확인은 운영 load와 같고, 배포 담당이 서버 CPU·메모리·DB를 같이 본다
+
+```bash
+# 로컬 예행연습
+scripts/run.sh --flow combined --type stress --prod-plan
+# 운영
+scripts/run.sh --flow combined --type stress --prod
+```
 
 ## 버전과 확장
 - k6 **v2.3.0** + xk6-sse **v0.2.0**을 `grafana/xk6:1.5.1` Docker 이미지로 빌드한다 (`scripts/build-k6.sh`)

@@ -1,5 +1,5 @@
 // 부하 유형별 규모·기준값 (D5, 8절). smoke·load 결과를 보고 조정하고, 바꾸면 이유를 README에 남긴다
-import { ENV, PROD_LOAD_PLAN, PROD_LOAD_USERS, IS_PROD_LOAD_PLAN } from './env.js';
+import { ENV, PROD_LOAD_PLAN, PROD_LOAD_USERS, IS_PROD_LOAD_PLAN, PROD_STRESS, PROD_STRESS_USERS, PROD_PLAN_TYPES } from './env.js';
 
 export const TYPES = ['smoke', 'load', 'stress', 'spike', 'soak'];
 
@@ -11,12 +11,15 @@ export function soakSec(env = __ENV) {
 
 // stress·spike의 시간 계획 (규모는 load와 같고, 시간과 단계만 여기서 정한다)
 //   stress: 단계 3개(1배 → 2배 → 3배), 단계마다 STAGE_SEC초(기본 120). 연결은 모두 마지막 단계 끝까지 유지한다
+//     운영 한계 계획은 단계 8개(1배 → … → 8배), 단계마다 60초
 //   spike: load 규모로 atSec초 돈 뒤 연결을 spreadSec초에 걸쳐 factor배로 늘려 SPIKE_SEC초(기본 120) 유지하고, 닫은 뒤 120초 더 본다
 //   -e STAGE_SEC=… SPIKE_SEC=…로 덮어쓴다 (모든 흐름 공통이라 접두어가 없다)
 export function timeline(type = ENV.testType, env = __ENV) {
   if (type === 'stress') {
-    const stageSec = Number(env.STAGE_SEC || 120);
-    return { stages: 3, stageSec, holdSec: 3 * stageSec };
+    // 운영 한계 계획(PROD_LOAD_PLAN=1 + stress)은 단계 수·시간이 env.js PROD_STRESS로 고정 (STAGE_SEC는 거부됨)
+    const stages = IS_PROD_LOAD_PLAN ? PROD_STRESS.stages : 3;
+    const stageSec = IS_PROD_LOAD_PLAN ? PROD_STRESS.stageSec : Number(env.STAGE_SEC || 120);
+    return { stages, stageSec, holdSec: stages * stageSec };
   }
   if (type === 'spike') {
     const spikeSec = Number(env.SPIKE_SEC || 120);
@@ -62,7 +65,7 @@ export function restSize(type = ENV.testType, overrides = __ENV) {
     vus,
     fixed,
     duration: tl ? `${tl.holdSec}s` : overrides.DURATION || base.duration,
-    peak: tl && tl.stages === 3 && !fixed ? vus * tl.stages : vus,
+    peak: tl && tl.stages > 1 && !fixed ? vus * tl.stages : vus,
   };
 }
 
@@ -89,7 +92,7 @@ export function syncSize(type = ENV.testType, overrides = __ENV) {
     probe: base.probe && !noProbe(overrides),
     spike: true,
   };
-  s.groups = tl ? s.vus * (tl.stages === 3 ? tl.stages : tl.factor) : s.vus;
+  s.groups = tl ? s.vus * (tl.stages > 1 ? tl.stages : tl.factor) : s.vus;
   // 가장 많을 때의 일정 쓰기 (초당)
   s.writesPerSec = (s.groups * 1000) / s.writeMs;
   return s;
@@ -116,7 +119,7 @@ export function chatSize(type = ENV.testType, overrides = __ENV) {
     probe: base.probe && !noProbe(overrides),
     spike: false,
   };
-  s.groups = tl && tl.stages === 3 ? s.vus * tl.stages : s.vus;
+  s.groups = tl && tl.stages > 1 ? s.vus * tl.stages : s.vus;
   return s;
 }
 
@@ -262,7 +265,7 @@ export function combinedPlan(type = ENV.testType, env = __ENV) {
   const prodLoad = env.PROD_LOAD_PLAN !== undefined;
   if (prodLoad) {
     if (env.PROD_LOAD_PLAN !== '1') throw new Error(`PROD_LOAD_PLAN은 1만 받습니다: ${env.PROD_LOAD_PLAN}`);
-    if (type !== 'load') throw new Error(`PROD_LOAD_PLAN은 load에서만 씁니다: ${type}`);
+    if (!PROD_PLAN_TYPES.includes(type)) throw new Error(`PROD_LOAD_PLAN은 load·stress에서만 씁니다: ${type}`);
     const conflict = Object.keys(env).filter((k) => PLAN_CONFLICT.test(k) || UNPREFIXED.includes(k));
     if (conflict.length) throw new Error(`PROD_LOAD_PLAN과 같이 쓸 수 없는 덮어쓰기: ${conflict.join(', ')}`);
     env = { ...env, ...PROD_LOAD_PLAN };
@@ -294,7 +297,8 @@ export function combinedPlan(type = ENV.testType, env = __ENV) {
   }
   if (prodLoad) {
     const total = Object.values(plan.users).reduce((a, b) => a + b, 0);
-    if (total !== PROD_LOAD_USERS) throw new Error(`운영 load 계획 사용자 수가 ${PROD_LOAD_USERS}명이 아닙니다: ${total}명 (profiles.js 기본값이 바뀌었는지 확인)`);
+    const want = type === 'stress' ? PROD_STRESS_USERS : PROD_LOAD_USERS;
+    if (total !== want) throw new Error(`운영 ${type} 계획 사용자 수가 ${want}명이 아닙니다: ${total}명 (profiles.js 기본값이 바뀌었는지 확인)`);
   }
   return plan;
 }
@@ -303,7 +307,7 @@ export function combinedPlan(type = ENV.testType, env = __ENV) {
 function restScenario(flow, type, s, exec = 'default') {
   const tl = timeline(type);
   let scenario;
-  if (tl && tl.stages === 3 && !s.fixed) {
+  if (tl && tl.stages > 1 && !s.fixed) {
     // 단계마다 30초에 걸쳐 늘리고 나머지 시간은 유지한다 (단계 경계는 stageSec에 맞춤)
     const stages = [];
     for (let k = 1; k <= tl.stages; k += 1) {
@@ -345,7 +349,7 @@ function connScenarios(flow, s, type, { exec = 'default', name = flow, env = {} 
     env: { ...env, VUS: String(vus), HOLD_SEC: String(holdSec), GROUP_OFFSET: String(offset), SPREAD_MS: String(spreadMs) },
   });
   const scenarios = { [name]: one(s.vus, 0, s.holdSec, 0, 0) };
-  if (tl && tl.stages === 3) {
+  if (tl && tl.stages > 1) {
     // 단계마다 새 캘린더·방(GROUP_OFFSET)으로 연결을 더 열고, 모두 같은 때 끝나게 유지 시간을 줄인다
     for (let k = 1; k < tl.stages; k += 1) {
       scenarios[`${name}_s${k + 1}`] = one(s.vus, k * tl.stageSec, s.holdSec - k * tl.stageSec, k * s.vus, 0);
@@ -407,7 +411,7 @@ function notifScenarios(s, type, { prefix = '', receiveExec = 'receive', writeEx
       tags: { flow: 'notification' },
     },
   };
-  if (tl && tl.stages === 3) {
+  if (tl && tl.stages > 1) {
     // 같은 사용자가 연결을 하나씩 더 연다. 연결되기 전 알림은 대조하지 않으므로 연결 여유 20초
     for (let k = 1; k < tl.stages; k += 1) {
       // 닫는 때를 단계마다 5초씩 엇갈려 대조용 알림 목록 조회가 한꺼번에 몰리지 않게 한다
@@ -611,7 +615,7 @@ export function combinedOptions(plan = combinedPlan()) {
   }
   const options = baseOptions(scenarios);
   Object.assign(options.thresholds, thresholds);
-  if (plan.prodLoad) addProdLoadAbort(options.thresholds);
+  if (plan.prodLoad) addProdLoadAbort(options.thresholds, type, plan.flows);
   return options;
 }
 
@@ -624,10 +628,17 @@ export function combinedOptions(plan = combinedPlan()) {
 //   멈춰도 run.sh가 cleanup.sh를 안내한다 (teardown이 돌았으면 이미 정리됨으로 건너뛴다)
 export const PROD_LOAD_ABORT = { failRate: 0.05, stompErrors: 10, delay: '60s' };
 
-function addProdLoadAbort(thresholds) {
+//   운영 한계 계획(stress)은 지연도 한계 단계(LATENCY_LIMITS.limit)를 넘으면 멈춘다. 누적 p95라 늦게 반응하지만
+//   단계마다 요청이 늘어 마지막 단계 몫이 커서 넘은 단계 안에서 멈춘다. 멈춘 시각으로 몇 단계에서 넘었는지 본다
+function addProdLoadAbort(thresholds, type, flows) {
   const abort = (threshold) => ({ threshold, abortOnFail: true, delayAbortEval: PROD_LOAD_ABORT.delay });
-  for (const key of ['http_req_failed{kind:read}', 'http_req_failed{kind:write}']) {
-    thresholds[key] = [...(thresholds[key] || []), abort(`rate<${PROD_LOAD_ABORT.failRate}`)];
-  }
-  thresholds.stomp_errors = [...(thresholds.stomp_errors || []), abort(`count<${PROD_LOAD_ABORT.stompErrors}`)];
+  const add = (key, threshold) => { thresholds[key] = [...(thresholds[key] || []), abort(threshold)]; };
+  for (const key of ['http_req_failed{kind:read}', 'http_req_failed{kind:write}']) add(key, `rate<${PROD_LOAD_ABORT.failRate}`);
+  add('stomp_errors', `count<${PROD_LOAD_ABORT.stompErrors}`);
+  if (type !== 'stress') return;
+  const lim = LATENCY_LIMITS.limit;
+  add('http_req_duration{kind:read}', `p(95)<${lim.read}`);
+  add('http_req_duration{kind:write}', `p(95)<${lim.write}`);
+  if (flows.includes('sync')) add('sync_signal_latency', `p(95)<${lim.sync}`);
+  if (flows.includes('chat')) add('chat_delivery_latency', `p(95)<${lim.chat}`);
 }

@@ -5,7 +5,7 @@
 //   probe는 돌리지 않는다 (D7: smoke 단독 흐름에서 한 번만)
 // 맨 먼저: combined가 진입 스크립트라고 표시한다 (아래 흐름 모듈의 assertEnv보다 먼저 돌아야 한다)
 import './_combined-entry.js';
-import { ENV, SHORT, IS_PROD, IS_PROD_LOAD_PLAN, assertEnv } from '../config/env.js';
+import { ENV, SHORT, IS_PROD, IS_PROD_LOAD_PLAN, PROD_STRESS, PROD_LOAD_USERS, assertEnv } from '../config/env.js';
 import { combinedPlan, combinedOptions, notifSize, NOTIF_LATENCY_MAX_WRITES_PER_SEC } from '../config/profiles.js';
 import { emails, cleanupUsers } from '../lib/data.js';
 import { writeSummary, conflictLines } from '../lib/summary.js';
@@ -20,7 +20,7 @@ import * as notification from './notification.js';
 
 const MODULES = { auth, calendar, event, share, sync, chat, notification };
 
-// combined만 운영 load 계획(PROD_LOAD_PLAN=1, TEST_TYPE=load)을 받는다 (env.js assertEnv, _combined-entry.js)
+// combined만 운영 계획(PROD_LOAD_PLAN=1, TEST_TYPE=load·stress)을 받는다 (env.js assertEnv, _combined-entry.js)
 assertEnv();
 // 운영에서 combined는 운영 load 계획일 때만 (run.sh --prod --flow combined --type load)
 if (IS_PROD && !IS_PROD_LOAD_PLAN) throw new Error('운영에서 combined는 운영 load 계획(PROD_LOAD_PLAN=1)으로만 돌립니다');
@@ -69,7 +69,10 @@ export function handleSummary(data) {
   const lines = [
     '',
     `흐름         ${plan.flows.join(', ')}`,
-    ...(plan.prodLoad ? ['계획         운영 load 계획 (PROD_LOAD_PLAN=1): 한계 단계 지연 기준값, 자동 중단 켜짐'] : []),
+    ...(plan.prodLoad && ENV.testType !== 'stress' ? ['계획         운영 load 계획 (PROD_LOAD_PLAN=1): 한계 단계 지연 기준값, 자동 중단 켜짐'] : []),
+    ...(plan.prodLoad && ENV.testType === 'stress'
+      ? [`계획         운영 한계 계획 (PROD_LOAD_PLAN=1, stress): ${PROD_STRESS.stages}단계 × ${PROD_STRESS.stageSec}초 (${PROD_LOAD_USERS}명 → ${PROD_LOAD_USERS * PROD_STRESS.stages}명), 실패율·STOMP 오류·지연 한계를 넘으면 자동 중단`]
+      : []),
     `일정 쓰기    계획 약 ${plan.writesPerSec.toFixed(1)}건/초 (모든 흐름 합, 가장 많을 때) → 알림 지연 기준값 ${latencyOn ? '걸림' : `빠짐 (${NOTIF_LATENCY_MAX_WRITES_PER_SEC}건/초 초과, phase로 적체를 봄)`}`,
   ];
   if (has('event')) lines.push(...conflictLines(data));

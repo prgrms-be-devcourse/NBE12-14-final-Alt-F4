@@ -36,6 +36,14 @@ export const PROD_LOAD_PLAN = Object.freeze({
 export const PROD_LOAD_USERS = 48;
 export const IS_PROD_LOAD_PLAN = __ENV.PROD_LOAD_PLAN === '1';
 
+// 운영 한계 계획 (2026-12-07 팀 합의): 같은 계획(PROD_LOAD_PLAN=1)을 TEST_TYPE=stress로 돌린다
+//   위 48명 규모를 단계마다 1배씩 더해 8단계(48 → 96 → … → 384명), 단계마다 60초. 단계 수·시간은 여기 고정
+//   준비하는 사용자는 마지막 단계 기준이라 PROD_STRESS_USERS명 (sync·chat은 단계마다 새 캘린더·방, 알림은 같은 사용자가 연결을 더 연다)
+//   사용자 수가 바뀌면 cleanup.sh의 운영 정리 조건도 같이 바꾼다
+export const PROD_STRESS = Object.freeze({ stages: 8, stageSec: 60 });
+export const PROD_STRESS_USERS = 279;
+export const PROD_PLAN_TYPES = ['load', 'stress'];
+
 // combined.js가 진입 스크립트인지 (scenarios/_combined-entry.js가 맨 먼저 표시한다)
 //   흐름 모듈은 import될 때 assertEnv()를 부르므로, 부른 쪽이 아니라 진입 스크립트로 판단한다
 let combinedEntry = false;
@@ -45,18 +53,18 @@ export function markCombinedEntry() {
 
 // 부하 대상은 로컬 격리 백엔드(18080)만 (D1). 평소 개발 백엔드(8080)도 막는다
 //   예외 1: 운영 smoke. run.sh --prod로, TEST_TYPE=smoke가 명시돼 있어야 한다 (기본값 smoke로는 받지 않는다)
-//   예외 2: 운영 load 계획. 진입 스크립트가 combined.js이고 TEST_TYPE=load + PROD_LOAD_PLAN=1일 때만 받는다
+//   예외 2: 운영 계획. 진입 스크립트가 combined.js이고 TEST_TYPE=load·stress + PROD_LOAD_PLAN=1일 때만 받는다
 //     단독 흐름 스크립트는 combined 표시가 없어서 k6를 직접 돌려도 운영 load가 막힌다
 export function assertEnv({ needRunId = true } = {}) {
   const isCombined = combinedEntry;
   const local = /^http:\/\/(localhost|127\.0\.0\.1):18080$/.test(ENV.baseUrl);
   const prodSmoke = IS_PROD && __ENV.TEST_TYPE === 'smoke';
-  const prodLoadOk = isCombined && IS_PROD && __ENV.TEST_TYPE === 'load' && IS_PROD_LOAD_PLAN;
+  const prodLoadOk = isCombined && IS_PROD && PROD_PLAN_TYPES.includes(__ENV.TEST_TYPE) && IS_PROD_LOAD_PLAN;
   if (!local && !prodSmoke && !prodLoadOk) {
-    throw new Error(`BASE_URL은 http://localhost:18080, http://127.0.0.1:18080, 운영 smoke(${PROD_BASE_URL}, TEST_TYPE=smoke) 또는 운영 load 계획(combined, TEST_TYPE=load, PROD_LOAD_PLAN=1)만 허용합니다: ${ENV.baseUrl} (${__ENV.TEST_TYPE || 'TEST_TYPE 없음'})`);
+    throw new Error(`BASE_URL은 http://localhost:18080, http://127.0.0.1:18080, 운영 smoke(${PROD_BASE_URL}, TEST_TYPE=smoke) 또는 운영 계획(combined, TEST_TYPE=load·stress, PROD_LOAD_PLAN=1)만 허용합니다: ${ENV.baseUrl} (${__ENV.TEST_TYPE || 'TEST_TYPE 없음'})`);
   }
   if (__ENV.PROD_LOAD_PLAN !== undefined && !isCombined) {
-    throw new Error('PROD_LOAD_PLAN은 combined에서만 씁니다 (run.sh --prod --flow combined --type load 또는 --prod-plan)');
+    throw new Error('PROD_LOAD_PLAN은 combined에서만 씁니다 (run.sh --prod --flow combined --type load·stress 또는 --prod-plan)');
   }
   if (IS_PROD) {
     const bad = Object.keys(__ENV).filter((k) => !PROD_ENV_OK.test(k) && !(prodLoadOk && k === 'PROD_LOAD_PLAN'));
