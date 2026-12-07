@@ -1,5 +1,8 @@
 package com.team4.live_calendar.global.websocket
 
+import com.team4.live_calendar.global.publicid.pk
+import com.team4.live_calendar.global.publicid.code
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.service.CalendarService
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
@@ -34,8 +37,8 @@ class CalendarSyncStompTest : StompTestSupport() {
             join(subscriber, it, CalendarRole.SUBSCRIBER)
         }
         val calendarY = newCalendar().also { join(other, it, CalendarRole.OWNER) }
-        val destinationX = "/topic/calendars/${calendarX.id}"
-        val destinationY = "/topic/calendars/${calendarY.id}"
+        val destinationX = "/topic/calendars/${code(PublicIdKind.CALENDAR, calendarX.id)}"
+        val destinationY = "/topic/calendars/${code(PublicIdKind.CALENDAR, calendarY.id)}"
 
         val editorReceived = connect(tokenOf(editor)).subscribeTo(destinationX)
         val subscriberReceived = connect(tokenOf(subscriber)).subscribeTo(destinationX)
@@ -60,8 +63,8 @@ class CalendarSyncStompTest : StompTestSupport() {
 
         // then
         val signal = awaitSignal(subscriberReceived, SyncType.EVENTS_CHANGED)
-        assertEquals(calendarX.id, (signal["calendarId"] as Number).toLong())
-        assertEquals(created.id, (signal["eventId"] as Number).toLong())
+        assertEquals(calendarX.id, pk(PublicIdKind.CALENDAR, signal["calendarId"] as String))
+        assertEquals(created.id, pk(PublicIdKind.EVENT, signal["eventId"] as String))
         // Instant는 REST 응답과 같은 ISO 문자열이다
         assertEquals(Instant.parse("2026-11-18T05:00:00Z"), Instant.parse(signal["from"] as String))
         assertEquals(Instant.parse("2026-11-18T06:00:00Z"), Instant.parse(signal["to"] as String))
@@ -82,7 +85,7 @@ class CalendarSyncStompTest : StompTestSupport() {
             join(owner, it, CalendarRole.OWNER)
             join(subscriber, it, CalendarRole.SUBSCRIBER)
         }
-        val destination = "/topic/calendars/${calendar.id}"
+        val destination = "/topic/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}"
         val received = connect(tokenOf(subscriber)).subscribeTo(destination)
         assertReceives(destination, received)
         val weekly = eventService.create(
@@ -133,7 +136,7 @@ class CalendarSyncStompTest : StompTestSupport() {
             join(owner, it, CalendarRole.OWNER)
             join(subscriber, it, CalendarRole.SUBSCRIBER)
         }
-        val destination = "/topic/calendars/${calendar.id}"
+        val destination = "/topic/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}"
         val received = connect(tokenOf(subscriber)).subscribeTo(destination)
         assertReceives(destination, received)
         val created = eventService.create(
@@ -178,7 +181,7 @@ class CalendarSyncStompTest : StompTestSupport() {
             join(owner, it, CalendarRole.OWNER)
             join(subscriber, it, CalendarRole.SUBSCRIBER)
         }
-        val destination = "/topic/calendars/${calendar.id}"
+        val destination = "/topic/calendars/${code(PublicIdKind.CALENDAR, calendar.id)}"
         val received = connect(tokenOf(subscriber)).subscribeTo(destination)
         assertReceives(destination, received)
 
@@ -187,7 +190,7 @@ class CalendarSyncStompTest : StompTestSupport() {
 
         // then: 브로커 구독은 DB와 상관없이 남아 있어 신호가 간다
         val signal = awaitSignal(received, SyncType.CALENDAR_DELETED)
-        assertEquals(calendar.id, (signal["calendarId"] as Number).toLong())
+        assertEquals(calendar.id, pk(PublicIdKind.CALENDAR, signal["calendarId"] as String))
         listOf("eventId", "from", "to").forEach { key ->
             assertTrue(signal.containsKey(key), key)
             assertNull(signal[key], key)

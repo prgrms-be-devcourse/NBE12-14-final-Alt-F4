@@ -12,11 +12,11 @@ export type NotificationType =
   | "GROUP_REQUEST_REJECTED";
 
 export type NotificationItem = {
-  id: number;
+  id: string;
   type: NotificationType;
-  calendarId: number | null;
+  calendarId: string | null;
   calendarName: string | null;
-  eventId: number | null;
+  eventId: string | null;
   eventTitle: string | null;
   params: Record<string, unknown> | null;
   isRead: boolean;

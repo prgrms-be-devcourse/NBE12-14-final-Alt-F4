@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.room.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
@@ -23,11 +24,19 @@ import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.room.service.RoomSharedEventService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.websocket.CalendarChangedEvent
 import com.team4.live_calendar.global.websocket.DisplayChangedEvent
 import com.team4.live_calendar.global.websocket.SyncType
 import jakarta.persistence.EntityManager
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import org.hamcrest.Matchers.contains
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -44,13 +53,6 @@ import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -112,7 +114,7 @@ class RoomLeaveDeleteControllerTest(
 
     // 응답의 id는 방 코드라서 디코딩해서 엔티티를 찾는다
     private fun roomEntity(): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(room.id)))
+        em.find(SchedulingRoom::class.java, room.id)
 
     private fun loginAs(user: User) =
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
@@ -136,22 +138,22 @@ class RoomLeaveDeleteControllerTest(
         ).id
 
     private fun leave(user: User) =
-        mockMvc.delete("/api/v1/rooms/${room.id}/members/me") { with(loginAs(user)) }
+        mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/members/me") { with(loginAs(user)) }
 
     // 조율 기간(11/24~28 서울)을 덮는 조회 구간 (공유 일정·빈 시간은 from·to가 필요하다, PR4·5)
-    private fun sharedEvents(user: User) = mockMvc.get("/api/v1/rooms/${room.id}/shared-events") {
+    private fun sharedEvents(user: User) = mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/shared-events") {
         with(loginAs(user))
         param("from", "2026-11-23T15:00:00Z")
         param("to", "2026-11-28T15:00:00Z")
     }
 
-    private fun freeTimes(user: User) = mockMvc.get("/api/v1/rooms/${room.id}/free-times") {
+    private fun freeTimes(user: User) = mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/free-times") {
         with(loginAs(user))
         param("from", "2026-11-23T15:00:00Z")
         param("to", "2026-11-28T15:00:00Z")
     }
 
-    private fun myCalendar(user: User) = mockMvc.get("/api/v1/events") {
+    private fun myCalendar(user: User) = mockMvc.get("/v1/events") {
         with(loginAs(user))
         param("from", "2026-11-24T00:00:00Z")
         param("to", "2026-11-29T00:00:00Z")
@@ -165,9 +167,9 @@ class RoomLeaveDeleteControllerTest(
         leave(guest).andExpect { status { isNoContent() } }
 
         // then
-        mockMvc.get("/api/v1/rooms") { with(loginAs(guest)) }
+        mockMvc.get("/v1/rooms") { with(loginAs(guest)) }
             .andExpect { jsonPath("$.length()") { value(0) } }
-        mockMvc.get("/api/v1/rooms/${room.id}") { with(loginAs(guest)) }
+        mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}") { with(loginAs(guest)) }
             .andExpect {
                 status { isNotFound() }
                 jsonPath("$.code") { value("ROOM_NOT_FOUND") }
@@ -205,7 +207,7 @@ class RoomLeaveDeleteControllerTest(
     @Test
     fun `나가도 내가 보낸 채팅은 남는다`() {
         // given
-        val member = requireNotNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        val member = requireNotNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
         roomMessageRepository.save(RoomMessage.create(member, "안녕하세요", "client-1"))
 
         // when
@@ -240,15 +242,15 @@ class RoomLeaveDeleteControllerTest(
         val token = roomInviteLinkService.issue(requireNotNull(owner.id), room.id).token
 
         // when
-        mockMvc.post("/api/v1/invite-links/$token/accept") {
+        mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"groupId": ${guestGroup.id}}"""
+            content = """{"groupId": "${code(PublicIdKind.GROUP, guestGroup.id)}"}"""
         }.andExpect { status { isOk() } }
 
         // then
         // 손님 달력에는 내 "회의"도 있으므로 공통 캘린더 일정만 센다
-        myCalendar(guest).andExpect { jsonPath("$[?(@.calendarId == ${room.calendarId})].title") { value(contains("저녁 약속")) } }
+        myCalendar(guest).andExpect { jsonPath("$[?(@.calendarId == '${code(PublicIdKind.CALENDAR, room.calendarId)}')].title") { value(contains("저녁 약속")) } }
         sharedEvents(owner)
             .andExpect { jsonPath("$.length()") { value(0) } }
     }
@@ -283,22 +285,22 @@ class RoomLeaveDeleteControllerTest(
         confirm(by = guest)
 
         // when
-        mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(owner)) }
+        mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}") { with(loginAs(owner)) }
             .andExpect { status { isNoContent() } }
 
         // then
-        mockMvc.get("/api/v1/rooms") { with(loginAs(guest)) }
+        mockMvc.get("/v1/rooms") { with(loginAs(guest)) }
             .andExpect { jsonPath("$.length()") { value(0) } }
         myCalendar(guest).andExpect { jsonPath("$.length()") { value(0) } }
         myCalendar(owner).andExpect { jsonPath("$.length()") { value(0) } }
-        mockMvc.get("/api/v1/rooms/${room.id}") { with(loginAs(owner)) }
+        mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}") { with(loginAs(owner)) }
             .andExpect { status { isNotFound() } }
     }
 
     @Test
     fun `방을 삭제하면 공통 캘린더에 캘린더 삭제 신호를 보낸다`() {
         // when
-        mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(owner)) }
+        mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}") { with(loginAs(owner)) }
             .andExpect { status { isNoContent() } }
 
         // then
@@ -317,10 +319,10 @@ class RoomLeaveDeleteControllerTest(
         val newcomerGroup = persist(CalendarGroup.create(newcomer, "모임", null))
 
         // when
-        val result = mockMvc.post("/api/v1/invite-links/$token/accept") {
+        val result = mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(newcomer))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"groupId": ${newcomerGroup.id}}"""
+            content = """{"groupId": "${code(PublicIdKind.GROUP, newcomerGroup.id)}"}"""
         }
 
         // then
@@ -330,7 +332,7 @@ class RoomLeaveDeleteControllerTest(
     @Test
     fun `참여자가 방을 삭제하면 403 NOT_ROOM_OWNER`() {
         // when
-        val result = mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(guest)) }
+        val result = mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -343,7 +345,7 @@ class RoomLeaveDeleteControllerTest(
     fun `방 삭제는 캘린더와 확정 일정을 지우고 방과 채팅은 보존한다`() {
         val id = confirm(guest)
         guestShares()
-        val member = requireNotNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        val member = requireNotNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
         persist(RoomMessage.create(member, "남겨 둘 대화", "archive-test"))
         em.flush()
         roomService.delete(requireNotNull(owner.id), room.id)
@@ -374,11 +376,11 @@ class RoomLeaveDeleteControllerTest(
     fun `방장은 삭제 응답 유실 뒤 다시 삭제해도 성공하고 신호는 한 번이다`() {
         events.clear()
         repeat(2) {
-            mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(owner)) }
+            mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}") { with(loginAs(owner)) }
                 .andExpect { status { isNoContent() } }
         }
         assertEquals(1, events.stream(CalendarChangedEvent::class.java).count().toInt())
-        mockMvc.delete("/api/v1/rooms/${room.id}") { with(loginAs(guest)) }
+        mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}") { with(loginAs(guest)) }
             .andExpect { status { isNotFound() } }
     }
 

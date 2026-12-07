@@ -1,5 +1,7 @@
 package com.team4.live_calendar.global.websocket
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.security.UserWithdrawnEvent
 import org.slf4j.LoggerFactory
 import org.springframework.messaging.MessagingException
@@ -14,6 +16,7 @@ import org.springframework.transaction.event.TransactionalEventListener
 @Component
 class SyncSignalListener(
     private val messagingTemplate: SimpMessagingTemplate,
+    private val publicIds: PublicIds,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -22,7 +25,7 @@ class SyncSignalListener(
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun onCalendarChanged(event: CalendarChangedEvent) {
         try {
-            messagingTemplate.convertAndSend("$CALENDAR_TOPIC_PREFIX${event.calendarId}", event)
+            messagingTemplate.convertAndSend(CALENDAR_TOPIC_PREFIX + publicIds.encode(PublicIdKind.CALENDAR, event.calendarId), event)
         } catch (e: MessagingException) {
             // 신호를 못 보내도 저장은 끝났다. 받는 쪽은 다음 조회 때 최신을 본다
             log.warn("캘린더 신호 전송 실패: calendarId={}, type={}", event.calendarId, event.type, e)

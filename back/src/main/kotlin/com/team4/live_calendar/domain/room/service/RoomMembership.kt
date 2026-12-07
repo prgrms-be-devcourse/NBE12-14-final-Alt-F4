@@ -82,7 +82,7 @@ class RoomMembership(
     }
 
     // 확정 일정이 내 달력에 뜨도록 공통 캘린더를 내가 고른 그룹에 넣는다
-    // 표시용 관계라 방장도 VIEWER: EDITOR면 /api/v1/events로 조율 범위 검사를 건너뛰고,
+    // 표시용 관계라 방장도 VIEWER: EDITOR면 /v1/events로 조율 범위 검사를 건너뛰고,
     // SUBSCRIBER면 구독 취소 API로 이 관계만 지워진다. 방 권한은 RoomAccess가 따로 판단한다
     private fun showRoomCalendar(room: SchedulingRoom, user: User, group: CalendarGroup) {
         val calendar = room.requireCalendar()

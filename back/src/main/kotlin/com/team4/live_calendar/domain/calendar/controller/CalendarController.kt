@@ -7,6 +7,8 @@ import com.team4.live_calendar.domain.calendar.dto.CalendarResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarUpdateRequest
 import com.team4.live_calendar.domain.calendar.service.CalendarService
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -23,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController
 
 // 구독 해지(DELETE /{calendarId}/subscription)는 SubscribeController가 같은 기본 경로에서 맡는다
 @RestController
-@RequestMapping("/api/v1/calendars")
+@RequestMapping("/v1/calendars")
 class CalendarController(
     private val calendarService: CalendarService,
     private val idempotencyService: IdempotencyService,
@@ -44,14 +46,14 @@ class CalendarController(
     @GetMapping("/{id}")
     fun get(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR) id: Long,
     ): CalendarResponse = calendarService.get(userId, id)
 
     // 모든 칸 보내기 (timezone만 없으면 기존 값 유지)
     @PatchMapping("/{id}")
     fun update(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR) id: Long,
         @Valid @RequestBody request: CalendarUpdateRequest,
     ): CalendarResponse = calendarService.update(userId, id, request)
 
@@ -60,14 +62,14 @@ class CalendarController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR) id: Long,
     ) = calendarService.delete(userId, id)
 
     // 내 화면에서 이 캘린더를 둘 그룹 바꾸기
     @PatchMapping("/{id}/group")
     fun moveGroup(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR) id: Long,
         @Valid @RequestBody request: CalendarGroupMoveRequest,
     ): CalendarResponse = calendarService.moveGroup(userId, id, request)
 
@@ -76,7 +78,7 @@ class CalendarController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun changeDisplay(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR) id: Long,
         @Valid @RequestBody request: CalendarDisplayRequest,
     ) = calendarService.changeDisplay(userId, id, request)
 }

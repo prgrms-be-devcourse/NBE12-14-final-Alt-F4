@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.room.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
@@ -10,8 +11,15 @@ import com.team4.live_calendar.domain.room.repository.RoomMemberRepository
 import com.team4.live_calendar.domain.room.service.RoomInviteLinkService
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import org.hamcrest.Matchers.hasLength
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -26,12 +34,6 @@ import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -81,14 +83,14 @@ class RoomInviteLinkControllerTest(
     private fun acceptAsGuest(token: String) =
         roomInviteLinkService.accept(requireNotNull(guest.id), token, RoomJoinRequest(requireNotNull(guestGroup.id)))
 
-    private fun joinJson(group: CalendarGroup = guestGroup) = """{"groupId": ${group.id}}"""
+    private fun joinJson(group: CalendarGroup = guestGroup) = """{"groupId": "${code(PublicIdKind.GROUP, group.id)}"}"""
 
     // ===== 발급·폐기 =====
 
     @Test
     fun `방장이 링크를 발급하면 201과 43자 토큰을 받는다`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(owner)) }
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invite-links") { with(loginAs(owner)) }
 
         // then
         result.andExpect {
@@ -103,7 +105,7 @@ class RoomInviteLinkControllerTest(
         acceptAsGuest(issueLink())
 
         // when
-        val result = mockMvc.post("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(guest)) }
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invite-links") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -115,7 +117,7 @@ class RoomInviteLinkControllerTest(
     @Test
     fun `참여자가 아닌 회원이 링크를 발급하면 404 ROOM_NOT_FOUND`() {
         // when
-        val result = mockMvc.post("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(guest)) }
+        val result = mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invite-links") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -131,7 +133,7 @@ class RoomInviteLinkControllerTest(
         issueLink()
 
         // when
-        val result = mockMvc.get("/api/v1/invite-links/$oldToken") { with(loginAs(guest)) }
+        val result = mockMvc.get("/v1/invite-links/$oldToken") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -144,11 +146,11 @@ class RoomInviteLinkControllerTest(
     fun `폐기한 링크로는 참여할 수 없다`() {
         // given
         val token = issueLink()
-        mockMvc.delete("/api/v1/rooms/${room.id}/invite-links") { with(loginAs(owner)) }
+        mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/invite-links") { with(loginAs(owner)) }
             .andExpect { status { isNoContent() } }
 
         // when
-        val result = mockMvc.post("/api/v1/invite-links/$token/accept") {
+        val result = mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = joinJson()
@@ -166,7 +168,7 @@ class RoomInviteLinkControllerTest(
         val token = issueLink()
 
         // when
-        val result = mockMvc.get("/api/v1/invite-links/$token") { with(loginAs(guest)) }
+        val result = mockMvc.get("/v1/invite-links/$token") { with(loginAs(guest)) }
 
         // then
         result.andExpect {
@@ -175,7 +177,7 @@ class RoomInviteLinkControllerTest(
             jsonPath("$.ownerNickname") { value("방장") }
             jsonPath("$.alreadyMember") { value(false) }
         }
-        assertNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        assertNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
     }
 
     @Test
@@ -184,7 +186,7 @@ class RoomInviteLinkControllerTest(
         val token = issueLink()
 
         // when
-        val result = mockMvc.post("/api/v1/invite-links/$token/accept") {
+        val result = mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = joinJson()
@@ -193,9 +195,9 @@ class RoomInviteLinkControllerTest(
         // then
         result.andExpect {
             status { isOk() }
-            jsonPath("$.roomId") { value(room.id) }
+            jsonPath("$.roomId") { value(code(PublicIdKind.ROOM, room.id)) }
         }
-        assertNotNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        assertNotNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
         val subscribe = subscribeRepository.findByUserIdAndCalendarId(requireNotNull(guest.id), room.calendarId)
         assertEquals(CalendarRole.VIEWER, subscribe?.role)
         assertEquals(guestGroup.id, subscribe?.group?.id)
@@ -208,7 +210,7 @@ class RoomInviteLinkControllerTest(
         val ownersGroup = persist(CalendarGroup.create(owner, "남의 그룹", null))
 
         // when
-        val result = mockMvc.post("/api/v1/invite-links/$token/accept") {
+        val result = mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = joinJson(ownersGroup)
@@ -219,7 +221,7 @@ class RoomInviteLinkControllerTest(
             status { isNotFound() }
             jsonPath("$.code") { value("GROUP_NOT_FOUND") }
         }
-        assertNull(roomMemberRepository.findCurrentMember(requireNotNull(publicIds.room.decode(room.id)), requireNotNull(guest.id)))
+        assertNull(roomMemberRepository.findCurrentMember(room.id, requireNotNull(guest.id)))
     }
 
     @Test
@@ -229,7 +231,7 @@ class RoomInviteLinkControllerTest(
         acceptAsGuest(token)
 
         // when
-        mockMvc.post("/api/v1/invite-links/$token/accept") {
+        mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = joinJson()
@@ -248,12 +250,12 @@ class RoomInviteLinkControllerTest(
         val token = issueLink()
         em.createQuery("update SchedulingRoom r set r.deletedAt = :now where r.id = :id")
             .setParameter("now", Instant.now())
-            .setParameter("id", publicIds.room.decode(room.id))
+            .setParameter("id", room.id)
             .executeUpdate()
         em.clear()
 
         // when
-        val result = mockMvc.post("/api/v1/invite-links/$token/accept") {
+        val result = mockMvc.post("/v1/invite-links/$token/accept") {
             with(loginAs(guest))
             contentType = MediaType.APPLICATION_JSON
             content = joinJson()

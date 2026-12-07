@@ -20,7 +20,7 @@ import type {
 export const ROOM_UNAVAILABLE = "room-unavailable";
 export async function roomApi<T>(roomId: string, suffix = "", options?: Parameters<typeof api>[1]) {
   try {
-    return await api<T>(`/api/v1/rooms/${encodeURIComponent(roomId)}${suffix}`, options);
+    return await api<T>(`/v1/rooms/${encodeURIComponent(roomId)}${suffix}`, options);
   } catch (error) {
     if (hasCode(error, "ROOM_NOT_FOUND")) window.dispatchEvent(new CustomEvent(ROOM_UNAVAILABLE, { detail: roomId }));
     throw error;
@@ -29,7 +29,7 @@ export async function roomApi<T>(roomId: string, suffix = "", options?: Paramete
 
 // 내가 지금 참여 중인 방 (최근에 만든 방부터)
 export function fetchRooms() {
-  return api<RoomSummary[]>("/api/v1/rooms");
+  return api<RoomSummary[]>("/v1/rooms");
 }
 
 // 참여자만 볼 수 있다
@@ -40,14 +40,14 @@ export function fetchRoom(roomId: string) {
 // 만든 사람이 방장이 되고, 공통 캘린더가 함께 만들어진다
 // idempotencyKey: 응답이 유실돼 다시 보내도 방이 하나만 생기게 한다 (useIdempotencyKey)
 export function createRoom({ body, idempotencyKey }: { body: RoomCreateRequest; idempotencyKey: string }) {
-  return api<RoomDetail>("/api/v1/rooms", { method: "POST", body, headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
+  return api<RoomDetail>("/v1/rooms", { method: "POST", body, headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
 }
 
 // ===== 초대 =====
 
 // 태그로 회원 찾기 (없는 회원·못 읽는 태그는 404 USER_NOT_FOUND)
 export function findUserByTag(tag: string) {
-  return api<UserTag>(`/api/v1/users/tags/${encodeURIComponent(tag)}`);
+  return api<UserTag>(`/v1/users/tags/${encodeURIComponent(tag)}`);
 }
 
 // 방장만. 이미 참여 중이면 409 ALREADY_ROOM_MEMBER, 응답을 기다리는 초대가 있으면 409 DUPLICATE_INVITATION
@@ -57,12 +57,12 @@ export function inviteToRoom({ roomId, inviteeTag }: { roomId: string; inviteeTa
 
 // 내가 받은 응답 전 초대 (최신순). 이미 참여한 방·삭제된 방은 서버가 뺀다
 export function fetchInvitations() {
-  return api<RoomInvitation[]>("/api/v1/invitations");
+  return api<RoomInvitation[]>("/v1/invitations");
 }
 
 // groupId: 방 캘린더를 넣을 내 그룹
-export function acceptInvitation({ id, groupId }: { id: number; groupId: number }) {
-  return api<RoomJoinResponse>(`/api/v1/invitations/${id}/accept`, { method: "POST", body: { groupId } });
+export function acceptInvitation({ id, groupId }: { id: string; groupId: string }) {
+  return api<RoomJoinResponse>(`/v1/invitations/${id}/accept`, { method: "POST", body: { groupId } });
 }
 
 // 방장만. 발급(재발급)하면 그 방의 이전 링크는 모두 폐기된다
@@ -77,17 +77,17 @@ export function revokeInviteLink(roomId: string) {
 
 // 확인만 (참여하지 않는다). 틀린·폐기된 링크는 404 INVITE_LINK_NOT_FOUND
 export function fetchInvitePreview(token: string) {
-  return api<InvitePreview>(`/api/v1/invite-links/${encodeURIComponent(token)}`);
+  return api<InvitePreview>(`/v1/invite-links/${encodeURIComponent(token)}`);
 }
 
-export function acceptInviteLink({ token, groupId }: { token: string; groupId: number }) {
-  return api<RoomJoinResponse>(`/api/v1/invite-links/${encodeURIComponent(token)}/accept`, { method: "POST", body: { groupId } });
+export function acceptInviteLink({ token, groupId }: { token: string; groupId: string }) {
+  return api<RoomJoinResponse>(`/v1/invite-links/${encodeURIComponent(token)}/accept`, { method: "POST", body: { groupId } });
 }
 
 // ===== 공유 일정 =====
 
 // 내 일정 여러 개를 한 번에 공유 (최대 50개, 하나라도 공유할 수 없으면 아무것도 저장되지 않는다). 처음엔 모두 "시간만"
-export function shareEvents({ roomId, eventIds }: { roomId: string; eventIds: number[] }) {
+export function shareEvents({ roomId, eventIds }: { roomId: string; eventIds: string[] }) {
   return roomApi<MySharedEvent[]>(roomId, `/shared-events`, { method: "POST", body: { eventIds } });
 }
 
@@ -97,19 +97,19 @@ export function fetchSharedEvents({ roomId, from, to }: { roomId: string; from: 
 }
 
 // 내 공유만
-export function changeSharedEventDisplayMode({ roomId, id, displayMode }: { roomId: string; id: number; displayMode: SharedEventDisplayMode }) {
+export function changeSharedEventDisplayMode({ roomId, id, displayMode }: { roomId: string; id: string; displayMode: SharedEventDisplayMode }) {
   return roomApi<MySharedEvent>(roomId, `/shared-events/${id}`, { method: "PATCH", body: { displayMode } });
 }
 
 // 내 공유만 (남의 공유·이미 뺀 공유는 404 SHARED_EVENT_NOT_FOUND)
-export function unshareEvent({ roomId, id }: { roomId: string; id: number }) {
+export function unshareEvent({ roomId, id }: { roomId: string; id: string }) {
   return roomApi<void>(roomId, `/shared-events/${id}`, { method: "DELETE" });
 }
 
 export const MESSAGE_PAGE_SIZE = 50; // 서버가 한 번에 주는 채팅 개수
 
 // 최신순. before가 있으면 그 메시지보다 오래된 것만 (위로 스크롤해 더 불러오기)
-export function fetchMessages({ roomId, before }: { roomId: string; before?: number }) {
+export function fetchMessages({ roomId, before }: { roomId: string; before?: string }) {
   return roomApi<RoomMessage[]>(roomId, `/messages`, { query: { before } });
 }
 

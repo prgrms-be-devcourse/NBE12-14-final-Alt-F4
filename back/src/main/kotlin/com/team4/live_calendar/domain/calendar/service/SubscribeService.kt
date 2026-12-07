@@ -113,7 +113,10 @@ class SubscribeService(
         val groupName = request.groupName
         val calendarIds = request.calendarIds.distinct()
 
-        if (shareId <= 0 || calendarIds.any { it <= 0 }) {
+        if (shareId <= 0) {
+            throw BusinessException(ErrorCode.PUBLIC_SHARE_CALENDAR_NOT_FOUND)
+        }
+        if (calendarIds.any { it <= 0 }) {
             throw BusinessException(ErrorCode.INVALID_INPUT)
         }
 

@@ -76,7 +76,7 @@ export function CalendarScreen() {
     else navigate(action, date);
   });
 
-  function toggleCalendar(calendarId: number) {
+  function toggleCalendar(calendarId: string) {
     const calendar = calendars.find((item) => item.id === calendarId);
     if (calendar) changeDisplay.mutate({ id: calendarId, isVisible: !calendar.isVisible, color: calendar.myColor });
   }

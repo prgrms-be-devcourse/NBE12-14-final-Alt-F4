@@ -23,7 +23,7 @@ class AuthControllerSignupTest(
 ) {
 
     private fun signup(email: String, password: String = "password1!", nickname: String = "test") =
-        mockMvc.post("/api/v1/auth/signup") {
+        mockMvc.post("/v1/auth/signup") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"email":"$email","password":"$password","nickname":"$nickname"}"""
         }
@@ -154,7 +154,7 @@ class AuthControllerSignupTest(
     @Test
     fun `인증 없이 보호된 API를 호출하면 거부된다`() {
         // when
-        val result = mockMvc.post("/api/v1/anything")
+        val result = mockMvc.post("/v1/anything")
 
         // then
         result.andExpect { status { isUnauthorized() } }
@@ -163,7 +163,7 @@ class AuthControllerSignupTest(
     @Test
     fun `가입 경로는 POST만 열려 있고 GET은 거부된다`() {
         // when
-        val result = mockMvc.get("/api/v1/auth/signup")
+        val result = mockMvc.get("/v1/auth/signup")
 
         // then
         result.andExpect { status { isUnauthorized() } }

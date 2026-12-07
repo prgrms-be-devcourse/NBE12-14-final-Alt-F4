@@ -15,14 +15,8 @@ import com.team4.live_calendar.domain.user.repository.UserRepository
 import com.team4.live_calendar.global.exception.BusinessException
 import com.team4.live_calendar.global.exception.ErrorCode
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
-import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.jdbc.core.JdbcTemplate
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
@@ -34,6 +28,13 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.JdbcTemplate
 
 // 같은 순간에 겹친 요청이 정확히 처리되는지 본다 (방 삭제와 수락, 동시 초대, 같은 키·같은 메시지 id의 동시 요청)
 // 테스트 트랜잭션 없이 실제로 커밋한다. 두 요청을 같은 순간에 출발시키고, 타이밍에 따라 겹치므로 여러 판 반복한다
@@ -72,7 +73,7 @@ class RoomConcurrencyTest(
         pool.awaitTermination(10, TimeUnit.SECONDS)
         rooms.forEach { room ->
             runCatching {
-                val roomPk = requireNotNull(publicIds.room.decode(room.id))
+                val roomPk = room.id
                 val members = "select id from room_members where room_id = ?"
                 jdbcTemplate.update("delete from room_messages where member_id in ($members)", roomPk)
                 jdbcTemplate.update("delete from room_shared_events where member_id in ($members)", roomPk)
@@ -115,7 +116,7 @@ class RoomConcurrencyTest(
             ),
         ).also { rooms += it }
 
-    private fun roomPk(room: RoomDetailResponse): Long = requireNotNull(publicIds.room.decode(room.id))
+    private fun roomPk(room: RoomDetailResponse): Long = room.id
 
     private fun count(sql: String, vararg args: Any?): Int = requireNotNull(jdbcTemplate.queryForObject(sql, Int::class.java, *args))
 
@@ -165,8 +166,7 @@ class RoomConcurrencyTest(
             val invitee = newUser()
             val group = groupOf(invitee)
             val room = newRoom(owner)
-            val tag = publicIds.user.encode(requireNotNull(invitee.id))
-            val invitation = roomInvitationService.invite(requireNotNull(owner.id), room.id, RoomInvitationCreateRequest(tag))
+            val invitation = roomInvitationService.invite(requireNotNull(owner.id), room.id, RoomInvitationCreateRequest(requireNotNull(invitee.id)))
 
             // when
             val results = runTogether(
@@ -188,7 +188,7 @@ class RoomConcurrencyTest(
             val owner = newUser()
             val invitee = newUser()
             val room = newRoom(owner)
-            val request = RoomInvitationCreateRequest(publicIds.user.encode(requireNotNull(invitee.id)))
+            val request = RoomInvitationCreateRequest(requireNotNull(invitee.id))
 
             // when
             val results = runTogether(

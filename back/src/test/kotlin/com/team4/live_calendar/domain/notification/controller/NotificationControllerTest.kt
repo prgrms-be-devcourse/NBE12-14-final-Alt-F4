@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.notification.controller
 
+import com.team4.live_calendar.global.publicid.PublicIdKind
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.Calendar
 import com.team4.live_calendar.domain.notification.entity.EventHistory
 import com.team4.live_calendar.domain.notification.entity.EventHistoryActionType
@@ -51,33 +53,33 @@ class NotificationControllerTest(
             Notification.create(user, calendar, NotificationType.EVENT_DELETED, mapOf("eventId" to 321L), history)
         )
 
-        mockMvc.get("/api/v1/notifications?page=0&size=10") {
+        mockMvc.get("/v1/notifications?page=0&size=10") {
             with(loginAs(user))
         }.andExpect {
             status { isOk() }
             jsonPath("$.content.length()") { value(1) }
-            jsonPath("$.content[0].id") { value(notification.id) }
+            jsonPath("$.content[0].id") { value(code(PublicIdKind.NOTIFICATION, notification.id)) }
             jsonPath("$.content[0].type") { value("EVENT_DELETED") }
             jsonPath("$.content[0].calendarName") { value("알림 캘린더") }
-            jsonPath("$.content[0].eventId") { value(321) }
+            jsonPath("$.content[0].eventId") { value(code(PublicIdKind.EVENT, 321)) }
             jsonPath("$.content[0].eventTitle") { value("삭제된 일정") }
-            jsonPath("$.content[0].params.eventId") { value(321) }
+            jsonPath("$.content[0].params.eventId") { value(code(PublicIdKind.EVENT, 321)) }
             jsonPath("$.content[0].isRead") { value(false) }
             jsonPath("$.content[0].createdAt") { exists() }
             jsonPath("$.totalElements") { value(1) }
         }
 
-        mockMvc.get("/api/v1/notifications/unread-count") {
+        mockMvc.get("/v1/notifications/unread-count") {
             with(loginAs(user))
         }.andExpect {
             status { isOk() }
             jsonPath("$.count") { value(1) }
         }
 
-        mockMvc.patch("/api/v1/notifications/${notification.id}") {
+        mockMvc.patch("/v1/notifications/${code(PublicIdKind.NOTIFICATION, notification.id)}") {
             with(loginAs(user))
         }.andExpect { status { isNoContent() } }
-        mockMvc.patch("/api/v1/notifications/${notification.id}") {
+        mockMvc.patch("/v1/notifications/${code(PublicIdKind.NOTIFICATION, notification.id)}") {
             with(loginAs(user))
         }.andExpect { status { isNoContent() } }
 
@@ -92,22 +94,22 @@ class NotificationControllerTest(
         val ownNotification = persistNotification(user, calendar, 401L)
         val otherNotification = persistNotification(other, calendar, 402L)
 
-        mockMvc.get("/api/v1/notifications") {
+        mockMvc.get("/v1/notifications") {
             with(loginAs(user))
         }.andExpect {
             status { isOk() }
             jsonPath("$.totalElements") { value(1) }
-            jsonPath("$.content[0].eventId") { value(401) }
+            jsonPath("$.content[0].eventId") { value(code(PublicIdKind.EVENT, 401)) }
         }
 
-        mockMvc.patch("/api/v1/notifications/${otherNotification.id}") {
+        mockMvc.patch("/v1/notifications/${code(PublicIdKind.NOTIFICATION, otherNotification.id)}") {
             with(loginAs(user))
         }.andExpect {
             status { isNotFound() }
             jsonPath("$.code") { value("NOTIFICATION_NOT_FOUND") }
         }
 
-        mockMvc.patch("/api/v1/notifications") {
+        mockMvc.patch("/v1/notifications") {
             with(loginAs(user))
         }.andExpect { status { isNoContent() } }
 
@@ -145,7 +147,7 @@ class NotificationControllerTest(
 
         listOf("nope", "createdAt,sideways").forEach { sort ->
             // when & then
-            mockMvc.get("/api/v1/notifications") {
+            mockMvc.get("/v1/notifications") {
                 with(loginAs(user))
                 param("sort", sort)
             }.andExpect {

@@ -3,11 +3,13 @@ package com.team4.live_calendar.domain.calendar.dto
 import com.team4.live_calendar.domain.calendar.entity.CalendarMemberInvitation
 import com.team4.live_calendar.domain.calendar.entity.CalendarMemberInvitationStatus
 import com.team4.live_calendar.domain.calendar.entity.CalendarRole
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import java.time.Instant
 
 data class CalendarMemberInvitationResponse(
-    val id: Long,
-    val calendarId: Long,
+    @PublicId(PublicIdKind.CALENDAR_INVITATION) val id: Long,
+    @PublicId(PublicIdKind.CALENDAR) val calendarId: Long,
     val calendarName: String,
     val inviterNickname: String,
     val role: CalendarRole,

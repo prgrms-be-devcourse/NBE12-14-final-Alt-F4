@@ -6,6 +6,8 @@ import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkCreateReque
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkPreviewResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarInviteLinkResponse
 import com.team4.live_calendar.domain.calendar.service.CalendarInviteLinkService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -19,7 +21,7 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
-@RequestMapping("/api/v1")
+@RequestMapping("/v1")
 class CalendarInviteLinkController(
     private val calendarInviteLinkService: CalendarInviteLinkService,
 ) {
@@ -28,7 +30,7 @@ class CalendarInviteLinkController(
     @ResponseStatus(HttpStatus.CREATED)
     fun issue(
         @CurrentUserId userId: Long,
-        @PathVariable calendarId: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR) calendarId: Long,
         @Valid @RequestBody request: CalendarInviteLinkCreateRequest,
     ): CalendarInviteLinkResponse = calendarInviteLinkService.issue(userId, calendarId, request)
 
@@ -36,7 +38,7 @@ class CalendarInviteLinkController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun revoke(
         @CurrentUserId userId: Long,
-        @PathVariable calendarId: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR) calendarId: Long,
     ) = calendarInviteLinkService.revoke(userId, calendarId)
 
     @GetMapping("/calendar-invite-links/{token}")

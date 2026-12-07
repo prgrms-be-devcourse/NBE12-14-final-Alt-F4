@@ -15,8 +15,8 @@ import { GroupHeader, hoverRevealClass } from "./GroupHeader";
 
 type Props = {
   top?: ReactNode; // 맨 위 칸 (캘린더 화면이 만들기 메뉴·미니 달력을 넣는다)
-  hiddenCalendarIds: ReadonlySet<number>;
-  onToggleCalendar: (calendarId: number) => void;
+  hiddenCalendarIds: ReadonlySet<string>;
+  onToggleCalendar: (calendarId: string) => void;
   className?: string;
 };
 
@@ -33,7 +33,7 @@ export function CalendarSidebar({ top, hiddenCalendarIds, onToggleCalendar, clas
   // 조율방 캘린더 표시: 방 목록이 오기 전에 그리면 역할 글자가 방 아이콘으로 바뀌며 깜빡이므로 둘 다 온 뒤에 그린다
   const rooms = useRoomIdByCalendarId();
   // 캘린더 만들기 창: null이면 닫힘, groupId가 null이면 첫 그룹
-  const [createTarget, setCreateTarget] = useState<{ groupId: number | null } | null>(null);
+  const [createTarget, setCreateTarget] = useState<{ groupId: string | null } | null>(null);
 
   return (
     // relative: 안쪽의 숨긴 체크박스(sr-only = absolute)가 이 스크롤 상자 밖 기준으로 놓여 화면 전체를 길게 만들지 않게

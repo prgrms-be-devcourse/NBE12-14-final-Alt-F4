@@ -11,8 +11,14 @@ import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomMessageService
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.publicid.code
 import jakarta.persistence.EntityManager
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+import kotlin.test.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -27,10 +33,6 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import java.util.UUID
-import kotlin.test.assertEquals
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -78,22 +80,22 @@ class RoomMessageControllerTest(
 
     // 응답의 id는 방 코드라서 디코딩해서 엔티티를 찾는다
     private fun roomEntity(): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(room.id)))
+        em.find(SchedulingRoom::class.java, room.id)
 
     private fun loginAs(user: User) =
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
     private fun send(by: User, text: String, clientMessageId: String = UUID.randomUUID().toString()) =
-        mockMvc.post("/api/v1/rooms/${room.id}/messages") {
+        mockMvc.post("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
             content = """{"content": "$text", "clientMessageId": "$clientMessageId"}"""
         }
 
     private fun messages(user: User, before: Long? = null) =
-        mockMvc.get("/api/v1/rooms/${room.id}/messages") {
+        mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/messages") {
             with(loginAs(user))
-            before?.let { param("before", it.toString()) }
+            before?.let { param("before", code(PublicIdKind.ROOM_MESSAGE, it)) }
         }
 
     private fun saveMessage(by: User, content: String): Long =
@@ -109,7 +111,7 @@ class RoomMessageControllerTest(
             status { isCreated() }
             jsonPath("$.content") { value("안녕하세요") }
             jsonPath("$.nickname") { value("손님") }
-            jsonPath("$.senderTag") { value(publicIds.user.encode(requireNotNull(guest.id))) }
+            jsonPath("$.senderTag") { value(publicIds.encode(PublicIdKind.USER, requireNotNull(guest.id))) }
         }
     }
 
@@ -122,7 +124,7 @@ class RoomMessageControllerTest(
         val signals = events.stream(RoomSignal::class.java).toList()
         assertEquals(1, signals.size)
         assertEquals(RoomSignalType.CHAT_MESSAGE, signals[0].type)
-        assertEquals(room.id, signals[0].roomId)
+        assertEquals(code(PublicIdKind.ROOM, room.id), signals[0].roomId)
         assertEquals(id, signals[0].message?.id)
     }
 
@@ -176,7 +178,7 @@ class RoomMessageControllerTest(
         latest.andExpect {
             jsonPath("$.length()") { value(3) }
             jsonPath("$[0].content") { value("셋째") }
-            jsonPath("$[2].id") { value(first) }
+            jsonPath("$[2].id") { value(code(PublicIdKind.ROOM_MESSAGE, first)) }
         }
         older.andExpect {
             jsonPath("$.length()") { value(2) }

@@ -98,7 +98,7 @@ function AcceptInvitationDialog({ invitation, onClose, onResponded }: DialogProp
     ensureGroup.reset();
     respond.reset();
     if (nameError) return;
-    let groupId: number;
+    let groupId: string;
     try {
       groupId = await ensureGroup.ensure(choice, setGroupChoice);
     } catch {

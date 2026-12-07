@@ -17,7 +17,7 @@ import { ColorPicker } from "./ColorPicker";
 
 type Props = {
   groups: CalendarGroup[];
-  initialGroupId: number | null; // 그룹 머리글의 +로 열면 그 그룹, 아니면 null(첫 그룹)
+  initialGroupId: string | null; // 그룹 머리글의 +로 열면 그 그룹, 아니면 null(첫 그룹)
   onClose: () => void;
 };
 
@@ -51,7 +51,7 @@ export function CreateCalendarDialog({ groups, initialGroupId, onClose }: Props)
       color,
       timezone,
       ...(description && { description }),
-      ...(groupId && { groupId: Number(groupId) }),
+      ...(groupId && { groupId: String(groupId) }),
     };
     mutation.mutate(
       { ...request, idempotencyKey: idempotency.take(request) },

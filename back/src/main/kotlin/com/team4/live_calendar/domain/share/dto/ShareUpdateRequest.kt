@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.share.dto
 
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 
@@ -10,6 +12,6 @@ data class ShareUpdateRequest(
     val content: String? = null,
     val isPublic: Boolean,
     @field:Size(min = 1)
-    val calendarIds: List<Long>? = null,
+    @PublicId(PublicIdKind.CALENDAR) val calendarIds: List<Long>? = null,
     val tags: List<String>? = null,
 )

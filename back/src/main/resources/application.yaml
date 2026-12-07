@@ -51,7 +51,20 @@ app:
   sqids:
     # Crockford Base32 32종류 글자(0-9, I·L·O·U를 뺀 A-Z)를 한 번씩 섞은 값. 기본값은 두지 않는다 (jwt.secret과 같은 방식)
     # 운영 값은 한 번 정하면 바꾸지 않는다. 바꾸면 공유된 방 주소와 회원 태그가 전부 깨진다
-    room-alphabet: ${ROOM_ID_ALPHABET}
-    user-alphabet: ${USER_ID_ALPHABET}
-    share-alphabet: ${SHARE_ID_ALPHABET}
+    # 종류(PublicIdKind)마다 하나씩, 서로 다른 값이어야 한다. 하나라도 빠지면 앱이 뜨지 않는다
+    alphabets:
+      room: ${ROOM_ID_ALPHABET}
+      user: ${USER_ID_ALPHABET}
+      share: ${SHARE_ID_ALPHABET}
+      calendar: ${CALENDAR_ID_ALPHABET}
+      event: ${EVENT_ID_ALPHABET}
+      group: ${GROUP_ID_ALPHABET}
+      category: ${CATEGORY_ID_ALPHABET}
+      calendar-invitation: ${CALENDAR_INVITATION_ID_ALPHABET}
+      room-invitation: ${ROOM_INVITATION_ID_ALPHABET}
+      notification: ${NOTIFICATION_ID_ALPHABET}
+      shared-event: ${SHARED_EVENT_ID_ALPHABET}
+      subscription: ${SUBSCRIPTION_ID_ALPHABET}
+      room-message: ${ROOM_MESSAGE_ID_ALPHABET}
+      explore-category: ${EXPLORE_CATEGORY_ID_ALPHABET}
     min-length: 6

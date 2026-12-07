@@ -6,19 +6,23 @@ import com.team4.live_calendar.domain.calendar.entity.CalendarRole
 import com.team4.live_calendar.domain.calendar.entity.Subscribe
 import com.team4.live_calendar.domain.event.dto.EventCreateRequest
 import com.team4.live_calendar.domain.event.service.EventService
-import com.team4.live_calendar.domain.room.dto.RoomEventRequest
-import com.team4.live_calendar.domain.room.dto.RoomEventUpdateRequest
-import com.team4.live_calendar.domain.room.service.RoomEventService
 import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
 import com.team4.live_calendar.domain.room.dto.RoomDetailResponse
+import com.team4.live_calendar.domain.room.dto.RoomEventRequest
+import com.team4.live_calendar.domain.room.dto.RoomEventUpdateRequest
 import com.team4.live_calendar.domain.room.dto.SharedEventCreateRequest
 import com.team4.live_calendar.domain.room.entity.SchedulingRoom
+import com.team4.live_calendar.domain.room.service.RoomEventService
 import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.room.service.RoomSharedEventService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -29,9 +33,6 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -85,16 +86,16 @@ class RoomFreeTimeControllerTest(
         )
 
     // 응답의 id는 방 코드라서 디코딩해서 엔티티를 찾는다
-    private fun roomEntity(code: String): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(code)))
+    private fun roomEntity(roomId: Long): SchedulingRoom =
+        em.find(SchedulingRoom::class.java, roomId)
 
     private fun loginAs(user: User) =
         authentication(UsernamePasswordAuthenticationToken(user.id.toString(), null, emptyList()))
 
     // 손님이 일정을 만들어 방에 공유한다
-    private fun share(request: EventCreateRequest, roomCode: String = room.id) {
+    private fun share(request: EventCreateRequest, roomId: Long = room.id) {
         val eventId = eventService.create(requireNotNull(guest.id), request).id
-        roomSharedEventService.share(requireNotNull(guest.id), roomCode, SharedEventCreateRequest(listOf(eventId)))
+        roomSharedEventService.share(requireNotNull(guest.id), roomId, SharedEventCreateRequest(listOf(eventId)))
     }
 
     private fun timed(start: String, end: String) = EventCreateRequest(
@@ -110,10 +111,10 @@ class RoomFreeTimeControllerTest(
     // 기본은 조율 기간(11/24~25 서울)을 덮는 조회 구간
     private fun freeTimes(
         user: User,
-        roomCode: String = room.id,
+        roomId: Long = room.id,
         from: String = "2026-11-23T15:00:00Z",
         to: String = "2026-11-25T15:00:00Z",
-    ) = mockMvc.get("/api/v1/rooms/$roomCode/free-times") {
+    ) = mockMvc.get("/v1/rooms/{roomId}/free-times", publicIds.encode(PublicIdKind.ROOM, roomId)) {
         with(loginAs(user))
         param("from", from)
         param("to", to)
@@ -143,7 +144,7 @@ class RoomFreeTimeControllerTest(
         // when: 서울 11/24 0시 ~ 12/1 0시 (한 주)
         val result = freeTimes(
             owner,
-            roomCode = openRoom.id,
+            roomId = openRoom.id,
             from = "2026-11-23T15:00:00Z",
             to = "2026-11-30T15:00:00Z",
         )
@@ -177,11 +178,11 @@ class RoomFreeTimeControllerTest(
     }
 
     private fun confirm(
-        roomCode: String = room.id,
+        roomId: Long = room.id,
         start: String = "2026-11-24T10:00:00+09:00",
         end: String = "2026-11-24T11:00:00+09:00",
     ) = roomEventService.confirm(
-        requireNotNull(owner.id), roomCode,
+        requireNotNull(owner.id), roomId,
         RoomEventRequest("모임", OffsetDateTime.parse(start), OffsetDateTime.parse(end)),
     )
 
@@ -271,7 +272,7 @@ class RoomFreeTimeControllerTest(
     @Test
     fun `다른 방의 확정 일정은 그 방에 공유해야 빈 시간에서 제외한다`() {
         val other = createRoom("다른 모임", "2026-11-24", "2026-11-25", "09:00", "18:00")
-        val event = confirm(roomCode = other.id)
+        val event = confirm(roomId = other.id)
 
         freeTimes(owner).andExpect {
             status { isOk() }
@@ -322,10 +323,10 @@ class RoomFreeTimeControllerTest(
         // given: 11/24 하루, 매일 22:00~02:00 방에 11/25 종일 일정 공유
         val nightRoom = createRoom("밤 모임", "2026-11-24", "2026-11-24", "22:00", "02:00")
         roomMembership.join(roomEntity(nightRoom.id), guest, guestGroup)
-        share(allDay("2026-11-25"), roomCode = nightRoom.id)
+        share(allDay("2026-11-25"), roomId = nightRoom.id)
 
         // when
-        val result = freeTimes(owner, roomCode = nightRoom.id)
+        val result = freeTimes(owner, roomId = nightRoom.id)
 
         // then: 범위 11/24 22:00~11/25 02:00 중 서울 11/25 0시 전까지만 빈다
         // (종일 일정을 서울 하루로 바꾸지 않으면 11/25 09:00부터 막혀서 범위 전체가 비어 버린다)

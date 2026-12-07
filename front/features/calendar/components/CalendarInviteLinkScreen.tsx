@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
 import { nextQuery, useSessionStatus } from "@/features/auth/hooks";
@@ -19,8 +19,7 @@ import { GroupPicker, groupNameError, resolveGroupChoice, useEnsureGroup, type G
 const calendarInviteLinkPreviewKey = (token: string) => ["calendar-invite-link", "preview", token] as const;
 const invalidLinkMessage = "유효하지 않거나 만료된 초대 링크예요.";
 
-export function CalendarInviteLinkScreen() {
-  const { token } = useParams<{ token: string }>();
+export function CalendarInviteLinkScreen({ token }: { token: string }) {
   const status = useSessionStatus();
 
   if (status === "anonymous") {
@@ -108,7 +107,7 @@ function CalendarInviteLinkAcceptForm({ token }: { token: string }) {
   const [groupChoice, setGroupChoice] = useState<GroupChoice | null>(null);
   const [localError, setLocalError] = useState<string | undefined>();
   const accept = useMutation({
-    mutationFn: (groupId: number) => acceptCalendarInviteLink(token, groupId),
+    mutationFn: (groupId: string) => acceptCalendarInviteLink(token, groupId),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: calendarQueryKeys.groups }),
@@ -147,7 +146,7 @@ function CalendarInviteLinkAcceptForm({ token }: { token: string }) {
     ensureGroup.reset();
     if (nameError) return;
 
-    let groupId: number;
+    let groupId: string;
     try {
       groupId = await ensureGroup.ensure(choice, setGroupChoice);
     } catch {

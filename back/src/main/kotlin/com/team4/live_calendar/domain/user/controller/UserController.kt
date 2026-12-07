@@ -6,6 +6,8 @@ import com.team4.live_calendar.domain.user.dto.UserUpdateRequest
 import com.team4.live_calendar.domain.user.dto.UserWithdrawRequest
 import com.team4.live_calendar.domain.user.service.UserService
 import com.team4.live_calendar.domain.user.service.UserWithdrawalService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import com.team4.live_calendar.global.security.RefreshTokenCookieFactory
 import jakarta.validation.Valid
@@ -20,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
-@RequestMapping("/api/v1/users")
+@RequestMapping("/v1/users")
 class UserController(
     private val userService: UserService,
     private val userWithdrawalService: UserWithdrawalService,
@@ -51,6 +53,6 @@ class UserController(
 
     // 조율방 회원 지정 초대에서 대상을 찾을 때 쓴다. 로그인한 회원만 (SecurityConfig 기본 규칙)
     @GetMapping("/tags/{tag}")
-    fun findByTag(@PathVariable tag: String): UserTagResponse = userService.findByTag(tag)
+    fun findByTag(@PathVariable @PublicId(PublicIdKind.USER) tag: Long): UserTagResponse = userService.findByTag(tag)
 
 }

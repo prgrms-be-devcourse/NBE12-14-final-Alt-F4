@@ -6,9 +6,13 @@ import com.team4.live_calendar.domain.room.dto.RoomDetailResponse
 import com.team4.live_calendar.domain.room.dto.RoomInvitationCreateRequest
 import com.team4.live_calendar.domain.room.dto.RoomJoinRequest
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import com.team4.live_calendar.global.websocket.DisplayChangedEvent
 import jakarta.persistence.EntityManager
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.test.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -16,9 +20,6 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.event.ApplicationEvents
 import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import kotlin.test.assertEquals
 
 // 방 만들기·초대 수락·링크 참여로 공통 캘린더가 내 사이드바에 생기면, 내 다른 탭·기기에도 표시 신호를 보낸다
 @SpringBootTest
@@ -89,7 +90,7 @@ class RoomJoinDisplaySignalTest(
         val invitationId = roomInvitationService.invite(
             requireNotNull(owner.id),
             room.id,
-            RoomInvitationCreateRequest(publicIds.user.encode(requireNotNull(guest.id))),
+            RoomInvitationCreateRequest(requireNotNull(guest.id)),
         ).id
         events.clear()
 

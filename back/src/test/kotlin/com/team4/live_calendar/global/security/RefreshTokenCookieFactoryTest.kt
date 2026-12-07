@@ -22,7 +22,7 @@ class RefreshTokenCookieFactoryTest {
         val cookie = factory.create("raw-token").toString()
 
         // then
-        listOf("HttpOnly", "Secure", "SameSite=Lax", "Path=/api/v1/auth", "Max-Age=1209600").forEach {
+        listOf("HttpOnly", "Secure", "SameSite=Lax", "Path=/v1/auth", "Max-Age=1209600").forEach {
             assertTrue(cookie.contains(it), "쿠키에 $it 이(가) 없다: $cookie")
         }
     }

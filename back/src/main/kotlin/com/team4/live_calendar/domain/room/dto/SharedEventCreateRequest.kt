@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.room.dto
 
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.Size
 
@@ -7,5 +9,5 @@ import jakarta.validation.constraints.Size
 class SharedEventCreateRequest(
     @field:NotEmpty
     @field:Size(max = 50)
-    val eventIds: List<Long>,
+    @PublicId(PublicIdKind.EVENT) val eventIds: List<Long>,
 )

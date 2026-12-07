@@ -19,8 +19,14 @@ import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.room.service.RoomSharedEventService
 import com.team4.live_calendar.domain.user.entity.User
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
+import com.team4.live_calendar.global.publicid.code
 import jakarta.persistence.EntityManager
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import kotlin.test.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -28,10 +34,6 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.event.ApplicationEvents
 import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
-import kotlin.test.assertEquals
 
 // 방을 바꾸는 동작마다 방 신호를 하나씩 발행하는지 본다 (실제 전송은 RoomSyncStompTest)
 @SpringBootTest
@@ -83,10 +85,10 @@ class RoomSignalPublishTest(
     private fun <T : Any> persist(entity: T): T = entity.also { em.persist(it) }
 
     private fun roomEntity(): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(room.id)))
+        em.find(SchedulingRoom::class.java, room.id)
 
     private fun signals(): List<RoomSignalType> =
-        events.stream(RoomSignal::class.java).filter { it.roomId == room.id }.map { it.type }.toList()
+        events.stream(RoomSignal::class.java).filter { it.roomId == code(PublicIdKind.ROOM, room.id) }.map { it.type }.toList()
 
     private fun guestEventId(): Long =
         eventService.create(

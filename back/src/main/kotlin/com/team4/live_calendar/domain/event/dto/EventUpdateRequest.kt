@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.event.dto
 
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Size
@@ -20,7 +22,7 @@ import java.time.OffsetDateTime
 //   rrule의 COUNT는 새 일정의 횟수다. 원래 rrule을 그대로 보내면 고른 회차부터 다시 그만큼 반복해 전체 횟수가 늘어난다
 //   (서버는 남은 횟수를 계산하지 않는다. 프론트는 COUNT 반복이면 종료를 다시 고르게 한다)
 class EventUpdateRequest(
-    val categoryId: Long?,
+    @PublicId(PublicIdKind.CATEGORY) val categoryId: Long?,
 
     @field:NotBlank
     @field:Size(max = 200)

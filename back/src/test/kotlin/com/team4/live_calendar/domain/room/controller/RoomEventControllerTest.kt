@@ -1,5 +1,6 @@
 package com.team4.live_calendar.domain.room.controller
 
+import com.team4.live_calendar.global.publicid.code
 import com.team4.live_calendar.domain.calendar.entity.CalendarGroup
 import com.team4.live_calendar.domain.event.dto.EventResponse
 import com.team4.live_calendar.domain.room.dto.RoomCreateRequest
@@ -11,8 +12,13 @@ import com.team4.live_calendar.domain.room.service.RoomMembership
 import com.team4.live_calendar.domain.room.service.RoomService
 import com.team4.live_calendar.domain.user.entity.User
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.publicid.PublicIds
 import jakarta.persistence.EntityManager
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.util.UUID
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -27,10 +33,6 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
-import java.util.UUID
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -85,7 +87,7 @@ class RoomEventControllerTest(
 
     // 응답의 id는 방 코드라서 디코딩해서 엔티티를 찾는다
     private fun roomEntity(room: RoomDetailResponse): SchedulingRoom =
-        em.find(SchedulingRoom::class.java, requireNotNull(publicIds.room.decode(room.id)))
+        em.find(SchedulingRoom::class.java, room.id)
 
     private fun join(room: RoomDetailResponse, user: User) {
         roomMembership.join(roomEntity(room), user, persist(CalendarGroup.create(user, "모임", null)))
@@ -105,8 +107,8 @@ class RoomEventControllerTest(
             RoomEventRequest("저녁 약속", OffsetDateTime.parse(start), OffsetDateTime.parse(end)),
         )
 
-    private fun postEvent(roomCode: String, by: User, body: String) =
-        mockMvc.post("/api/v1/rooms/$roomCode/events") {
+    private fun postEvent(roomId: Long, by: User, body: String) =
+        mockMvc.post("/v1/rooms/{roomId}/events", publicIds.encode(PublicIdKind.ROOM, roomId)) {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
@@ -114,7 +116,7 @@ class RoomEventControllerTest(
         }
 
     private fun patchEvent(eventId: Long, by: User, body: String) =
-        mockMvc.patch("/api/v1/rooms/${room.id}/events/$eventId") {
+        mockMvc.patch("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, eventId)}") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(by))
             contentType = MediaType.APPLICATION_JSON
@@ -123,13 +125,13 @@ class RoomEventControllerTest(
 
     // 방 확정 일정 조회. 기본은 조율 기간(11/24~28 서울)을 덮는 구간
     private fun roomEvents(user: User, from: String = "2026-11-23T15:00:00Z", to: String = "2026-11-28T15:00:00Z") =
-        mockMvc.get("/api/v1/rooms/${room.id}/events") {
+        mockMvc.get("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events") {
             with(loginAs(user))
             param("from", from)
             param("to", to)
         }
 
-    private fun myCalendar(user: User) = mockMvc.get("/api/v1/events") {
+    private fun myCalendar(user: User) = mockMvc.get("/v1/events") {
         with(loginAs(user))
         param("from", "2026-11-24T00:00:00Z")
         param("to", "2026-11-29T00:00:00Z")
@@ -145,7 +147,7 @@ class RoomEventControllerTest(
         // then
         result.andExpect {
             status { isCreated() }
-            jsonPath("$.calendarId") { value(room.calendarId) }
+            jsonPath("$.calendarId") { value(code(PublicIdKind.CALENDAR, room.calendarId)) }
             jsonPath("$.timezone") { value("Asia/Seoul") }
             jsonPath("$.startAt") { value("2026-11-25T05:00:00Z") }
         }
@@ -216,13 +218,13 @@ class RoomEventControllerTest(
 
     @Test
     fun `공통 캘린더에 일반 일정 API로 일정을 만들면 403 FORBIDDEN`() {
-        // when: 조율 범위 밖 시간을 /api/v1/events로 우회해서 넣으려는 경우
-        val result = mockMvc.post("/api/v1/events") {
+        // when: 조율 범위 밖 시간을 /v1/events로 우회해서 넣으려는 경우
+        val result = mockMvc.post("/v1/events") {
             header(IdempotencyService.HEADER, UUID.randomUUID().toString())
             with(loginAs(owner))
             contentType = MediaType.APPLICATION_JSON
             content = """
-                {"calendarId": ${room.calendarId}, "title": "우회", "timezone": "Asia/Seoul",
+                {"calendarId": "${code(PublicIdKind.CALENDAR, room.calendarId)}", "title": "우회", "timezone": "Asia/Seoul",
                  "startAt": "2026-12-25T20:00:00+09:00", "endAt": "2026-12-25T21:00:00+09:00"}
             """
         }
@@ -379,7 +381,7 @@ class RoomEventControllerTest(
         val event = confirm()
 
         // when
-        mockMvc.delete("/api/v1/rooms/${room.id}/events/${event.id}") { with(loginAs(guest)); header(IdempotencyService.HEADER, UUID.randomUUID().toString()) }
+        mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, event.id)}") { with(loginAs(guest)); header(IdempotencyService.HEADER, UUID.randomUUID().toString()) }
             .andExpect { status { isNoContent() } }
 
         // then
@@ -414,7 +416,7 @@ class RoomEventControllerTest(
         val stranger = persist(User.signUp("stranger@mail.com", "{bcrypt}hash", "모르는회원"))
 
         // when
-        val result = mockMvc.delete("/api/v1/rooms/${room.id}/events/${event.id}") { with(loginAs(stranger)); header(IdempotencyService.HEADER, UUID.randomUUID().toString()) }
+        val result = mockMvc.delete("/v1/rooms/${code(PublicIdKind.ROOM, room.id)}/events/${code(PublicIdKind.EVENT, event.id)}") { with(loginAs(stranger)); header(IdempotencyService.HEADER, UUID.randomUUID().toString()) }
 
         // then
         result.andExpect {

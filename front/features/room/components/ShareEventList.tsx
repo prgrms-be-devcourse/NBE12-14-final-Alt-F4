@@ -6,9 +6,9 @@ import { colorOf } from "@/features/calendar/color";
 import type { CalendarGroup } from "@/features/calendar/types";
 
 export type ShareListRow = {
-  id: number;
-  calendarId: number | null;
-  categoryId: number | null;
+  id: string;
+  calendarId: string | null;
+  categoryId: string | null;
   title: string;
   period: string;
   badge?: string;
@@ -16,9 +16,9 @@ export type ShareListRow = {
 };
 
 type Selection = {
-  selected: ReadonlySet<number>;
+  selected: ReadonlySet<string>;
   busy: boolean;
-  onToggle: (ids: number[], checked: boolean) => void;
+  onToggle: (ids: string[], checked: boolean) => void;
 };
 
 function GroupCheck({ rows, label, selected, busy, onToggle }: Selection & { rows: ShareListRow[]; label: string }) {
@@ -56,7 +56,7 @@ function Group({ name, color, calendar, rows, children, ...selection }: Selectio
 }
 
 function grouped(rows: ShareListRow[], field: "calendarId" | "categoryId") {
-  const map = new Map<number | null, ShareListRow[]>();
+  const map = new Map<string | null, ShareListRow[]>();
   for (const row of rows) {
     const key = row[field];
     const group = map.get(key);

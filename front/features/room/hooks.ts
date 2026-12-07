@@ -53,7 +53,7 @@ export function useRooms() {
 
 // 조율방 공통 캘린더인지는 방 목록의 calendarId로 판단한다 (역할 VIEWER로 짐작하지 않는다)
 // ready: 방 목록 조회가 끝남 (실패해도 true, 그때는 빈 Map이라 캘린더 목록은 그대로 보인다)
-export function useRoomIdByCalendarId(): { map: ReadonlyMap<number, string>; ready: boolean } {
+export function useRoomIdByCalendarId(): { map: ReadonlyMap<string, string>; ready: boolean } {
   const rooms = useRooms();
   const map = new Map((rooms.data ?? []).map((room) => [room.calendarId, room.id]));
   return { map, ready: !rooms.isPending };
@@ -199,7 +199,7 @@ export class PartialShareError extends Error {
 export function useShareEvents(roomId: string) {
   const invalidate = useInvalidateSharedEvents(roomId);
   return useMutation({
-    mutationFn: async (eventIds: number[]) => {
+    mutationFn: async (eventIds: string[]) => {
       let shared = 0;
       for (let index = 0; index < eventIds.length; index += SHARE_BATCH_SIZE) {
         const batch = eventIds.slice(index, index + SHARE_BATCH_SIZE);
@@ -219,7 +219,7 @@ export function useShareEvents(roomId: string) {
 export function useChangeSharedEventDisplayMode(roomId: string) {
   const invalidate = useInvalidateSharedEvents(roomId);
   return useMutation({
-    mutationFn: (args: { id: number; displayMode: SharedEventDisplayMode }) => changeSharedEventDisplayMode({ roomId, ...args }),
+    mutationFn: (args: { id: string; displayMode: SharedEventDisplayMode }) => changeSharedEventDisplayMode({ roomId, ...args }),
     onSettled: invalidate,
   });
 }
@@ -227,7 +227,7 @@ export function useChangeSharedEventDisplayMode(roomId: string) {
 export function useChangeSharedEventModes(roomId: string) {
   const invalidate = useInvalidateSharedEvents(roomId);
   return useMutation({
-    mutationFn: async ({ ids, displayMode }: { ids: number[]; displayMode: SharedEventDisplayMode }) => {
+    mutationFn: async ({ ids, displayMode }: { ids: string[]; displayMode: SharedEventDisplayMode }) => {
       for (const id of ids) await changeSharedEventDisplayMode({ roomId, id, displayMode });
     },
     onSettled: invalidate,
@@ -238,7 +238,7 @@ export function useChangeSharedEventModes(roomId: string) {
 export function useUnshareEvents(roomId: string) {
   const invalidate = useInvalidateSharedEvents(roomId);
   return useMutation({
-    mutationFn: async (ids: number[]) => {
+    mutationFn: async (ids: string[]) => {
       for (const id of ids) {
         try {
           await unshareEvent({ roomId, id });
@@ -253,7 +253,7 @@ export function useUnshareEvents(roomId: string) {
 
 // ===== 채팅 · 방 실시간 신호 =====
 
-type MessagePages = InfiniteData<RoomMessage[], number | undefined>;
+type MessagePages = InfiniteData<RoomMessage[], string | undefined>;
 
 // 채팅 이력. 페이지마다 최신순 50개, 다음 페이지는 받은 것 중 가장 오래된 id보다 이전
 // 화면은 pages를 이어 붙인 뒤 뒤집어서 아래가 최신이 되게 그린다
@@ -261,7 +261,7 @@ export function useRoomMessages(roomId: string) {
   return useInfiniteQuery({
     queryKey: roomQueryKeys.messages(roomId),
     queryFn: ({ pageParam }) => fetchMessages({ roomId, before: pageParam }),
-    initialPageParam: undefined as number | undefined,
+    initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => (lastPage.length < MESSAGE_PAGE_SIZE ? undefined : lastPage[lastPage.length - 1].id),
   });
 }
