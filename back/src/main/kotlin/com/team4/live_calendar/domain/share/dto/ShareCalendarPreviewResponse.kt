@@ -1,21 +1,23 @@
 package com.team4.live_calendar.domain.share.dto
 
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import java.time.Instant
 
 data class ShareCalendarPreviewResponse(
-    val calendarId: Long,
+    @PublicId(PublicIdKind.CALENDAR) val calendarId: Long,
     val categories: List<PreviewCategory>,
     val events: List<PreviewEvent>,
 ) {
     data class PreviewCategory(
-        val id: Long,
+        @PublicId(PublicIdKind.CATEGORY) val id: Long,
         val name: String,
         val color: String?,
     )
 
     data class PreviewEvent(
-        val id: Long,
-        val categoryId: Long?,
+        @PublicId(PublicIdKind.EVENT) val id: Long,
+        @PublicId(PublicIdKind.CATEGORY) val categoryId: Long?,
         val title: String,
         val startAt: Instant,
         val endAt: Instant,

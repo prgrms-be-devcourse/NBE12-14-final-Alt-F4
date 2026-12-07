@@ -13,7 +13,7 @@ data class ShareDetailResponse(
     val calendars: List<SharedCalendarResponse>,
 ) {
     data class SharedCalendarResponse(
-        val calendarId: Long,
+        @PublicId(PublicIdKind.CALENDAR) val calendarId: Long,
         val name: String,
     )
 

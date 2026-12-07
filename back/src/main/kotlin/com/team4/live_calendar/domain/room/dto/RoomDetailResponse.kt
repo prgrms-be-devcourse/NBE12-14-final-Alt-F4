@@ -18,7 +18,7 @@ data class RoomDetailResponse(
     val dailyEndTime: LocalTime,
     val timezone: String,
     // 확정 일정이 들어가는 공통 캘린더. 프론트가 내 달력에서 이 방의 일정을 구분할 때 쓴다
-    val calendarId: Long,
+    @PublicId(PublicIdKind.CALENDAR) val calendarId: Long,
     // 방장의 회원 태그
     @PublicId(PublicIdKind.USER) val ownerTag: Long,
     val isOwner: Boolean,

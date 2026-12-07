@@ -139,7 +139,7 @@ class ShareController(
     @GetMapping("/{shareId}/calendars/{calendarId}")
     fun getCalendarPreview(
         @PathVariable @PublicId(PublicIdKind.SHARE) shareId: Long,
-        @PathVariable calendarId: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR) calendarId: Long,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) from: OffsetDateTime,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) to: OffsetDateTime,
         @RequestParam(required = false) timezone: String?,

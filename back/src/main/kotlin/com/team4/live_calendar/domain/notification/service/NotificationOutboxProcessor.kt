@@ -1,17 +1,18 @@
 package com.team4.live_calendar.domain.notification.service
 
 import com.team4.live_calendar.domain.calendar.repository.SubscribeRepository
+import com.team4.live_calendar.domain.notification.dto.NotificationResponse
 import com.team4.live_calendar.domain.notification.entity.EventHistoryActionType
+import com.team4.live_calendar.domain.notification.entity.Notification
 import com.team4.live_calendar.domain.notification.entity.NotificationOutboxStatus
 import com.team4.live_calendar.domain.notification.entity.NotificationType
-import com.team4.live_calendar.domain.notification.entity.Notification
-import com.team4.live_calendar.domain.notification.dto.NotificationResponse
 import com.team4.live_calendar.domain.notification.repository.NotificationOutboxRepository
 import com.team4.live_calendar.domain.notification.repository.NotificationRepository
+import com.team4.live_calendar.global.publicid.PublicIds
+import java.time.Instant
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
 
 @Service
 class NotificationOutboxProcessor(
@@ -19,6 +20,7 @@ class NotificationOutboxProcessor(
     private val subscribeRepository: SubscribeRepository,
     private val notificationRepository: NotificationRepository,
     private val eventPublisher: ApplicationEventPublisher,
+    private val publicIds: PublicIds,
 ) {
 
     @Transactional
@@ -60,7 +62,7 @@ class NotificationOutboxProcessor(
                 eventPublisher.publishEvent(
                     NotificationCreatedEvent(
                         requireNotNull(subscribe.user.id),
-                        NotificationResponse.from(notification),
+                        NotificationResponse.from(notification, publicIds),
                     )
                 )
             }

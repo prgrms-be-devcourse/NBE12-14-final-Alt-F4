@@ -1,11 +1,13 @@
 package com.team4.live_calendar.domain.category.dto
 
 import com.team4.live_calendar.domain.category.entity.EventCategory
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 
 // 카테고리 하나 (생성·수정 응답). color는 원본 색
 data class CategoryResponse(
-    val id: Long,
-    val calendarId: Long,
+    @PublicId(PublicIdKind.CATEGORY) val id: Long,
+    @PublicId(PublicIdKind.CALENDAR) val calendarId: Long,
     val name: String,
     val color: String?,
 ) {

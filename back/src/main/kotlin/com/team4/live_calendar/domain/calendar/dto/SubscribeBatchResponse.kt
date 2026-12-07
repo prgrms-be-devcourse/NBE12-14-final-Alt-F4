@@ -1,5 +1,8 @@
 package com.team4.live_calendar.domain.calendar.dto
 
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
+
 data class SubscribeBatchResponse(
-    val subscriptionIds: List<Long>,
+    @PublicId(PublicIdKind.SUBSCRIPTION) val subscriptionIds: List<Long>,
 )

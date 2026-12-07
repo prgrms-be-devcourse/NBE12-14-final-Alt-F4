@@ -42,7 +42,7 @@ class RoomSharedEventController(
     fun changeDisplayMode(
         @CurrentUserId userId: Long,
         @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
-        @PathVariable sharedEventId: Long,
+        @PathVariable @PublicId(PublicIdKind.SHARED_EVENT) sharedEventId: Long,
         @RequestBody request: SharedEventDisplayModeRequest,
     ): MySharedEventResponse = roomSharedEventService.changeDisplayMode(userId, roomId, sharedEventId, request)
 
@@ -51,6 +51,6 @@ class RoomSharedEventController(
     fun unshare(
         @CurrentUserId userId: Long,
         @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
-        @PathVariable sharedEventId: Long,
+        @PathVariable @PublicId(PublicIdKind.SHARED_EVENT) sharedEventId: Long,
     ) = roomSharedEventService.unshare(userId, roomId, sharedEventId)
 }

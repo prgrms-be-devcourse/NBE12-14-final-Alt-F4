@@ -33,7 +33,7 @@ class RoomInvitationController(
     @PostMapping("/invitations/{invitationId}/accept")
     fun accept(
         @CurrentUserId userId: Long,
-        @PathVariable invitationId: Long,
+        @PathVariable @PublicId(PublicIdKind.ROOM_INVITATION) invitationId: Long,
         @RequestBody request: RoomJoinRequest,
     ): RoomJoinResponse = roomInvitationService.accept(userId, invitationId, request)
 

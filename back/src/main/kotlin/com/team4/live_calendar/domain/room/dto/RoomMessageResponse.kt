@@ -7,7 +7,7 @@ import java.time.Instant
 
 // 채팅 메시지 하나. 보낸 사람은 숫자 id 대신 회원 태그로 내보낸다 (나간 사람의 메시지도 그대로 남는다)
 data class RoomMessageResponse(
-    val id: Long,
+    @PublicId(PublicIdKind.ROOM_MESSAGE) val id: Long,
     @PublicId(PublicIdKind.USER) val senderTag: Long,
     val nickname: String,
     val content: String,

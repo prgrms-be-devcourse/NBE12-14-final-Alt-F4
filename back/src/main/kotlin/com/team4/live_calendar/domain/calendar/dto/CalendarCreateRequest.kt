@@ -1,5 +1,7 @@
 package com.team4.live_calendar.domain.calendar.dto
 
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
@@ -16,5 +18,5 @@ class CalendarCreateRequest(
     @field:Pattern(regexp = "^#[0-9a-fA-F]{6}$")
     val color: String? = null,
     val timezone: String? = null,
-    val groupId: Long? = null,
+    @PublicId(PublicIdKind.GROUP) val groupId: Long? = null,
 )

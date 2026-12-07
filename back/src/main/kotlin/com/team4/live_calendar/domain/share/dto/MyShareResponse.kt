@@ -14,7 +14,7 @@ data class MyShareResponse(
     val calendars: List<SharedCalendar>,
     val tags: List<String>,
 ) {
-    data class SharedCalendar(val calendarId: Long, val name: String)
+    data class SharedCalendar(@PublicId(PublicIdKind.CALENDAR) val calendarId: Long, val name: String)
 
     companion object {
         fun from(

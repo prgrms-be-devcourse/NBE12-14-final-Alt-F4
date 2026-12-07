@@ -30,7 +30,7 @@ class RoomMessageController(
     fun findRecent(
         @CurrentUserId userId: Long,
         @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
-        @RequestParam(required = false) before: Long?,
+        @RequestParam(required = false) @PublicId(PublicIdKind.ROOM_MESSAGE) before: Long?,
     ): List<RoomMessageResponse> = roomMessageService.findRecent(userId, roomId, before)
 
 }

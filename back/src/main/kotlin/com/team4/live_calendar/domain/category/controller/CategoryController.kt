@@ -5,6 +5,8 @@ import com.team4.live_calendar.domain.category.dto.CategoryResponse
 import com.team4.live_calendar.domain.category.dto.CategoryUpdateRequest
 import com.team4.live_calendar.domain.category.service.CategoryService
 import com.team4.live_calendar.global.idempotency.IdempotencyService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -44,7 +46,7 @@ class CategoryController(
     @PatchMapping("/{id}")
     fun update(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.CATEGORY) id: Long,
         @Valid @RequestBody request: CategoryUpdateRequest,
     ): CategoryResponse = categoryService.update(userId, id, request)
 
@@ -53,7 +55,7 @@ class CategoryController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.CATEGORY) id: Long,
     ) = categoryService.delete(userId, id)
 
     // 내 화면에서만 이 카테고리의 일정 숨기기 (편집 권한이 없어도 된다). 이미 숨겼어도 204
@@ -61,7 +63,7 @@ class CategoryController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun hide(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.CATEGORY) id: Long,
     ) = categoryService.hide(userId, id)
 
     // 숨긴 카테고리 다시 보이기. 숨긴 적 없어도 204
@@ -69,6 +71,6 @@ class CategoryController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun show(
         @CurrentUserId userId: Long,
-        @PathVariable id: Long,
+        @PathVariable @PublicId(PublicIdKind.CATEGORY) id: Long,
     ) = categoryService.show(userId, id)
 }

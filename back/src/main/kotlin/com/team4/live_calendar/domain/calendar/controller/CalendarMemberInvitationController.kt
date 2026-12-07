@@ -5,6 +5,8 @@ import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationCreat
 import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationCreateResponse
 import com.team4.live_calendar.domain.calendar.dto.CalendarMemberInvitationResponse
 import com.team4.live_calendar.domain.calendar.service.CalendarMemberInvitationService
+import com.team4.live_calendar.global.publicid.PublicId
+import com.team4.live_calendar.global.publicid.PublicIdKind
 import com.team4.live_calendar.global.security.CurrentUserId
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -26,7 +28,7 @@ class CalendarMemberInvitationController(
     @ResponseStatus(HttpStatus.CREATED)
     fun invite(
         @CurrentUserId userId: Long,
-        @PathVariable calendarId: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR) calendarId: Long,
         @Valid @RequestBody request: CalendarMemberInvitationCreateRequest,
     ): CalendarMemberInvitationCreateResponse {
         val invitationId = calendarMemberInvitationService.invite(userId, calendarId, request)
@@ -43,7 +45,7 @@ class CalendarMemberInvitationController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun accept(
         @CurrentUserId userId: Long,
-        @PathVariable invitationId: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR_INVITATION) invitationId: Long,
         @Valid @RequestBody request: CalendarMemberInvitationAcceptRequest,
     ) = calendarMemberInvitationService.accept(userId, invitationId, request)
 
@@ -51,6 +53,6 @@ class CalendarMemberInvitationController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun decline(
         @CurrentUserId userId: Long,
-        @PathVariable invitationId: Long,
+        @PathVariable @PublicId(PublicIdKind.CALENDAR_INVITATION) invitationId: Long,
     ) = calendarMemberInvitationService.decline(userId, invitationId)
 }

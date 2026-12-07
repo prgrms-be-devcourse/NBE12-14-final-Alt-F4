@@ -12,7 +12,7 @@ data class ExploreHomeUpdateRequest(
 )
 
 data class ExploreHomeCategoryRequest(
-    val id: Long?,
+    @PublicId(PublicIdKind.EXPLORE_CATEGORY) val id: Long?,
     val displayOrder: Int,
     @field:NotBlank
     @field:Size(max = 50)

@@ -48,7 +48,7 @@ class RoomEventController(
     fun update(
         @CurrentUserId userId: Long,
         @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
-        @PathVariable eventId: Long,
+        @PathVariable @PublicId(PublicIdKind.EVENT) eventId: Long,
         @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
         @Valid @RequestBody request: RoomEventUpdateRequest,
     ): EventResponse =
@@ -63,7 +63,7 @@ class RoomEventController(
     fun cancel(
         @CurrentUserId userId: Long,
         @PathVariable @PublicId(PublicIdKind.ROOM) roomId: Long,
-        @PathVariable eventId: Long,
+        @PathVariable @PublicId(PublicIdKind.EVENT) eventId: Long,
         @RequestHeader(IdempotencyService.HEADER, required = false) idempotencyKey: String?,
     ) {
         idempotencyService.execute(userId, idempotencyKey, "DELETE /rooms/$roomId/events/$eventId", null, Unit::class.java) {
